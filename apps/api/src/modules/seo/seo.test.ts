@@ -2,9 +2,10 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../../app.js";
 import { prisma } from "../../lib/prisma.js";
+import { clearPublicCache } from "../../lib/publicCache.js";
 
 // Integration tests: run against the seeded dev database. Every row this file creates has the "seo-" prefix.
 const PREFIX = "seo-";
@@ -12,9 +13,20 @@ const SHOP = "https://www.boonbaby.test";
 const dir = mkdtempSync(path.join(tmpdir(), "seo-shell-"));
 const template = path.join(dir, "index.html");
 const app = createApp();
-const env = { SHOP_INDEX_HTML: process.env.SHOP_INDEX_HTML, PUBLIC_SHOP_URL: process.env.PUBLIC_SHOP_URL };
+const SEO_ENV = ["SEO_GOOGLE_SITE_VERIFICATION", "SEO_BING_SITE_VERIFICATION", "SOCIAL_INSTAGRAM", "SOCIAL_FACEBOOK"];
+const env: Record<string, string | undefined> = {
+  SHOP_INDEX_HTML: process.env.SHOP_INDEX_HTML,
+  PUBLIC_SHOP_URL: process.env.PUBLIC_SHOP_URL,
+  ...Object.fromEntries(SEO_ENV.map((key) => [key, process.env[key]])),
+};
 
-const cleanup = () => prisma.product.deleteMany({ where: { slug: { startsWith: PREFIX } } });
+const cleanup = async () => {
+  await prisma.product.deleteMany({ where: { slug: { startsWith: PREFIX } } });
+  await prisma.location.deleteMany({ where: { code: { startsWith: PREFIX } } });
+};
+
+/** The HTML inside #root of a rendered page. */
+const rootContent = (html: string) => /<div id="root">([\s\S]*)<\/div><\/body>/.exec(html)?.[1] ?? "";
 
 /** Parsed JSON-LD blocks from a rendered page. */
 const jsonLd = (html: string): Record<string, unknown>[] =>
@@ -27,7 +39,15 @@ beforeAll(async () => {
   );
   process.env.SHOP_INDEX_HTML = template;
   process.env.PUBLIC_SHOP_URL = SHOP;
+  for (const key of SEO_ENV) delete process.env[key];
   await cleanup();
+  await prisma.location.createMany({
+    data: [
+      { name: "Seo <script>alert(1)</script> Mall", code: `${PREFIX}store`, type: "STORE", address: "12 MG Road, Kochi 682016", phone: "9876543210" },
+      { name: "Seo Warehouse", code: `${PREFIX}wh`, type: "WAREHOUSE", address: "Plot 4, Aluva" },
+      { name: "Seo No Address", code: `${PREFIX}noaddr`, type: "STORE" },
+    ],
+  });
   const category = await prisma.category.findFirstOrThrow({ where: { parentId: null } });
   await prisma.product.create({
     data: {
@@ -65,6 +85,8 @@ afterAll(async () => {
 });
 
 describe("SEO renderer", () => {
+  beforeEach(() => clearPublicCache());
+
   it("product page carries title, description, canonical, og:image and Product JSON-LD", async () => {
     const res = await request(app).get(`/__shop/p/${PREFIX}swaddle?utm_source=x`);
     expect(res.status).toBe(200);
@@ -126,12 +148,92 @@ describe("SEO renderer", () => {
     expect(search.text).toContain(`<link rel="canonical" href="${SHOP}/search" />`);
   });
 
-  it("home page has Organization and WebSite with a SearchAction", async () => {
+  it("home page has Organization, WebSite with a SearchAction, and a Store per STORE location with an address", async () => {
     const res = await request(app).get("/__shop/");
     expect(res.status).toBe(200);
+    expect(res.text).toContain("<title>Boon Baby — Baby Clothing, Care &amp; Essentials Online in India</title>");
+    const description = /<meta name="description" content="([^"]+)"/.exec(res.text)?.[1] ?? "";
+    expect(description).toContain("Boon Baby");
+    expect(description.length).toBeGreaterThanOrEqual(140);
+    expect(description.length).toBeLessThanOrEqual(160);
+
     const blocks = jsonLd(res.text);
-    expect(blocks.map((b) => b["@type"])).toEqual(["Organization", "WebSite"]);
+    expect(blocks.slice(0, 2).map((b) => b["@type"])).toEqual(["Organization", "WebSite"]);
+    expect(blocks[0]).toMatchObject({ "@id": `${SHOP}/#organization`, name: "Boon Baby", url: `${SHOP}/`, logo: `${SHOP}/brand/logo-square.png` });
+    expect(blocks[0]).not.toHaveProperty("sameAs");
+    expect(blocks[1]).toMatchObject({ alternateName: ["Boonbaby", "Boon Baby India"] });
     expect(JSON.stringify(blocks[1])).toContain(`${SHOP}/search?q={search_term_string}`);
+
+    const ours = blocks.filter((b) => b["@type"] === "Store" && String(b.name).includes("Seo"));
+    expect(ours).toHaveLength(1);
+    expect(ours[0]).toMatchObject({
+      name: "Boon Baby — Seo <script>alert(1)</script> Mall",
+      telephone: "+919876543210",
+      address: { "@type": "PostalAddress", streetAddress: "12 MG Road, Kochi 682016", addressCountry: "IN" },
+      parentOrganization: { "@id": `${SHOP}/#organization` },
+    });
+    expect(res.text).not.toContain("<script>alert(1)");
+  });
+
+  it("home page renders crawlable content inside #root", async () => {
+    const res = await request(app).get("/__shop/");
+    const root = rootContent(res.text);
+    expect(root).toContain("Boon Baby — baby clothing, care and essentials</h1>");
+    const categories = await prisma.category.findMany({ where: { parentId: null }, select: { slug: true } });
+    expect(categories.length).toBeGreaterThan(0);
+    for (const c of categories) expect(root).toContain(`href="/c/${c.slug}"`);
+    expect(root).toContain("Seo &lt;script&gt;alert(1)&lt;/script&gt; Mall");
+    expect(root).not.toContain("Seo Warehouse");
+  });
+
+  it("emits site verification meta on the home page only when set, and never twice", async () => {
+    let res = await request(app).get("/__shop/");
+    expect(res.text).not.toContain("google-site-verification");
+    expect(res.text).not.toContain("msvalidate.01");
+
+    process.env.SEO_GOOGLE_SITE_VERIFICATION = "abcDEF123_-token";
+    process.env.SEO_BING_SITE_VERIFICATION = "0123456789ABCDEF0123456789ABCDEF";
+    process.env.SOCIAL_INSTAGRAM = "https://www.instagram.com/boonbaby";
+    process.env.SOCIAL_FACEBOOK = "http://facebook.com/boonbaby";
+    clearPublicCache();
+    res = await request(app).get("/__shop/");
+    expect(res.text).toContain('<meta name="google-site-verification" content="abcDEF123_-token" />');
+    expect(res.text).toContain('<meta name="msvalidate.01" content="0123456789ABCDEF0123456789ABCDEF" />');
+    // The http:// env value is ignored.
+    expect(jsonLd(res.text)[0].sameAs).toEqual(["https://www.instagram.com/boonbaby"]);
+    const product = await request(app).get(`/__shop/p/${PREFIX}swaddle`);
+    expect(product.text).not.toContain("google-site-verification");
+
+    // The shop's index.html hardcodes the owner's tag; the renderer keeps it and adds no second one.
+    const tagged = path.join(dir, "tagged.html");
+    writeFileSync(
+      tagged,
+      '<!doctype html><html><head><meta name="google-site-verification" content="HARDCODED" /><title>Boon Baby</title></head><body><div id="root"></div></body></html>',
+    );
+    process.env.SHOP_INDEX_HTML = tagged;
+    clearPublicCache();
+    res = await request(app).get("/__shop/");
+    expect(res.text.match(/google-site-verification/g)).toHaveLength(1);
+    expect(res.text).toContain('<meta name="google-site-verification" content="HARDCODED" />');
+    expect(res.text).toContain('<meta name="msvalidate.01"');
+
+    process.env.SHOP_INDEX_HTML = template;
+    for (const key of SEO_ENV) delete process.env[key];
+  });
+
+  it("product page body carries the name, price, MRP, availability and breadcrumb", async () => {
+    const root = rootContent((await request(app).get(`/__shop/p/${PREFIX}swaddle`)).text);
+    expect(root).toContain("Seo Muslin Swaddle</h1>");
+    expect(root).toContain("Price: ₹499 (MRP ₹599)");
+    expect(root).toContain("In stock");
+    expect(root).toContain("Breathable organic cotton muslin swaddle");
+    expect(root).toContain('<nav aria-label="Breadcrumb"><a href="/">Home</a>');
+
+    const evil = rootContent((await request(app).get(`/__shop/p/${PREFIX}evil`)).text);
+    expect(evil).toContain("Evil &lt;/script&gt;&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; Bib</h1>");
+    expect(evil).toContain("Out of stock");
+    expect(evil).toContain("bold&lt;/b &amp; more");
+    expect(evil).not.toContain("<b");
   });
 
   it("category listings keep ?page in the canonical and emit CollectionPage", async () => {
@@ -140,6 +242,12 @@ describe("SEO renderer", () => {
     expect(res.status).toBe(200);
     expect(res.text).toContain(`<link rel="canonical" href="${SHOP}/c/${category.slug}?page=2" />`);
     expect(jsonLd(res.text).map((b) => b["@type"])).toEqual(["CollectionPage", "BreadcrumbList"]);
+    expect(rootContent(res.text)).toContain(`<a href="/c/${category.slug}" rel="prev">`);
+
+    const first = rootContent((await request(app).get(`/__shop/c/${category.slug}`)).text);
+    expect(first).toContain(`${category.name}</h1>`);
+    expect(first).toMatch(/href="\/p\/[^"]+">[^<]+<\/a> – ₹/);
+    expect(first).not.toContain('rel="prev"');
   });
 
   it("serves robots.txt", async () => {

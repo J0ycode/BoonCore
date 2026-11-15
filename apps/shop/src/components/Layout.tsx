@@ -5,7 +5,7 @@ import { useCategories, type CategoryNode } from '../lib/api.ts'
 import { useCmsPages } from '../lib/cms.ts'
 import { listenForProductPrefetch } from '../lib/prefetch.ts'
 import { useCart, useWishlist } from '../lib/shop.ts'
-import { freeDeliveryCopy, usePublicSettings, whatsappLink } from '../lib/settings.ts'
+import { freeDeliveryCopy, SOCIAL_LABELS, usePublicSettings, whatsappLink, type SocialProfiles } from '../lib/settings.ts'
 import { cartCount } from '../lib/store.ts'
 import {
   BagIcon,
@@ -172,8 +172,9 @@ function FooterColumn({ title, children }: { title: string; children: ReactNode 
   )
 }
 
-function Footer({ categories, chatUrl }: { categories: CategoryNode[]; chatUrl: string | null }) {
+function Footer({ categories, chatUrl, social }: { categories: CategoryNode[]; chatUrl: string | null; social: SocialProfiles }) {
   const { data: pages = [] } = useCmsPages()
+  const profiles = SOCIAL_LABELS.filter(([network]) => social[network])
   return (
     <footer className="mt-16 bg-night text-sm text-white/70">
       <div className="container-page grid gap-10 py-12 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr]">
@@ -189,6 +190,17 @@ function Footer({ categories, chatUrl }: { categories: CategoryNode[]; chatUrl: 
             >
               <WhatsAppIcon width={18} height={18} /> Chat with us on WhatsApp
             </a>
+          )}
+          {profiles.length > 0 && (
+            <ul className="mt-6 flex flex-wrap gap-x-4 gap-y-1" aria-label="Boon Baby on social media">
+              {profiles.map(([network, label]) => (
+                <li key={network}>
+                  <a href={social[network]} target="_blank" rel="me noopener noreferrer" className={footerLink}>
+                    {label}
+                  </a>
+                </li>
+              ))}
+            </ul>
           )}
         </div>
         <FooterColumn title="Shop">
@@ -320,7 +332,7 @@ export function Layout() {
       <main id="main" tabIndex={-1} className="min-h-svh flex-1 focus:outline-none">
         <Outlet />
       </main>
-      <Footer categories={categories} chatUrl={chatUrl} />
+      <Footer categories={categories} chatUrl={chatUrl} social={settings.social} />
       {chatUrl && (
         <a
           href={chatUrl}

@@ -1,8 +1,8 @@
 import { request } from './api.ts'
 import type { SealedBlob } from './vaultCrypto.ts'
 
-export type SettingKind = 'text' | 'secret' | 'bool' | 'port' | 'cashfreeEnv' | 'phone'
-export type SettingGroup = 'cashfree' | 'smtp' | 'whatsapp' | 'sms'
+export type SettingKind = 'text' | 'secret' | 'bool' | 'port' | 'cashfreeEnv' | 'phone' | 'url' | 'email' | 'verification' | 'languages'
+export type SettingGroup = 'cashfree' | 'smtp' | 'whatsapp' | 'sms' | 'brand'
 
 /** As returned by the API: secrets never carry `value`, only `masked`. */
 export type ServiceSetting = {
@@ -23,6 +23,11 @@ export const SETTING_GROUPS: { id: SettingGroup; title: string; subtitle: string
   { id: 'smtp', title: 'Email (SMTP)', subtitle: 'Order emails. Leave the host unset to log emails instead of sending.', test: 'smtp' },
   { id: 'whatsapp', title: 'WhatsApp', subtitle: 'The number on the shop chat button. Cloud API fields are stored for later use.' },
   { id: 'sms', title: 'SMS', subtitle: 'Stored for a future SMS provider; not used yet.' },
+  {
+    id: 'brand',
+    title: 'Brand & SEO',
+    subtitle: 'Search engine verification, social profiles and contact details shown to Google. The phone number comes from Store settings.',
+  },
 ]
 
 /** One line describing a setting without revealing a secret: "set, ends 1234 · from database". */

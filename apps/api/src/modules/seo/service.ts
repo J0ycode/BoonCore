@@ -1,7 +1,14 @@
-import { publicShopUrl } from "../../lib/config.js";
+import { commerce, publicShopUrl } from "../../lib/config.js";
 import { prisma } from "../../lib/prisma.js";
+import { cached } from "../../lib/publicCache.js";
+import { setting } from "../../lib/serviceSettings.js";
+import { getShopSettings } from "../admin-settings/service.js";
+import { listProductsQuery } from "../catalog/schema.js";
+import { getCategoryTree, getCollections, listProducts } from "../catalog/service.js";
+import { socialProfiles } from "../credentials/settings.js";
 import { ratingSummary } from "../reviews/routes.js";
-import { DEFAULT_DESCRIPTION, SITE, absoluteUrl, defaultImage, describe, pageTitle, type PageMeta } from "./head.js";
+import { breadcrumbNav, inr, link, linkItems, pageBody, paragraph, paragraphs, productItems, section } from "./body.js";
+import { DEFAULT_DESCRIPTION, SITE, absoluteUrl, defaultImage, describe, logoUrl, pageTitle, plainText, type PageMeta } from "./head.js";
 
 type Query = Record<string, unknown>;
 type Crumb = { name: string; path: string };
@@ -56,6 +63,8 @@ const base = (fields: Partial<PageMeta> & Pick<PageMeta, "title" | "description"
   ogType: "website",
   image: defaultImage(),
   jsonLd: [],
+  meta: [],
+  body: "",
   ...fields,
 });
 
@@ -64,31 +73,130 @@ export const notFoundMeta = (): PageMeta =>
 
 const rupees = (paise: number) => (paise / 100).toFixed(2);
 
-function homeMeta(): PageMeta {
+/** Listing products through the catalog's own cache entry, so the shop's API call and this page share one load. */
+const catalogPage = (params: Record<string, unknown>) => {
+  const query = listProductsQuery.parse(params);
+  return cached(`products:${JSON.stringify(query)}`, () => listProducts(query));
+};
+
+const HOME_INTRO =
+  "Boon Baby is a one-stop shop for baby clothing, baby care and everyday essentials for babies and mums. Soft, safe, thoughtfully made picks, delivered across India.";
+
+/** "+919876543210" for Indian numbers stored as 10 digits or with the 91 prefix; anything else as entered. */
+const telephone = (raw: string | null | undefined) => {
+  const value = raw?.trim();
+  if (!value) return null;
+  const digits = value.replace(/\D/g, "");
+  if (/^[6-9]\d{9}$/.test(digits)) return `+91${digits}`;
+  if (/^91[6-9]\d{9}$/.test(digits)) return `+${digits}`;
+  return value;
+};
+
+const postalAddress = (street: string) => ({ "@type": "PostalAddress", streetAddress: street, addressCountry: "IN" });
+
+const LANGUAGE_NAMES: Record<string, string> = { en: "English", hi: "Hindi" };
+
+export function homeDescription(freeDeliveryThresholdPaise: number) {
+  const delivery = freeDeliveryThresholdPaise > 0 ? `Free delivery over ${inr(freeDeliveryThresholdPaise)}.` : "Delivery across India.";
+  return `Shop Boon Baby for baby clothing, baby care, toys and maternity essentials online in India. Soft, safe picks for babies and mums. ${delivery}`;
+}
+
+async function homeMeta(): Promise<PageMeta> {
   const url = canonicalFor("/");
+  const orgId = `${url}#organization`;
+  const [categories, collections, latest, intro, stores, shop] = await Promise.all([
+    cached("categories", getCategoryTree),
+    cached("collections", getCollections),
+    catalogPage({ sort: "newest", limit: 12 }),
+    prisma.cmsSection.findFirst({ where: { type: "RICH_TEXT", isActive: true }, orderBy: [{ sortOrder: "asc" }, { id: "asc" }], select: { config: true } }),
+    prisma.location.findMany({
+      where: { type: "STORE", active: true, address: { not: null } },
+      orderBy: { id: "asc" },
+      select: { name: true, address: true, phone: true },
+    }),
+    getShopSettings(),
+  ]);
+
+  const introConfig = intro?.config as { body?: unknown } | null | undefined;
+  const introText = typeof introConfig?.body === "string" ? describe(introConfig.body) : "";
+  const phone = telephone(shop.phone) ?? telephone(setting("whatsapp.number"));
+  const email = setting("brand.email");
+  const address = setting("brand.address")?.trim();
+  const languages = (setting("brand.languages") ?? "")
+    .split(",")
+    .map((code) => LANGUAGE_NAMES[code.trim()])
+    .filter(Boolean);
+  const sameAs = Object.values(socialProfiles());
+  const verification: [string, string][] = [];
+  const google = setting("seo.googleSiteVerification");
+  const bing = setting("seo.bingSiteVerification");
+  if (google) verification.push(["google-site-verification", google]);
+  if (bing) verification.push(["msvalidate.01", bing]);
+
+  const shops = stores.filter((s) => s.address?.trim());
+  const storeNodes = shops.map((s) => ({
+      "@context": "https://schema.org",
+      "@type": "Store",
+      name: `${SITE} — ${s.name}`,
+      url,
+      image: logoUrl(),
+      address: postalAddress(s.address!.trim()),
+      ...((telephone(s.phone) ?? phone) && { telephone: telephone(s.phone) ?? phone }),
+      parentOrganization: { "@id": orgId },
+    }));
+
+  const categoryLinks = categories.map((c) => ({ name: c.name, path: `/c/${encodeURIComponent(c.slug)}` }));
+  const body = pageBody(`${SITE} — baby clothing, care and essentials`, [
+    paragraph(introText || HOME_INTRO),
+    section("Shop by category", linkItems(categoryLinks)),
+    section("Collections", linkItems(collections.map((c) => ({ name: c.name, path: `/collections/${encodeURIComponent(c.slug)}` })))),
+    section("New arrivals", productItems(latest.items)),
+    section("Our shops", shops.map((s) => `${paragraph(`${SITE} — ${s.name}`)}${paragraph(plainText(s.address ?? ""))}`)),
+    section("More", linkItems([{ name: "Blog", path: "/blog" }])),
+  ]);
+
   return base({
-    title: `${SITE} | Baby clothing, care and essentials`,
-    description: DEFAULT_DESCRIPTION,
+    title: `${SITE} — Baby Clothing, Care & Essentials Online in India`,
+    description: homeDescription(commerce().freeDeliveryThresholdPaise),
     canonical: url,
+    meta: verification,
+    body,
     jsonLd: [
       {
         "@context": "https://schema.org",
         "@type": "Organization",
+        "@id": orgId,
         name: SITE,
         url,
-        logo: absoluteUrl("/brand/logo-full.png"),
+        logo: logoUrl(),
+        image: logoUrl(),
+        ...(sameAs.length && { sameAs }),
+        ...((phone || email) && {
+          contactPoint: {
+            "@type": "ContactPoint",
+            contactType: "customer service",
+            areaServed: "IN",
+            ...(phone && { telephone: phone }),
+            ...(email && { email }),
+            ...(languages.length && { availableLanguage: languages }),
+          },
+        }),
+        ...(address && { address: postalAddress(address) }),
       },
       {
         "@context": "https://schema.org",
         "@type": "WebSite",
         name: SITE,
+        alternateName: ["Boonbaby", "Boon Baby India"],
         url,
+        publisher: { "@id": orgId },
         potentialAction: {
           "@type": "SearchAction",
           target: { "@type": "EntryPoint", urlTemplate: `${publicShopUrl()}/search?q={search_term_string}` },
           "query-input": "required name=search_term_string",
         },
       },
+      ...storeNodes,
     ],
   });
 }
@@ -102,6 +210,7 @@ async function productMeta(slug: string): Promise<PageMeta> {
       slug: true,
       description: true,
       price: true,
+      mrp: true,
       category: { select: { name: true, slug: true, parent: { select: { name: true, slug: true } } } },
       images: { orderBy: { sortOrder: "asc" }, select: { url: true } },
       variants: { where: { isActive: true }, orderBy: { sortOrder: "asc" }, select: { sku: true, price: true, stock: true } },
@@ -128,8 +237,19 @@ async function productMeta(slug: string): Promise<PageMeta> {
   if (p.category.parent) crumbs.push({ name: p.category.parent.name, path: `/c/${encodeURIComponent(p.category.parent.slug)}` });
   crumbs.push({ name: p.category.name, path: `/c/${encodeURIComponent(p.category.slug)}` });
   crumbs.push({ name: p.name, path });
+  const inStock = p.variants.some((v) => v.stock > 0);
+  const body = pageBody(
+    p.name,
+    [
+      paragraph(`Price: ${inr(p.price)}${p.mrp > p.price ? ` (MRP ${inr(p.mrp)})` : ""}`),
+      paragraph(inStock ? "In stock" : "Out of stock"),
+      paragraphs(p.description),
+    ],
+    breadcrumbNav(crumbs.slice(0, -1)),
+  );
 
   return base({
+    body,
     title: pageTitle(p.name),
     description: describe(p.description, `Buy ${p.name} online at ${SITE} from ₹${rupees(p.price).replace(/\.00$/, "")}`, DEFAULT_DESCRIPTION),
     canonical: url,
@@ -157,13 +277,31 @@ async function productMeta(slug: string): Promise<PageMeta> {
   });
 }
 
-function listingMeta(name: string, path: string, crumbs: Crumb[], page: number): PageMeta {
+type Listing = Awaited<ReturnType<typeof listProducts>>;
+
+function listingMeta(name: string, path: string, crumbs: Crumb[], page: number, listing: Listing, subcategories: Crumb[] = []): PageMeta {
   const url = canonicalFor(path, page);
   const title = page > 1 ? `${name} (page ${page})` : name;
+  const intro = `Shop ${name} at ${SITE}: soft, safe and thoughtfully made picks for babies and mums`;
+  const pager = [
+    page > 1 ? link(page === 2 ? path : `${path}?page=${page - 1}`, "Previous page", "prev") : "",
+    page < listing.pageCount ? link(`${path}?page=${page + 1}`, "Next page", "next") : "",
+  ].filter(Boolean);
+  const body = pageBody(
+    title,
+    [
+      paragraph(`${intro}.`),
+      section("Categories", linkItems(subcategories)),
+      section("Products", productItems(listing.items)),
+      pager.length ? `<nav aria-label="Pagination">${pager.join(" ")}</nav>` : "",
+    ],
+    breadcrumbNav(crumbs.slice(0, -1)),
+  );
   return base({
     title: pageTitle(title),
-    description: describe(`Shop ${name} at ${SITE}: soft, safe and thoughtfully made picks for babies and mums`, DEFAULT_DESCRIPTION),
+    description: describe(intro, DEFAULT_DESCRIPTION),
     canonical: url,
+    body,
     jsonLd: [
       { "@context": "https://schema.org", "@type": "CollectionPage", name: title, url, isPartOf: { "@type": "WebSite", name: SITE, url: canonicalFor("/") } },
       breadcrumbs(crumbs),
@@ -176,14 +314,18 @@ async function categoryMeta(slug: string, query: Query): Promise<PageMeta> {
   if (!c) return notFoundMeta();
   const path = `/c/${encodeURIComponent(c.slug)}`;
   const crumbs: Crumb[] = c.parent ? [{ name: c.parent.name, path: `/c/${encodeURIComponent(c.parent.slug)}` }] : [];
-  return listingMeta(c.name, path, [...crumbs, { name: c.name, path }], pageParam(query));
+  const page = pageParam(query);
+  const [listing, tree] = await Promise.all([catalogPage({ category: c.slug, page }), cached("categories", getCategoryTree)]);
+  const children = (tree.find((t) => t.slug === c.slug)?.children ?? []).map((s) => ({ name: s.name, path: `/c/${encodeURIComponent(s.slug)}` }));
+  return listingMeta(c.name, path, [...crumbs, { name: c.name, path }], page, listing, children);
 }
 
 async function collectionMeta(slug: string, query: Query): Promise<PageMeta> {
   const c = await prisma.collection.findUnique({ where: { slug }, select: { name: true, slug: true } });
   if (!c) return notFoundMeta();
   const path = `/collections/${encodeURIComponent(c.slug)}`;
-  return listingMeta(c.name, path, [{ name: c.name, path }], pageParam(query));
+  const page = pageParam(query);
+  return listingMeta(c.name, path, [{ name: c.name, path }], page, await catalogPage({ collection: c.slug, page }));
 }
 
 async function cmsPageMeta(slug: string): Promise<PageMeta> {
@@ -199,6 +341,7 @@ async function cmsPageMeta(slug: string): Promise<PageMeta> {
     title: pageTitle(title),
     description,
     canonical: url,
+    body: pageBody(page.title, [paragraphs(page.body)]),
     jsonLd: [{ "@context": "https://schema.org", "@type": "WebPage", name: title, description, url, dateModified: page.updatedAt.toISOString() }],
   });
 }
@@ -211,6 +354,7 @@ function blogIndexMeta(query: Query): PageMeta {
     title: pageTitle(title),
     description: describe("Tips, guides and stories for new parents from the Boon Baby team", DEFAULT_DESCRIPTION),
     canonical: url,
+    body: pageBody(`${SITE} blog`, [paragraph("Tips, guides and stories for new parents from the Boon Baby team.")]),
     jsonLd: [{ "@context": "https://schema.org", "@type": "Blog", name: `${SITE} blog`, url }],
   });
 }
@@ -230,6 +374,11 @@ async function postMeta(slug: string): Promise<PageMeta> {
     canonical: url,
     ogType: "article",
     image,
+    body: pageBody(
+      post.title,
+      [paragraph(post.excerpt ? plainText(post.excerpt) : ""), paragraphs(post.body)],
+      breadcrumbNav([{ name: "Blog", path: "/blog" }]),
+    ),
     jsonLd: [
       {
         "@context": "https://schema.org",

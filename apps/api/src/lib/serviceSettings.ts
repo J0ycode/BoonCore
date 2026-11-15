@@ -1,8 +1,15 @@
 import { prisma } from "./prisma.js";
 import { open, seal, settingsKey } from "./settingsCrypto.js";
 
-type Kind = "text" | "secret" | "bool" | "port" | "cashfreeEnv" | "phone";
-type Def = { env: readonly string[]; kind: Kind; group: "cashfree" | "smtp" | "whatsapp" | "sms"; label: string };
+type Kind = "text" | "secret" | "bool" | "port" | "cashfreeEnv" | "phone" | "url" | "email" | "verification" | "languages";
+type Def = {
+  env: readonly string[];
+  kind: Kind;
+  group: "cashfree" | "smtp" | "whatsapp" | "sms" | "brand";
+  label: string;
+  /** For "url" settings: the only hosts accepted. */
+  hosts?: readonly string[];
+};
 
 /** Every editable service setting. A database row overrides the env vars, which keep working as before. */
 export const SERVICE_SETTINGS = {
@@ -30,6 +37,28 @@ export const SERVICE_SETTINGS = {
   "whatsapp.cloudToken": { env: ["WHATSAPP_CLOUD_API_TOKEN"], kind: "secret", group: "whatsapp", label: "Cloud API token" },
   "whatsapp.phoneNumberId": { env: ["WHATSAPP_PHONE_NUMBER_ID"], kind: "text", group: "whatsapp", label: "Cloud API phone number ID" },
   "sms.apiKey": { env: ["SMS_API_KEY"], kind: "secret", group: "sms", label: "SMS provider API key" },
+  "seo.googleSiteVerification": {
+    env: ["SEO_GOOGLE_SITE_VERIFICATION"],
+    kind: "verification",
+    group: "brand",
+    label: "Google Search Console verification token",
+  },
+  "seo.bingSiteVerification": { env: ["SEO_BING_SITE_VERIFICATION"], kind: "verification", group: "brand", label: "Bing Webmaster verification token" },
+  "social.instagram": { env: ["SOCIAL_INSTAGRAM"], kind: "url", group: "brand", label: "Instagram profile URL", hosts: ["instagram.com", "www.instagram.com"] },
+  "social.facebook": { env: ["SOCIAL_FACEBOOK"], kind: "url", group: "brand", label: "Facebook page URL", hosts: ["facebook.com", "www.facebook.com"] },
+  "social.youtube": { env: ["SOCIAL_YOUTUBE"], kind: "url", group: "brand", label: "YouTube channel URL", hosts: ["youtube.com", "www.youtube.com"] },
+  "social.x": { env: ["SOCIAL_X"], kind: "url", group: "brand", label: "X (Twitter) profile URL", hosts: ["x.com", "www.x.com", "twitter.com", "www.twitter.com"] },
+  "social.linkedin": { env: ["SOCIAL_LINKEDIN"], kind: "url", group: "brand", label: "LinkedIn page URL", hosts: ["linkedin.com", "www.linkedin.com", "in.linkedin.com"] },
+  "social.whatsappChannel": {
+    env: ["SOCIAL_WHATSAPP_CHANNEL"],
+    kind: "url",
+    group: "brand",
+    label: "WhatsApp channel URL",
+    hosts: ["whatsapp.com", "www.whatsapp.com"],
+  },
+  "brand.email": { env: ["BRAND_EMAIL"], kind: "email", group: "brand", label: "Customer service email" },
+  "brand.address": { env: ["BRAND_ADDRESS"], kind: "text", group: "brand", label: "Business address (street, city, PIN)" },
+  "brand.languages": { env: ["BRAND_LANGUAGES"], kind: "languages", group: "brand", label: "Support languages (en, hi)" },
 } as const satisfies Record<string, Def>;
 
 export type SettingKey = keyof typeof SERVICE_SETTINGS;

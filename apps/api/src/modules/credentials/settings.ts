@@ -8,6 +8,7 @@ import {
   setting,
   withChanges,
   type SettingChanges,
+  type SettingKey,
 } from "../../lib/serviceSettings.js";
 import { settingsKey } from "../../lib/settingsCrypto.js";
 import { indianPhone } from "../../lib/validators.js";
@@ -24,7 +25,35 @@ const valueSchemas = {
   cashfreeEnv: z.enum(["sandbox", "production"]),
   // Stored as digits with the country code, the form wa.me links use.
   phone: indianPhone.transform((s) => s.slice(1)),
+  // Checked per key against its host list in valueSchema.
+  url: z.string().trim().max(500),
+  email: z.string().trim().toLowerCase().email().max(254),
+  // The content="…" token Google and Bing give for the HTML meta tag method.
+  verification: z.string().trim().regex(/^[A-Za-z0-9_-]{8,100}$/, "Paste only the content value from the meta tag"),
+  languages: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .transform((s) => [...new Set(s.split(/[\s,]+/).filter(Boolean))])
+    .pipe(z.array(z.enum(["en", "hi"])).min(1))
+    .transform((list) => list.join(",")),
 } as const;
+
+/** An https URL on one of the given hosts, with no credentials. */
+export const httpsUrlOn = (hosts: readonly string[]) =>
+  valueSchemas.url.refine((value) => {
+    try {
+      const url = new URL(value);
+      return url.protocol === "https:" && !url.username && !url.password && hosts.includes(url.hostname.toLowerCase());
+    } catch {
+      return false;
+    }
+  }, `Enter an https:// link on ${hosts[0]}`);
+
+function valueSchema(key: SettingKey): z.ZodType<string> {
+  const def: { kind: keyof typeof valueSchemas; hosts?: readonly string[] } = SERVICE_SETTINGS[key];
+  return def.kind === "url" ? httpsUrlOn(def.hosts ?? []) : valueSchemas[def.kind];
+}
 
 /** null clears the database value so the env var applies again. Unknown keys are rejected. */
 export const settingsSaveBody = z
@@ -33,7 +62,7 @@ export const settingsSaveBody = z
     values: z
       .object(
         Object.fromEntries(
-          SETTING_KEYS.map((key) => [key, valueSchemas[SERVICE_SETTINGS[key].kind].nullable().optional()]),
+          SETTING_KEYS.map((key) => [key, valueSchema(key).nullable().optional()]),
         ) as Record<string, z.ZodType<string | null | undefined>>,
       )
       .strict()
@@ -91,9 +120,23 @@ export async function testSmtp(): Promise<ConnectionResult> {
   }
 }
 
+export const SOCIAL_NETWORKS = ["instagram", "facebook", "youtube", "x", "linkedin", "whatsappChannel"] as const;
+export type SocialNetwork = (typeof SOCIAL_NETWORKS)[number];
+
+/** Social profile URLs that are set, in a fixed order. Stored values were validated on save; env values are checked here. */
+export function socialProfiles(): Partial<Record<SocialNetwork, string>> {
+  const out: Partial<Record<SocialNetwork, string>> = {};
+  for (const network of SOCIAL_NETWORKS) {
+    const key = `social.${network}` as const;
+    const parsed = httpsUrlOn(SERVICE_SETTINGS[key].hosts).safeParse(setting(key) ?? "");
+    if (parsed.success) out[network] = parsed.data;
+  }
+  return out;
+}
+
 /** Public, cacheable shop settings. No secrets. */
 export function publicSettings() {
   const { freeDeliveryThresholdPaise, deliveryFeePaise } = commerce();
   const whatsapp = setting("whatsapp.number")?.replace(/\D/g, "") || null;
-  return { whatsappNumber: whatsapp, freeDeliveryThresholdPaise, deliveryFeePaise };
+  return { whatsappNumber: whatsapp, freeDeliveryThresholdPaise, deliveryFeePaise, social: socialProfiles() };
 }

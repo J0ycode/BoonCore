@@ -1,11 +1,30 @@
 import { useQuery } from '@tanstack/react-query'
 import { formatPrice, get } from './api.ts'
 
+export type SocialNetwork = 'instagram' | 'facebook' | 'youtube' | 'x' | 'linkedin' | 'whatsappChannel'
+/** Only the profiles that are set; each is an https URL on that network's own host (checked by the API). */
+export type SocialProfiles = Partial<Record<SocialNetwork, string>>
+
+/** Footer order and link text. */
+export const SOCIAL_LABELS: [SocialNetwork, string][] = [
+  ['instagram', 'Instagram'],
+  ['facebook', 'Facebook'],
+  ['youtube', 'YouTube'],
+  ['x', 'X'],
+  ['linkedin', 'LinkedIn'],
+  ['whatsappChannel', 'WhatsApp channel'],
+]
+
 /** GET /api/settings/public. whatsappNumber is digits with country code (e.g. 919876543210), or null when unset. */
-export type PublicSettings = { whatsappNumber: string | null; freeDeliveryThresholdPaise: number; deliveryFeePaise: number }
+export type PublicSettings = {
+  whatsappNumber: string | null
+  freeDeliveryThresholdPaise: number
+  deliveryFeePaise: number
+  social: SocialProfiles
+}
 
 /** The API's own defaults, shown only until the live values load. */
-export const DEFAULT_PUBLIC_SETTINGS: PublicSettings = { whatsappNumber: null, freeDeliveryThresholdPaise: 199_900, deliveryFeePaise: 4_900 }
+export const DEFAULT_PUBLIC_SETTINGS: PublicSettings = { whatsappNumber: null, freeDeliveryThresholdPaise: 199_900, deliveryFeePaise: 4_900, social: {} }
 
 export function usePublicSettings(): PublicSettings {
   const { data } = useQuery({

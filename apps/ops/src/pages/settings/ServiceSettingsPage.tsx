@@ -133,6 +133,13 @@ function GroupForm({ title, rows, onDone }: { title: string; rows: ServiceSettin
   )
 }
 
+const PLACEHOLDERS: Partial<Record<ServiceSetting['kind'], string>> = {
+  phone: '10-digit mobile',
+  url: 'https://',
+  verification: 'Only the content="…" value',
+  languages: 'en or en,hi',
+}
+
 function SettingInput({ setting: s, value, disabled, onChange }: {
   setting: ServiceSetting
   value: string
@@ -154,10 +161,10 @@ function SettingInput({ setting: s, value, disabled, onChange }: {
   return (
     <Field label={s.label} help={help}>
       <Input
-        type={s.secret ? 'password' : s.kind === 'port' ? 'number' : 'text'}
+        type={s.secret ? 'password' : s.kind === 'port' ? 'number' : s.kind === 'url' ? 'url' : s.kind === 'email' ? 'email' : 'text'}
         autoComplete={s.secret ? 'new-password' : 'off'}
         spellCheck={false}
-        placeholder={s.secret ? 'Enter a new value' : s.kind === 'phone' ? '10-digit mobile' : undefined}
+        placeholder={s.secret ? 'Enter a new value' : PLACEHOLDERS[s.kind]}
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}

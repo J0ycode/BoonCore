@@ -10,6 +10,7 @@ import { open, seal, settingsKey } from "../../lib/settingsCrypto.js";
 import { cleanupTestCustomers, testPhone } from "../../test/helpers.js";
 import { loginIdLimiter, loginIpLimiter } from "../admin/routes.js";
 import { reauthLimiter } from "./reauth.js";
+import { settingsSaveBody } from "./settings.js";
 
 // Tests own their key; the real one (if any) is restored afterwards.
 const originalKey = process.env.SETTINGS_ENCRYPTION_KEY;
@@ -172,7 +173,7 @@ describe("service settings", () => {
 
   it("serves public settings without secrets", async () => {
     const res = await request(app).get("/api/settings/public").expect(200);
-    expect(Object.keys(res.body).sort()).toEqual(["deliveryFeePaise", "freeDeliveryThresholdPaise", "whatsappNumber"]);
+    expect(Object.keys(res.body).sort()).toEqual(["deliveryFeePaise", "freeDeliveryThresholdPaise", "social", "whatsappNumber"]);
     expect(typeof res.body.freeDeliveryThresholdPaise).toBe("number");
     expect(typeof res.body.deliveryFeePaise).toBe("number");
   });
@@ -184,6 +185,39 @@ describe("service settings", () => {
       await agent.get("/api/admin/ops/vault").expect(403);
       await agent.post("/api/admin/ops/vault/entries").send({ ciphertext: B64(40), iv: B64(12) }).expect(403);
     }
+  });
+});
+
+describe("brand and SEO settings", () => {
+  const parse = (values: Record<string, string>) => settingsSaveBody.safeParse({ currentPassword: "x", values });
+
+  it("accepts https social links on the network's own hosts", () => {
+    expect(parse({ "social.instagram": "https://www.instagram.com/boonbaby" }).success).toBe(true);
+    expect(parse({ "social.x": "https://x.com/boonbaby" }).success).toBe(true);
+    expect(parse({ "social.whatsappChannel": "https://whatsapp.com/channel/0029Va" }).success).toBe(true);
+  });
+
+  it("rejects non-https, unknown-host and credential-bearing social links", () => {
+    for (const value of [
+      "http://www.instagram.com/boonbaby",
+      "https://instagram.com.evil.test/boonbaby",
+      "https://evil.test/instagram.com",
+      "javascript:alert(1)",
+      "https://user:pw@instagram.com/boonbaby",
+      "instagram.com/boonbaby",
+    ]) {
+      expect(parse({ "social.instagram": value }).success, value).toBe(false);
+    }
+    expect(parse({ "social.facebook": "https://www.instagram.com/boonbaby" }).success).toBe(false);
+  });
+
+  it("validates verification tokens, email and languages", () => {
+    expect(parse({ "seo.googleSiteVerification": "YXPgLeDiGXsfgohiz-zy8ikwqZg5vAESZTDt9IJh5XM" }).success).toBe(true);
+    expect(parse({ "seo.googleSiteVerification": '<meta name="google-site-verification" content="x">' }).success).toBe(false);
+    expect(parse({ "brand.email": "not-an-email" }).success).toBe(false);
+    const languages = parse({ "brand.languages": "EN, hi, en" });
+    expect(languages.success && languages.data.values["brand.languages"]).toBe("en,hi");
+    expect(parse({ "brand.languages": "fr" }).success).toBe(false);
   });
 });
 

@@ -17,6 +17,10 @@ export type PageMeta = {
   /** Absolute image URL. */
   image: string;
   jsonLd: Record<string, unknown>[];
+  /** Extra <meta name content> tags (site verification). Skipped when the template already has one with that name. */
+  meta: [name: string, content: string][];
+  /** Escaped HTML placed inside #root for crawlers; React replaces it on mount. */
+  body: string;
 };
 
 const FALLBACK_TEMPLATE =
@@ -62,6 +66,8 @@ const safeJson = (value: unknown) =>
 export const absoluteUrl = (pathOrUrl: string) => (/^https?:\/\//i.test(pathOrUrl) ? pathOrUrl : `${publicShopUrl()}${pathOrUrl.startsWith("/") ? "" : "/"}${pathOrUrl}`);
 
 export const defaultImage = () => absoluteUrl("/brand/logo-full.png");
+/** Square brand logo (512x512) for Organization and Store structured data. */
+export const logoUrl = () => absoluteUrl("/brand/logo-square.png");
 
 /** Markdown or plain text flattened to one line of prose. */
 export const plainText = (s: string) =>
@@ -92,7 +98,10 @@ export function describe(...parts: (string | null | undefined)[]): string {
 
 export const pageTitle = (title: string) => (title === SITE ? SITE : `${title} | ${SITE}`);
 
-function headTags(meta: PageMeta): string {
+const hasMetaNamed = (html: string, name: string) =>
+  new RegExp(`<meta\\s[^>]*name=["']${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["']`, "i").test(html);
+
+function headTags(meta: PageMeta, template: string): string {
   const tags = [
     `<title>${escapeHtml(meta.title)}</title>`,
     `<meta name="description" content="${escapeHtml(meta.description)}" />`,
@@ -117,14 +126,19 @@ function headTags(meta: PageMeta): string {
   ]) {
     tags.push(`<meta name="${name}" content="${escapeHtml(content)}" />`);
   }
+  for (const [name, content] of meta.meta) {
+    if (!hasMetaNamed(template, name)) tags.push(`<meta name="${escapeHtml(name)}" content="${escapeHtml(content)}" />`);
+  }
   for (const data of meta.jsonLd) tags.push(`<script type="application/ld+json">${safeJson(data)}</script>`);
   return tags.map((t) => `    ${t}\n`).join("");
 }
 
-/** The shop shell with this page's head tags inserted before </head>. */
+/** The shop shell with this page's head tags inserted before </head> and its crawlable content inside #root. */
 export function renderShell(meta: PageMeta): string {
-  const html = shopTemplate();
+  const template = shopTemplate();
+  // A function replacement, so "$" in page text is never read as a substitution pattern.
+  const html = meta.body ? template.replace(/<div id="root"><\/div>/, () => `<div id="root">${meta.body}</div>`) : template;
   const at = html.search(/<\/head>/i);
-  const tags = headTags(meta);
+  const tags = headTags(meta, template);
   return at === -1 ? `${tags}${html}` : `${html.slice(0, at)}${tags}${html.slice(at)}`;
 }
