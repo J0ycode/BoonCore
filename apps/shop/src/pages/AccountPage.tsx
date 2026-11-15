@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import { useLocation } from 'react-router'
+import { Avatar } from '../components/Avatar.tsx'
 import { LoginForm, MOBILE_RE } from '../components/LoginForm.tsx'
 import { PageHeader } from '../components/PageHeader.tsx'
 import { MyOrders } from './OrderPage.tsx'
@@ -218,7 +219,12 @@ export function AccountPage() {
       <PageHeader
         narrow
         eyebrow="My account"
-        title={`Hi, ${c.name}`}
+        title={
+          <span className="flex items-center gap-4">
+            <Avatar customer={c} size="lg" />
+            <span className="min-w-0 break-words">Hi, {c.name}</span>
+          </span>
+        }
         subtitle={`${c.phone}${c.email ? ` · ${c.email}` : ''}`}
         actions={
           <button type="button" onClick={() => logout.mutate()} disabled={logout.isPending} className="btn-secondary">
