@@ -232,6 +232,16 @@ describe("activity API", () => {
     await agent().get("/api/admin/activity").expect(401);
   });
 
+  it("summarises a refused read as an attempt to open, not an update", async () => {
+    const staff = await login("act-staff");
+    await staff.get("/api/admin/activity").expect(403);
+    await settle();
+    const row = (await rows()).filter((r) => r.method === "GET" && r.status === 403).at(-1)!;
+    expect(row).toMatchObject({ ok: false, severity: "SECURITY" });
+    expect(row.summary).toMatch(/ tried to open activity \(access denied\)$/);
+    expect(row.summary).not.toMatch(/^Failed|updated/);
+  });
+
   it("filters, paginates, counts KPIs and exports CSV", async () => {
     const owner = await login("act-owner");
     await settle();

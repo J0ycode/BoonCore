@@ -36,7 +36,7 @@ export function CustomerBox({
     <section aria-labelledby="customer-heading" className="rounded-xl border border-line bg-white p-3">
       <div className="flex items-center justify-between gap-2">
         <h2 id="customer-heading" className="text-sm font-semibold">
-          Customer <span className="font-normal text-ink/50">(F7)</span>
+          Customer <span className="font-normal text-ink/60">(F7)</span>
         </h2>
         {phone && (
           <button type="button" onClick={() => { onPhone(''); onName('') }} className="min-h-11 rounded-lg px-3 text-sm font-medium text-indigo hover:bg-mist">
@@ -60,7 +60,7 @@ export function CustomerBox({
       {phone.trim() !== '' && !valid && <p className="mt-1 text-xs text-critical">Enter a 10-digit Indian mobile number.</p>}
       <div aria-live="polite" className="mt-2 text-sm">
         {valid && customer.isFetching && !found && <Spinner />}
-        {valid && customer.isError && <p className="text-critical">Lookup failed. The sale still works.</p>}
+        {valid && customer.isError && <p className="text-critical">Could not look up this number. You can still finish the bill.</p>}
         {found && (
           <div>
             <p className="font-semibold">{found.name}</p>

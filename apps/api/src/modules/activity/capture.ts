@@ -125,6 +125,7 @@ const SKIP_ROUTES = new Set(["/api/payments/cashfree/webhook", "/api/checkout/qu
 const SKIP_PREFIXES = ["/api/rum", "/api/payments"];
 const LOW_PRIORITY = /^\/api\/(cart|wishlist)/;
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+const READS = new Set(["GET", "HEAD"]);
 const SENSITIVE_FIELD = /pass|otp|token|secret|key|card|upi|cvv|pin/i;
 /** Online orders look like BB-2026-000123, POS bills like POS-000123. */
 const ORDER_NO = /^[A-Z]{2,4}(-\d{4})?-\d{1,9}$/;
@@ -182,9 +183,9 @@ export function targetFromRoute(pattern: string, params: Record<string, string>)
   return { type: SEGMENT_TYPES[segs[i - 1]] ?? segs[i - 1], id: value.slice(0, 100) };
 }
 
-/** Generic fallback: "{actor} updated orders 12" style summary from method and route. */
+/** Generic fallback: "{actor} updated orders 12" style summary from method and route. Reads only reach here when refused. */
 function fallbackSummary(method: string, pattern: string, target: { type: string; id: string } | null) {
-  const verb = method === "DELETE" ? "deleted" : method === "POST" ? "created or ran" : "updated";
+  const verb = READS.has(method) ? "tried to open" : method === "DELETE" ? "deleted" : method === "POST" ? "created or ran" : "updated";
   const what = pattern
     .replace(/^\/api\/(admin\/)?/, "")
     .split("/")
@@ -335,7 +336,8 @@ export function buildEntry(req: Request, res: Response, path: string, app: strin
     else if (tpl?.failure || status === 429) severity = "SECURITY";
     else if (severity === "INFO") severity = "WARNING";
     const reason = status === 403 ? "access denied" : status === 401 ? "not signed in or bad credentials" : `HTTP ${status}`;
-    summary = tpl?.failure ? `${base} (${reason})` : `Failed: ${base} (${reason})`;
+    // A refused read already says "tried to open", so it does not get the "Failed:" prefix.
+    summary = tpl?.failure || (!tpl && READS.has(req.method)) ? `${base} (${reason})` : `Failed: ${base} (${reason})`;
   } else {
     summary = fill(tpl?.summary ?? fallbackSummary(req.method, pattern, target));
   }

@@ -1,6 +1,16 @@
 import type { ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { formatPaise } from '../lib/format.ts'
-import { formatIst, methodLabel, type Receipt as ReceiptData } from '../lib/pos.ts'
+import {
+  formatIst,
+  formatWhatsapp,
+  methodLabel,
+  publicSettingsQuery,
+  type Receipt as ReceiptData,
+} from '../lib/pos.ts'
+
+/** The public shop website, printed in the footer. Returns terms live on the CMS page, never on the receipt. */
+const SITE = 'boonbaby.in'
 
 function Row({ label, value, strong }: { label: ReactNode; value: ReactNode; strong?: boolean }) {
   return (
@@ -17,13 +27,16 @@ function Row({ label, value, strong }: { label: ReactNode; value: ReactNode; str
  */
 export function Receipt({ data, printable = true }: { data: ReceiptData; printable?: boolean }) {
   const { shop } = data
+  const settings = useQuery(publicSettingsQuery)
+  const whatsapp = settings.data?.whatsappNumber
   return (
     <article aria-label={`Receipt ${data.orderNo}`} className={`${printable ? 'print-area ' : ''}mx-auto w-[80mm] bg-white p-4 font-mono text-xs text-ink shadow-sm`}>
       <header className="text-center">
-        <p className="text-sm font-bold">{data.brand}</p>
-        <p className="font-semibold">{shop.name}</p>
+        {/* Monochrome wordmark: prints crisply in black on thermal paper. The brand name stays as the alt text. */}
+        <img src="/brand/logo-print.png" alt={data.brand} width={476} height={107} className="mx-auto h-auto w-[44mm]" />
+        <p className="mt-1 font-semibold">{shop.name}</p>
         {shop.address && <p>{shop.address}</p>}
-        {shop.phone && <p>Ph: {shop.phone}</p>}
+        {shop.phone && <p>Phone: {shop.phone}</p>}
       </header>
       <dl className="mt-2 border-t border-dashed border-ink/60 pt-2">
         <Row label="Bill" value={data.orderNo} />
@@ -86,7 +99,12 @@ export function Receipt({ data, printable = true }: { data: ReceiptData; printab
           ))}
         </dl>
       )}
-      <p className="mt-3 border-t border-dashed border-ink/60 pt-2 text-center font-semibold">Thank you</p>
+      <footer className="mt-3 space-y-0.5 border-t border-dashed border-ink/60 pt-2 text-center">
+        <p className="font-semibold">Thank you for shopping with us!</p>
+        <p>Shop online at {SITE}</p>
+        {whatsapp && <p>WhatsApp {formatWhatsapp(whatsapp)}</p>}
+        <p>See our returns policy at {SITE}/pages/returns-refunds</p>
+      </footer>
     </article>
   )
 }

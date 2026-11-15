@@ -563,7 +563,7 @@ export function TillPage() {
           >
             <kbd className="rounded border border-line-strong bg-mist px-1.5 font-mono text-xs">{s.key}</kbd>
             {s.label}
-            {s.action === 'recall' && held.length > 0 && <span className="rounded-full bg-tangerine px-1.5 text-xs font-bold text-white">{held.length}</span>}
+            {s.action === 'recall' && held.length > 0 && <span className="rounded-full bg-tangerine px-1.5 text-xs font-bold text-night">{held.length}</span>}
           </button>
         ))}
       </nav>

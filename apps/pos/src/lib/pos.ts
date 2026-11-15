@@ -205,3 +205,21 @@ const istDateTime = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata',
 export const formatIst = (iso: string) => istDateTime.format(new Date(iso))
 const istTime = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', timeStyle: 'short' })
 export const formatIstTime = (iso: string) => istTime.format(new Date(iso))
+
+/** The public settings the receipt footer uses. Served at /api/settings/public (outside /api/admin), no auth needed. */
+export type PublicSettings = { whatsappNumber: string | null }
+
+async function fetchPublicSettings(): Promise<PublicSettings> {
+  const res = await fetch('/api/settings/public', { credentials: 'same-origin' })
+  if (!res.ok) throw new Error('Could not load the shop settings.')
+  const data = (await res.json()) as Partial<PublicSettings>
+  return { whatsappNumber: data.whatsappNumber ?? null }
+}
+
+/** Shared by the receipt and the start-up prefetch, so the first printed receipt already has the footer. */
+export const publicSettingsQuery = { queryKey: ['settings', 'public'], queryFn: fetchPublicSettings, staleTime: 5 * 60_000 }
+
+/** "919876543210" → "+91 98765 43210"; other lengths are shown as +digits. */
+export function formatWhatsapp(digits: string): string {
+  return digits.length === 12 && digits.startsWith('91') ? `+91 ${digits.slice(2, 7)} ${digits.slice(7)}` : `+${digits}`
+}

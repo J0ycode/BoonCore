@@ -7,6 +7,7 @@ import { PwaStatus } from '@boon/ui'
 import { startPwa } from '@boon/ui/pwa'
 import './index.css'
 import { isUnauthorized, meQueryKey } from './lib/api.ts'
+import { publicSettingsQuery } from './lib/pos.ts'
 import { router } from './router.tsx'
 
 /** Any 401 means the staff session is gone: clear it so the auth guard sends the user to login. */
@@ -19,6 +20,7 @@ const queryClient = new QueryClient({
   mutationCache: new MutationCache({ onError }),
   defaultOptions: { queries: { staleTime: 30_000, retry: (count, err) => !isUnauthorized(err) && count < 1 } },
 })
+void queryClient.prefetchQuery(publicSettingsQuery)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
