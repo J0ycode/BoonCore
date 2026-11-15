@@ -29,6 +29,7 @@ const paths = {
   download: 'M12 3v12M7 10l5 5 5-5M5 21h14',
   menu: 'M4 6h16M4 12h16M4 18h16',
   close: 'M6 6l12 12M18 6 6 18',
+  trash: 'M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3',
   back: 'M15 18l-6-6 6-6',
   next: 'M9 18l6-6-6-6',
   chevronDown: 'M6 9l6 6 6-6',

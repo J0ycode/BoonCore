@@ -42,7 +42,7 @@ const SETTING_KEYS = {
 } as const satisfies Record<keyof SettingsBody, string>;
 
 /** Used until an owner saves the POS settings. */
-export const DEFAULT_POS_SETTINGS: SettingsBody = { maxLineDiscountPct: 20, maxBillDiscountPct: 10, roundOff: true };
+export const DEFAULT_POS_SETTINGS: SettingsBody = { maxLineDiscountPct: 5, maxBillDiscountPct: 5, roundOff: true };
 
 /**
  * Global till settings in the Setting table. STAFF may give at most maxLineDiscountPct off a line's list price and

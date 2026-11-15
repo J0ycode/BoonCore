@@ -1,6 +1,7 @@
 import { Router } from "express";
+import { access } from "../../lib/access.js";
 import { audit } from "../../lib/audit.js";
-import { setSession } from "../../lib/auth.js";
+import { requireRole, setSession } from "../../lib/auth.js";
 import { prisma } from "../../lib/prisma.js";
 import { idParam } from "../../lib/validators.js";
 import { HttpError } from "../../middleware/error.js";
@@ -43,7 +44,10 @@ opsRouter.get("/locations", async (_req, res) => {
   res.json({ locations });
 });
 
-// ---- Staff & roles (DEVELOPER accounts are managed by developers only, see staff.ts)
+/** Roles and settings & security are DEVELOPER only; OWNER keeps the rest of ops. */
+const adminOnly = requireRole(...access.admin);
+
+// ---- Roles: every account's login ID, password, role and shops (see staff.ts)
 
 const staff = Router();
 
@@ -52,7 +56,9 @@ staff.get("/", async (_req, res) => {
 });
 
 staff.post("/", async (req, res) => {
-  const created = await createStaff(req.staff!, staffCreateBody.parse(req.body));
+  const { currentPassword, ...input } = staffCreateBody.parse(req.body);
+  await assertCurrentPassword(req.staff!.id, currentPassword);
+  const created = await createStaff(req.staff!, input);
   await audit(req, { action: "staff.create", targetType: "User", targetId: created.id, fields: ["password"] });
   res.status(201).json({ staff: created });
 });
@@ -64,15 +70,21 @@ staff.get("/:id", async (req, res) => {
 
 staff.patch("/:id", async (req, res) => {
   const { id } = idParam.parse(req.params);
-  const input = staffUpdateBody.parse(req.body);
-  const updated = await updateStaff(req.staff!, id, input);
-  await audit(req, { action: "staff.update", targetType: "User", targetId: id, fields: Object.keys(input) });
+  const { currentPassword, ...input } = staffUpdateBody.parse(req.body);
+  const { staff: updated, fields, tokenVersion } = await updateStaff(req.staff!, id, input, async () => {
+    if (!currentPassword) throw new HttpError(400, "Enter your password to change the login ID, role or password, or to deactivate");
+    await assertCurrentPassword(req.staff!.id, currentPassword);
+  });
+  if (fields.length > 0) await audit(req, { action: "staff.update", targetType: "User", targetId: id, fields });
+  // Editing yourself keeps this session and ends the others.
+  if (tokenVersion !== null && id === req.staff!.id) setSession(res, "staff", id, tokenVersion);
   res.json({ staff: updated });
 });
 
 staff.post("/:id/password", async (req, res) => {
   const { id } = idParam.parse(req.params);
-  const { password } = passwordResetBody.parse(req.body);
+  const { password, currentPassword } = passwordResetBody.parse(req.body);
+  await assertCurrentPassword(req.staff!.id, currentPassword);
   const version = await resetPassword(req.staff!, id, password);
   await audit(req, { action: "staff.password", targetType: "User", targetId: id, fields: ["password"] });
   // Resetting your own password keeps this session and ends the others.
@@ -89,13 +101,13 @@ staff.post("/:id/sign-out", async (req, res) => {
   res.status(204).end();
 });
 
-opsRouter.use("/staff", staff);
+opsRouter.use("/staff", adminOnly, staff);
 
 // ---- Settings & security (service keys, hosting vault, audit log)
 
-opsRouter.use("/settings", serviceSettingsRouter);
-opsRouter.use("/vault", vaultRouter);
-opsRouter.use("/audit", auditRouter);
+opsRouter.use("/settings", adminOnly, serviceSettingsRouter);
+opsRouter.use("/vault", adminOnly, vaultRouter);
+opsRouter.use("/audit", adminOnly, auditRouter);
 
 // ---- Customers (CRM)
 

@@ -39,6 +39,8 @@ export function setSession(res: Response, kind: Kind, subjectId: number, version
     expiresIn: Math.floor(s.maxAgeMs / 1000),
   });
   res.cookie(s.cookie, token, { ...cookieOptions(kind), maxAge: s.maxAgeMs });
+  // Lets the activity log name who just signed in (req.staff / req.customerId are not set on a login request).
+  res.locals.sessionSubject = { kind, id: subjectId };
 }
 
 export function clearSession(res: Response, kind: Kind) {
@@ -71,6 +73,7 @@ export async function optionalCustomerId(req: Request, res: Response): Promise<n
     if (session) clearSession(res, "customer");
     return null;
   }
+  res.locals.customerId = found.id;
   return found.id;
 }
 

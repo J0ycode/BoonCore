@@ -121,8 +121,15 @@ export const metrics = new MetricsAggregator();
  * Express sets req.route when a route matches, while req.baseUrl still names the mounted router. Capturing both at
  * that moment gives the full pattern (e.g. /api/catalog/products/:slug); after an error the router has reset baseUrl.
  */
+type RouteState = { pattern: string | null; params: Record<string, string> };
+const routeStates = new WeakMap<Request, RouteState>();
+
+/** The matched route pattern and its params, captured when the route matched (routers reset both on exit). */
+export const matchedRoute = (req: Request): RouteState | undefined => routeStates.get(req);
+
 function captureRoutePattern(req: Request) {
-  const state: { pattern: string | null } = { pattern: null };
+  const state: RouteState = { pattern: null, params: {} };
+  routeStates.set(req, state);
   let route: unknown = req.route;
   Object.defineProperty(req, "route", {
     configurable: true,
@@ -131,7 +138,10 @@ function captureRoutePattern(req: Request) {
     set: (value: unknown) => {
       route = value;
       const path = (value as { path?: unknown } | undefined)?.path;
-      if (typeof path === "string") state.pattern = `${req.baseUrl}${path}`;
+      if (typeof path === "string") {
+        state.pattern = `${req.baseUrl}${path}`;
+        state.params = { ...(req.params as Record<string, string>) };
+      }
     },
   });
   return state;

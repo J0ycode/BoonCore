@@ -1,7 +1,27 @@
 export { AppShell, AuthLayout, roleLabel, type ShellNavItem, type ShellNavSection, type ShellUser } from './AppShell.tsx'
+export { AttendanceBadge, AttendancePortal } from './Attendance.tsx'
+export {
+  dayLabel,
+  formatHours,
+  istTime,
+  monthDays,
+  monthLabel,
+  monthRows,
+  monthTotals,
+  shiftMonth,
+  statusText,
+  type AttendanceDay,
+  type AttendanceLocation,
+  type AttendanceRecord,
+  type AttendanceStatus,
+  type AttendanceTotals,
+  type DayStatus,
+  type MyAttendance,
+} from './attendance.ts'
 export { Badge, type BadgeTone } from './Badge.tsx'
 export { Button, ButtonLink, IconButton, Spinner, buttonClass, type ButtonSize, type ButtonVariant } from './Button.tsx'
 export { Card, CardSection } from './Card.tsx'
+export { DeleteButton, DeleteDialog, confirmMatches, deleteFormProblem, type DeleteChoice, type DeleteDialogProps, type DeleteValues } from './Delete.tsx'
 export { Dialog } from './Dialog.tsx'
 export { Checkbox, Field, FieldGroup, Input, Select, Textarea, controlClass } from './Form.tsx'
 export { Icon, type IconName } from './Icon.tsx'

@@ -201,6 +201,8 @@ model User {
   auditLogs        AuditLog[]
   vaultUpdates     VaultMeta[]
   vaultEntries     VaultEntry[]
+  attendance       Attendance[]      @relation("AttendanceUser")
+  attendanceReviews Attendance[]     @relation("AttendanceReviewer")
 }
 
 model Cart {
@@ -456,6 +458,7 @@ model Location {
   posDayOpens  PosDayOpen[]
   posFavourites PosFavourite[]
   staff        StaffLocation[]
+  attendance   Attendance[]
 }
 
 /// quantity >= 0 is enforced by the DB check constraint InventoryLevel_quantity_nonnegative.
@@ -483,6 +486,8 @@ enum StockMovementReason {
   POS_SALE
   POS_RETURN
   ORDER_CANCEL
+  ORDER_DELETED
+  POS_SALE_DELETED
 }
 
 /// Append-only ledger. delta is signed. refType/refId point at the source document, e.g. ("ORDER", order.id) or ("TRANSFER", transfer.id).
@@ -990,4 +995,83 @@ model VaultEntry {
   updatedBy   User?    @relation(fields: [updatedById], references: [id], onDelete: SetNull)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+}
+
+enum AttendanceStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+/// One row per staff member per IST calendar day, marked from the POS (STAFF) or store app (STORE_STAFF) and
+/// reviewed by OWNER/DEVELOPER. Weekly offs and holidays are not modelled: a past day without a row is "absent".
+model Attendance {
+  id           Int              @id @default(autoincrement())
+  userId       Int
+  user         User             @relation("AttendanceUser", fields: [userId], references: [id], onDelete: Cascade)
+  /// IST calendar day.
+  date         DateTime         @db.Date
+  locationId   Int
+  location     Location         @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  checkInAt    DateTime
+  checkOutAt   DateTime?
+  status       AttendanceStatus @default(PENDING)
+  reviewedById Int?
+  reviewedBy   User?            @relation("AttendanceReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt   DateTime?
+  /// From the staff member.
+  note         String?
+  /// From the reviewer.
+  reviewNote   String?
+  createdAt    DateTime         @default(now())
+
+  @@unique([userId, date])
+  @@index([date, status])
+  @@index([userId, date])
+}
+
+enum ActivityActor {
+  STAFF
+  CUSTOMER
+  SYSTEM
+  ANONYMOUS
+}
+
+enum ActivitySeverity {
+  INFO
+  WARNING
+  SECURITY
+}
+
+/// Ops dashboard activity feed: every state-changing request plus system events, kept 180 days. Never stores request
+/// bodies or secret values; `fields` holds field names only. Actor name/role are snapshots so rows survive staff deletes.
+model ActivityLog {
+  id         Int              @id @default(autoincrement())
+  createdAt  DateTime         @default(now())
+  actorType  ActivityActor
+  actorId    Int?
+  actorName  String?
+  actorRole  String?
+  customerId Int?
+  app        String
+  method     String
+  route      String
+  category   String
+  targetType String?
+  targetId   String?
+  status     Int
+  ok         Boolean
+  severity   ActivitySeverity @default(INFO)
+  summary    String
+  fields     String[]
+  ip         String?
+  userAgent  String?
+
+  @@index([createdAt])
+  @@index([actorType, actorId, createdAt])
+  @@index([customerId, createdAt])
+  @@index([app, createdAt])
+  @@index([category, createdAt])
+  @@index([severity, createdAt])
+  @@index([targetType, targetId])
 }

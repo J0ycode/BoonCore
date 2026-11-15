@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useState, type FormEvent } from 'react'
-import { useParams } from 'react-router'
-import { Banner, Button, buttonClass, Card, ErrorState, LoadingState, Page, PageLayout } from '@boon/ui'
+import { useNavigate, useParams } from 'react-router'
+import { Banner, Button, buttonClass, Card, DeleteButton, ErrorState, LoadingState, Page, PageLayout } from '@boon/ui'
+import { OrderDeleteDialog } from '../../components/OrderDeleteDialog.tsx'
 import { ApiError } from '../../lib/api.ts'
 import { dashboardQueryKey } from '../../lib/dashboard.ts'
 import { formatDateTime, formatPaise } from '../../lib/format.ts'
@@ -65,8 +66,9 @@ function useOrderUpdate(orderNo: string) {
 }
 
 function OrderView({ order }: { order: Order }) {
-  const [dialog, setDialog] = useState<'ship' | 'cancel' | null>(null)
+  const [dialog, setDialog] = useState<'ship' | 'cancel' | 'delete' | null>(null)
   const refresh = useOrderUpdate(order.orderNo)
+  const navigate = useNavigate()
   const status = useMutation({
     mutationFn: (change: StatusChange) => changeOrderStatus(order.orderNo, change),
     onSuccess: async (updated) => {
@@ -84,9 +86,10 @@ function OrderView({ order }: { order: Order }) {
       backTo="/orders"
       backLabel="Orders"
       secondaryActions={
-        next.includes('CANCELLED') && (
-          <Button variant="critical" onClick={() => setDialog('cancel')}>Cancel order</Button>
-        )
+        <>
+          {next.includes('CANCELLED') && <Button variant="critical" onClick={() => setDialog('cancel')}>Cancel order</Button>}
+          <DeleteButton size="md" name={`order ${order.orderNo}`} onClick={() => setDialog('delete')} />
+        </>
       }
       primaryAction={
         next.includes('PACKED') ? (
@@ -98,6 +101,15 @@ function OrderView({ order }: { order: Order }) {
         ) : undefined
       }
     >
+      <OrderDeleteDialog
+        orderNo={dialog === 'delete' ? order.orderNo : null}
+        onClose={() => setDialog(null)}
+        onDeleted={() => {
+          // Leave first so the invalidation does not refetch the order that no longer exists.
+          navigate('/orders', { replace: true })
+          void refresh()
+        }}
+      />
       {status.isError && !dialog && <Banner title="Could not update the order">{errorMessage(status.error)}</Banner>}
       <PageLayout
         main={

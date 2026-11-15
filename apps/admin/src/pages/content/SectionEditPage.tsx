@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { CheckboxField, fieldClass, ImageField, MarkdownField, TextField } from '../../components/cms/fields.tsx'
-import { Banner as Notice, Button, Card, ErrorState, LoadingState, Page } from '@boon/ui'
+import { Banner as Notice, Button, Card, DeleteDialog, ErrorState, LoadingState, Page } from '@boon/ui'
 import {
   cmsKeys,
   deleteSection,
@@ -65,6 +65,7 @@ function SectionForm({ id, initial }: { id?: number; initial: Form }) {
       navigate(`/content/homepage/${s.id}`, { replace: true })
     },
   })
+  const [removing, setRemoving] = useState(false)
   const remove = useMutation({
     mutationFn: () => deleteSection(id!),
     onSuccess: () => {
@@ -168,9 +169,22 @@ function SectionForm({ id, initial }: { id?: number; initial: Form }) {
 
         <div className="flex flex-wrap justify-between gap-2">
           {id ? (
-            <Button variant="critical" loading={remove.isPending} loadingLabel="Deleting…" onClick={() => window.confirm('Delete this section?') && remove.mutate()}>
-              Delete
-            </Button>
+            <>
+              <Button variant="critical" loading={remove.isPending} loadingLabel="Deleting…" onClick={() => setRemoving(true)}>
+                Delete
+              </Button>
+              <DeleteDialog
+                open={removing}
+                onClose={() => setRemoving(false)}
+                title="Delete this section"
+                credentials={false}
+                consequences={<p>The section is removed from the website for good.</p>}
+                actionLabel="Delete section"
+                onConfirm={async () => {
+                  await remove.mutateAsync()
+                }}
+              />
+            </>
           ) : (
             <span />
           )}

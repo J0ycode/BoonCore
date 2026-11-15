@@ -16,6 +16,8 @@ const areaHome: [Area, string][] = [
 ]
 
 export function canUse(user: StaffUser, area: Area) {
+  // The developer dashboard is DEVELOPER only.
+  if (area === 'developer') return user.role === 'DEVELOPER'
   if (user.role === 'DEVELOPER' || user.role === 'OWNER') return true
   if (area === 'otp') return user.canSendOtp
   return user.role === 'STORE_STAFF' && (area === 'products' || area === 'stock')

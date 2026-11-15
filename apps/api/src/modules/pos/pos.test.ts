@@ -98,6 +98,19 @@ afterAll(async () => {
 describe("pos", () => {
   let orderNo = "";
 
+  // These sales use 10-17% discounts; run them under wider caps than the 5% defaults (caps are tested in pos v2 and attendance.test.ts).
+  beforeAll(async () => {
+    await prisma.setting.createMany({
+      data: [
+        { key: "posMaxLineDiscountPct", value: "20" },
+        { key: "posMaxBillDiscountPct", value: "10" },
+      ],
+    });
+  });
+  afterAll(async () => {
+    await prisma.setting.deleteMany({ where: { key: { in: POS_SETTING_KEYS } } });
+  });
+
   it("rejects requests without a staff session", async () => {
     expect((await request(app).get("/api/admin/pos/shops")).status).toBe(401);
     expect((await request(app).post("/api/admin/pos/sales").send({})).status).toBe(401);

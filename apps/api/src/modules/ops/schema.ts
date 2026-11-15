@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { indianPhone, personName } from "../../lib/validators.js";
 import { loginId } from "../admin/routes.js";
+import { currentPassword } from "../credentials/reauth.js";
 
 export const STAFF_ROLES = ["DEVELOPER", "OWNER", "STORE_STAFF", "STAFF"] as const;
 const ymd = z.iso.date();
@@ -19,6 +20,8 @@ export const staffCreateBody = z.object({
   active: z.boolean().default(true),
   locationIds: locationIds.default([]),
   password,
+  /** The acting developer's own password: creating an account sets a login ID, role and password. */
+  currentPassword,
 });
 
 export const staffUpdateBody = z
@@ -29,10 +32,14 @@ export const staffUpdateBody = z
     role: z.enum(STAFF_ROLES),
     active: z.boolean(),
     locationIds,
+    /** New password; leave out to keep the current one. */
+    password,
+    /** Required when the login ID, role or password changes or the account is deactivated. */
+    currentPassword,
   })
   .partial();
 
-export const passwordResetBody = z.object({ password });
+export const passwordResetBody = z.object({ password, currentPassword });
 
 export const customerListQuery = z.object({
   q: z.string().trim().max(80).optional(),

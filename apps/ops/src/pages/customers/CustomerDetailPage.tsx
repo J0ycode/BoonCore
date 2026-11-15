@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
-import { useParams } from 'react-router'
+import { useNavigate, useParams } from 'react-router'
 import { errorMessage, fieldClass } from '../../components/shared.tsx'
-import { Badge, Banner, Button, Card, EmptyState, ErrorState, LoadingState, Page, PageLayout } from '@boon/ui'
+import { Badge, Banner, Button, Card, DeleteButton, DeleteDialog, EmptyState, ErrorState, LoadingState, Page, PageLayout } from '@boon/ui'
+import { CustomerDeleteDialog } from '../../components/CustomerDeleteDialog.tsx'
+import { deleteCustomerNote, WALK_IN_PHONE } from '../../lib/deletes.ts'
 import { formatDateTime, formatPaise } from '../../lib/format.ts'
 import { signOutCustomer, updateCustomer } from '../../lib/credentials.ts'
 import { addCustomerNote, channelLabel, fetchCustomer, setCustomerTags, type CustomerDetail, type CustomerRow } from '../../lib/ops.ts'
@@ -10,6 +12,9 @@ import { addCustomerNote, channelLabel, fetchCustomer, setCustomerTags, type Cus
 export function CustomerDetailPage() {
   const id = Number(useParams().id)
   const detail = useQuery({ queryKey: ['ops', 'customer', id], queryFn: () => fetchCustomer(id), enabled: id > 0 })
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
 
   if (detail.isPending) return <Page title="Customer" backTo="/customers"><LoadingState /></Page>
   if (detail.isError) {
@@ -22,7 +27,23 @@ export function CustomerDetailPage() {
   const { customer, addresses, orders, channelTotals } = detail.data
 
   return (
-    <Page title={customer.name} subtitle={`Customer since ${formatDateTime(customer.createdAt)}`} backTo="/customers" backLabel="Back to customers">
+    <Page
+      title={customer.name}
+      subtitle={`Customer since ${formatDateTime(customer.createdAt)}`}
+      backTo="/customers"
+      backLabel="Back to customers"
+      secondaryActions={customer.phone !== WALK_IN_PHONE && <DeleteButton size="md" name={`customer ${customer.name}`} onClick={() => setDeleteOpen(true)} />}
+    >
+      <CustomerDeleteDialog
+        customer={deleteOpen ? { id, name: customer.name, phone: customer.phone } : null}
+        onClose={() => setDeleteOpen(false)}
+        onDeleted={() => {
+          // Leave first so the invalidation does not refetch a customer that may no longer exist.
+          navigate('/customers', { replace: true })
+          void queryClient.invalidateQueries({ queryKey: ['ops', 'customers'] })
+          queryClient.removeQueries({ queryKey: ['ops', 'customer', id] })
+        }}
+      />
       <PageLayout
         main={
           <>
@@ -110,6 +131,7 @@ function Stat({ label, value }: { label: string; value: string }) {
 function Notes({ id, notes }: { id: number; notes: CustomerDetail['notes'] }) {
   const queryClient = useQueryClient()
   const [text, setText] = useState('')
+  const [removing, setRemoving] = useState<CustomerDetail['notes'][number] | null>(null)
   const add = useMutation({
     mutationFn: () => addCustomerNote(id, text.trim()),
     onSuccess: () => {
@@ -142,13 +164,27 @@ function Notes({ id, notes }: { id: number; notes: CustomerDetail['notes'] }) {
       ) : (
         <ul className="mt-4 space-y-3">
           {notes.map((n) => (
-            <li key={n.id} className="border-l-2 border-line pl-3 text-sm">
-              <p className="whitespace-pre-wrap">{n.text}</p>
-              <p className="mt-1 text-xs text-ink/60">{n.user?.name ?? 'Former staff'} · {formatDateTime(n.createdAt)}</p>
+            <li key={n.id} className="flex items-start gap-2 border-l-2 border-line pl-3 text-sm">
+              <div className="min-w-0 flex-1">
+                <p className="whitespace-pre-wrap">{n.text}</p>
+                <p className="mt-1 text-xs text-ink/60">{n.user?.name ?? 'Former staff'} · {formatDateTime(n.createdAt)}</p>
+              </div>
+              <DeleteButton name={`note from ${formatDateTime(n.createdAt)}`} onClick={() => setRemoving(n)} />
             </li>
           ))}
         </ul>
       )}
+      <DeleteDialog
+        open={removing !== null}
+        onClose={() => setRemoving(null)}
+        title="Delete note"
+        consequences={<p className="whitespace-pre-wrap border-l-2 border-line pl-3">{removing?.text}</p>}
+        actionLabel="Delete note"
+        onConfirm={async (v) => {
+          await deleteCustomerNote(id, removing!.id, v)
+          await queryClient.invalidateQueries({ queryKey: ['ops', 'customer', id] })
+        }}
+      />
     </Card>
   )
 }
@@ -156,6 +192,7 @@ function Notes({ id, notes }: { id: number; notes: CustomerDetail['notes'] }) {
 function Tags({ id, tags }: { id: number; tags: string[] }) {
   const queryClient = useQueryClient()
   const [text, setText] = useState(tags.join(', '))
+  const [removing, setRemoving] = useState<string | null>(null)
   const save = useMutation({
     mutationFn: () => setCustomerTags(id, text.split(',').map((t) => t.trim()).filter(Boolean)),
     onSuccess: () => {
@@ -177,6 +214,31 @@ function Tags({ id, tags }: { id: number; tags: string[] }) {
         <input id="tags" value={text} onChange={(e) => setText(e.target.value)} className={`${fieldClass} w-full`} />
         <Button type="submit" loading={save.isPending}>Save tags</Button>
       </form>
+      {tags.length > 0 && (
+        <ul className="mt-3 flex flex-wrap gap-2" aria-label="Current tags">
+          {tags.map((t) => (
+            <li key={t} className="inline-flex items-center gap-1 rounded-full border border-line pl-3 text-sm">
+              {t}
+              <DeleteButton name={`tag ${t}`} onClick={() => setRemoving(t)} />
+            </li>
+          ))}
+        </ul>
+      )}
+      <DeleteDialog
+        open={removing !== null}
+        onClose={() => setRemoving(null)}
+        title={`Remove tag ${removing ?? ''}`}
+        credentials={false}
+        consequences={<p>The tag is taken off this customer. Other customers keep it.</p>}
+        actionLabel="Remove tag"
+        onConfirm={async () => {
+          await setCustomerTags(id, tags.filter((t) => t !== removing))
+          await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ['ops', 'customer', id] }),
+            queryClient.invalidateQueries({ queryKey: ['ops', 'customer-tags'] }),
+          ])
+        }}
+      />
     </Card>
   )
 }

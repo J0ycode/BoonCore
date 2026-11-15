@@ -1,10 +1,11 @@
 import { createBrowserRouter } from 'react-router'
 import { Layout } from './components/Layout.tsx'
 import { RequireAccess } from './components/NoAccess.tsx'
-import { canManageStock } from './lib/access.ts'
+import { canManageStock, canMarkAttendance } from './lib/access.ts'
 import { LoginPage } from './pages/LoginPage.tsx'
 import { NotFoundPage } from './pages/NotFoundPage.tsx'
 import { ChangePasswordPage } from './pages/account/ChangePasswordPage.tsx'
+import { AttendancePage } from './pages/attendance/AttendancePage.tsx'
 import { InventoryPage } from './pages/inventory/InventoryPage.tsx'
 import { LocationsPage } from './pages/inventory/LocationsPage.tsx'
 import { LowStockPage } from './pages/inventory/LowStockPage.tsx'
@@ -28,6 +29,7 @@ export const router = createBrowserRouter([
           { path: 'locations', element: <LocationsPage /> },
         ],
       },
+      { element: <RequireAccess allowed={canMarkAttendance} />, children: [{ path: 'attendance', element: <AttendancePage /> }] },
       { path: 'account/password', element: <ChangePasswordPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],

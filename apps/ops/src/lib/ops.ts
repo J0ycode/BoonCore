@@ -1,8 +1,9 @@
 import { request, type StaffRole } from './api.ts'
+import type { StaffChanges } from './roles.ts'
 
 export const STAFF_ROLES: { value: StaffRole; label: string; hint: string }[] = [
-  { value: 'DEVELOPER', label: 'Developer', hint: 'Full access, including developer accounts.' },
-  { value: 'OWNER', label: 'Owner', hint: 'Full access to every app.' },
+  { value: 'DEVELOPER', label: 'Developer', hint: 'Full access, including Roles, settings & security and the developer dashboard.' },
+  { value: 'OWNER', label: 'Owner', hint: 'Every app except Roles, settings & security and the developer dashboard.' },
   { value: 'STORE_STAFF', label: 'Store staff', hint: 'Products, website stock and the store system.' },
   { value: 'STAFF', label: 'Staff', hint: 'The till and a read-only stock view of their shops.' },
 ]
@@ -26,27 +27,17 @@ export type Staff = {
   locations: LocationRef[]
 }
 
-export type StaffInput = {
-  name: string
-  username: string
-  email: string
-  role: StaffRole
-  active: boolean
-  locationIds: number[]
-}
-
 export const locationsQueryKey = ['ops', 'locations'] as const
 export const staffQueryKey = ['ops', 'staff'] as const
 
 export const fetchLocations = async () =>
   (await request<{ locations: ShopLocation[] }>('GET', '/ops/locations')).locations
 export const fetchStaff = async () => (await request<{ staff: Staff[] }>('GET', '/ops/staff')).staff
-export const createStaff = async (input: StaffInput & { password: string }) =>
+/** `currentPassword` is your own password, needed for new users and login ID, role, password or deactivation changes. */
+export const createStaff = async (input: StaffChanges & { currentPassword: string }) =>
   (await request<{ staff: Staff }>('POST', '/ops/staff', input)).staff
-export const updateStaff = async (id: number, input: Partial<StaffInput>) =>
+export const updateStaff = async (id: number, input: StaffChanges & { currentPassword?: string }) =>
   (await request<{ staff: Staff }>('PATCH', `/ops/staff/${id}`, input)).staff
-export const resetStaffPassword = (id: number, password: string) =>
-  request<void>('POST', `/ops/staff/${id}/password`, { password })
 
 export type Channel = 'ONLINE' | 'POS'
 export const channelLabel = (c: Channel) => (c === 'POS' ? 'Shop (POS)' : 'Website')

@@ -9,7 +9,7 @@ import { APP_TAGS } from "./apps.js";
 import { serverHealth } from "./health.js";
 import { DEVICES, RUM_METRICS } from "./rum.js";
 
-/** Mounted at /api/admin/dev behind requireStaff + requireRole(access.dev) (see app.ts). */
+/** Mounted at /api/admin/dev behind requireStaff + requireRole(access.dev), DEVELOPER only (see app.ts). */
 export const adminDevRouter = Router();
 
 const DAY_MS = 86_400_000;

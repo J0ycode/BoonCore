@@ -19,7 +19,7 @@ process.env.SETTINGS_ENCRYPTION_KEY = randomBytes(32).toString("base64");
 const app = createApp();
 const GROUP = 6;
 const password = "cred-test-password";
-const owner = "cred-test-owner";
+const admin = "cred-test-admin";
 const B64 = (n: number) => randomBytes(n).toString("base64");
 
 async function cleanup() {
@@ -38,7 +38,7 @@ async function login(username: string) {
   return agent;
 }
 
-let ownerId = 0;
+let adminId = 0;
 let savedSettings: Awaited<ReturnType<typeof prisma.serviceSetting.findMany>> = [];
 let savedVault: { meta: Awaited<ReturnType<typeof prisma.vaultMeta.findMany>>; entries: Awaited<ReturnType<typeof prisma.vaultEntry.findMany>> };
 
@@ -52,8 +52,8 @@ beforeAll(async () => {
   await prisma.vaultMeta.deleteMany();
   await refreshServiceSettings();
   const passwordHash = await argon2.hash(password);
-  ownerId = (await prisma.user.create({ data: { username: owner, name: "Cred Owner", role: "OWNER", passwordHash } })).id;
-  for (const role of ["STAFF", "STORE_STAFF"] as const) {
+  adminId = (await prisma.user.create({ data: { username: admin, name: "Cred Admin", role: "DEVELOPER", passwordHash } })).id;
+  for (const role of ["OWNER", "STAFF", "STORE_STAFF"] as const) {
     await prisma.user.create({ data: { username: `cred-test-${role.toLowerCase()}`, name: `Cred ${role}`, role, passwordHash } });
   }
 });
@@ -103,7 +103,7 @@ describe("service settings", () => {
     const before = process.env.MAIL_FROM;
     process.env.MAIL_FROM = "Env <env@boonbaby.test>";
     expect(effective("smtp.from")).toEqual({ value: "Env <env@boonbaby.test>", source: "environment" });
-    const agent = await login(owner);
+    const agent = await login(admin);
     await agent
       .put("/api/admin/ops/settings")
       .send({ currentPassword: password, values: { "smtp.from": "Db <db@boonbaby.test>" } })
@@ -117,7 +117,7 @@ describe("service settings", () => {
 
   it("requires the current password and rejects unknown keys", async () => {
     reauthLimiter.reset();
-    const agent = await login(owner);
+    const agent = await login(admin);
     await agent.put("/api/admin/ops/settings").send({ values: { "smtp.host": "smtp.test" } }).expect(400);
     const wrong = await agent
       .put("/api/admin/ops/settings")
@@ -129,7 +129,7 @@ describe("service settings", () => {
   });
 
   it("returns secrets masked only and audits field names without values", async () => {
-    const agent = await login(owner);
+    const agent = await login(admin);
     const secret = "cfsk_test_SUPERSECRET_1234";
     const res = await agent
       .put("/api/admin/ops/settings")
@@ -142,7 +142,7 @@ describe("service settings", () => {
     expect(JSON.stringify(await agent.get("/api/admin/ops/settings").expect(200).then((r) => r.body))).not.toContain("SUPERSECRET");
     const stored = await prisma.serviceSetting.findUniqueOrThrow({ where: { key: "cashfree.secretKey" } });
     expect(stored.ciphertext).not.toContain("SUPERSECRET");
-    const log = await prisma.auditLog.findFirstOrThrow({ where: { actorId: ownerId, action: "settings.update" }, orderBy: { id: "desc" } });
+    const log = await prisma.auditLog.findFirstOrThrow({ where: { actorId: adminId, action: "settings.update" }, orderBy: { id: "desc" } });
     expect(log.fields.sort()).toEqual(["cashfree.appId", "cashfree.secretKey"]);
     expect(JSON.stringify(log)).not.toContain("SUPERSECRET");
     expect(cashfreeConfig()?.secretKey).toBe(secret);
@@ -156,7 +156,7 @@ describe("service settings", () => {
     const get = withChanges({ "cashfree.appId": "id", "cashfree.secretKey": "key", "cashfree.env": "sandbox" });
     expect(paymentConfigProblem(get)).toMatch(/must be production/);
     expect(paymentConfigProblem(withChanges({ "cashfree.appId": "id", "cashfree.secretKey": "key", "cashfree.env": "production" }))).toBeNull();
-    const agent = await login(owner);
+    const agent = await login(admin);
     const env = process.env.NODE_ENV;
     process.env.NODE_ENV = "production";
     try {
@@ -178,11 +178,12 @@ describe("service settings", () => {
     expect(typeof res.body.deliveryFeePaise).toBe("number");
   });
 
-  it("is DEVELOPER/OWNER only", async () => {
-    for (const u of ["cred-test-staff", "cred-test-store_staff"]) {
+  it("is DEVELOPER only", async () => {
+    for (const u of ["cred-test-owner", "cred-test-staff", "cred-test-store_staff"]) {
       const agent = await login(u);
       await agent.get("/api/admin/ops/settings").expect(403);
       await agent.get("/api/admin/ops/vault").expect(403);
+      await agent.get("/api/admin/ops/audit").expect(403);
       await agent.post("/api/admin/ops/vault/entries").send({ ciphertext: B64(40), iv: B64(12) }).expect(403);
     }
   });
@@ -228,8 +229,8 @@ describe("staff and customer accounts", () => {
     expect(user.lastLoginAt).toBeInstanceOf(Date);
     expect(user.lastLoginApp).toBe("other");
     await agent.get("/api/admin/auth/me").expect(200);
-    const ownerAgent = await login(owner);
-    await ownerAgent.post(`/api/admin/ops/staff/${user.id}/sign-out`).expect(204);
+    const adminAgent = await login(admin);
+    await adminAgent.post(`/api/admin/ops/staff/${user.id}/sign-out`).expect(204);
     await agent.get("/api/admin/auth/me").expect(401);
     expect(await prisma.auditLog.count({ where: { action: "staff.sign-out", targetId: String(user.id) } })).toBe(1);
   });
@@ -237,7 +238,7 @@ describe("staff and customer accounts", () => {
   it("edits a customer, needs the password for a phone change, 409s on a clash and audits", async () => {
     const a = await prisma.customer.create({ data: { name: "Cred A", phone: testPhone(GROUP, 1) } });
     const b = await prisma.customer.create({ data: { name: "Cred B", phone: testPhone(GROUP, 2) } });
-    const agent = await login(owner);
+    const agent = await login(admin);
     reauthLimiter.reset();
     await agent.patch(`/api/admin/ops/customers/${a.id}`).send({ phone: testPhone(GROUP, 3) }).expect(400);
     await agent.patch(`/api/admin/ops/customers/${a.id}`).send({ phone: b.phone.slice(-10), currentPassword: password }).expect(409);
@@ -259,7 +260,7 @@ describe("vault", () => {
   const keyBody = () => ({ salt: B64(16), iterations: 600_000, verifier: blob() });
 
   it("stores only ciphertext and IVs and refuses plaintext fields", async () => {
-    const agent = await login(owner);
+    const agent = await login(admin);
     await agent.post("/api/admin/ops/vault/entries").send(blob()).expect(409);
     await agent.post("/api/admin/ops/vault/setup").send({ ...keyBody(), iterations: 1000 }).expect(400);
     await agent.post("/api/admin/ops/vault/setup").send(keyBody()).expect(201);
@@ -280,7 +281,7 @@ describe("vault", () => {
       .expect(200);
     expect(rekeyed.body.entries).toHaveLength(1);
     await agent.delete(`/api/admin/ops/vault/entries/${id}`).expect(204);
-    const actions = (await prisma.auditLog.findMany({ where: { actorId: ownerId, targetType: { in: ["Vault", "VaultEntry"] } } })).map(
+    const actions = (await prisma.auditLog.findMany({ where: { actorId: adminId, targetType: { in: ["Vault", "VaultEntry"] } } })).map(
       (l) => l.action,
     );
     expect(actions).toEqual(expect.arrayContaining(["vault.setup", "vault.entry.create", "vault.entry.update", "vault.passphrase", "vault.entry.delete"]));

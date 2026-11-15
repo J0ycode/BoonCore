@@ -88,25 +88,23 @@ describe("POST /api/rum", () => {
 });
 
 describe("/api/admin/dev access", () => {
-  it("forbids STORE_STAFF and STAFF", async () => {
-    for (const username of ["dev-store-staff", "dev-staff"]) {
+  it("forbids OWNER, STORE_STAFF and STAFF", async () => {
+    for (const username of ["dev-owner", "dev-store-staff", "dev-staff"]) {
       const agent = await login(username);
       await agent.get("/api/admin/dev/summary").expect(403);
       await agent.get("/api/admin/dev/health").expect(403);
     }
   });
 
-  it("allows OWNER and DEVELOPER", async () => {
-    for (const username of ["dev-owner", "dev-developer"]) {
-      const agent = await login(username);
-      const res = await agent.get("/api/admin/dev/summary").expect(200);
-      expect(res.body.webVitals).toHaveLength(5);
-      expect(res.body.business).toHaveProperty("checkoutSuccessPct");
-    }
+  it("allows DEVELOPER", async () => {
+    const agent = await login("dev-developer");
+    const res = await agent.get("/api/admin/dev/summary").expect(200);
+    expect(res.body.webVitals).toHaveLength(5);
+    expect(res.body.business).toHaveProperty("checkoutSuccessPct");
   });
 
   it("reports RUM p75 per metric and route", async () => {
-    const agent = await login("dev-owner");
+    const agent = await login("dev-developer");
     const res = await agent.get("/api/admin/dev/rum").query({ route: "/dev-p/:slug" }).expect(200);
     const lcp = res.body.metrics.find((m: { metric: string }) => m.metric === "LCP");
     expect(lcp.p75).toBe(1834);
@@ -126,7 +124,7 @@ describe("/api/admin/dev access", () => {
   });
 
   it("rejects a range over 31 days", async () => {
-    const agent = await login("dev-owner");
+    const agent = await login("dev-developer");
     await agent.get("/api/admin/dev/api").query({ from: "2026-01-01T00:00:00Z", to: "2026-03-01T00:00:00Z" }).expect(400);
   });
 });
@@ -226,7 +224,7 @@ describe("per-app reports", () => {
   });
 
   it("breaks every system down side by side", async () => {
-    const agent = await login("dev-owner");
+    const agent = await login("dev-developer");
     const { body } = await agent.get("/api/admin/dev/apps").expect(200);
     expect(body.apps.map((a: { app: string }) => a.app)).toEqual(["shop", "admin", "store", "pos", "ops", "other"]);
     const pos = body.apps.find((a: { app: string }) => a.app === "pos");
@@ -238,7 +236,7 @@ describe("per-app reports", () => {
   });
 
   it("returns cross-system business analytics", async () => {
-    const agent = await login("dev-owner");
+    const agent = await login("dev-developer");
     const { body } = await agent.get("/api/admin/dev/business").expect(200);
     expect(body.periods.map((p: { period: string }) => p.period)).toEqual(["today", "7d", "30d"]);
     for (const p of body.periods) {

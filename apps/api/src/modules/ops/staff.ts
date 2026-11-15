@@ -55,6 +55,13 @@ export async function assertFullAccessRemains(tx: Tx, userId: number) {
   if (!owners.some((a) => a.id !== userId)) throw new HttpError(400, "At least one active developer or owner must remain");
 }
 
+/** Throws unless an active DEVELOPER other than `userId` remains. Locks those rows like assertFullAccessRemains. */
+export async function assertDeveloperRemains(tx: Tx, userId: number) {
+  const developers = await tx.$queryRaw<{ id: number }[]>`
+    SELECT "id" FROM "User" WHERE "role" = 'DEVELOPER' AND "active" = true FOR UPDATE`;
+  if (!developers.some((d) => d.id !== userId)) throw new HttpError(400, "At least one active developer must remain");
+}
+
 async function assertLocations(tx: Tx, ids: number[]) {
   const found = await tx.location.count({ where: { id: { in: ids } } });
   if (found !== new Set(ids).size) throw new HttpError(400, "Unknown shop location");
@@ -67,7 +74,7 @@ function rethrowDuplicate(err: unknown): never {
   throw err;
 }
 
-export async function createStaff(actor: Actor, input: z.infer<typeof staffCreateBody>) {
+export async function createStaff(actor: Actor, input: Omit<z.infer<typeof staffCreateBody>, "currentPassword">) {
   assertMayManage(actor, input.role);
   const { locationIds, password, ...data } = input;
   const passwordHash = await argon2.hash(password);
@@ -85,8 +92,41 @@ export async function createStaff(actor: Actor, input: z.infer<typeof staffCreat
   }
 }
 
-export async function updateStaff(actor: Actor, id: number, input: z.infer<typeof staffUpdateBody>) {
-  const { locationIds, ...data } = input;
+/** Fields whose change signs the user out everywhere and needs the acting staff member's password. */
+const SENSITIVE = ["username", "role", "password", "active"] as const;
+
+/**
+ * Applies only the fields that differ from the stored account. Changing the login ID, role or password, or
+ * deactivating, ends every session of that user and first calls `confirm` (the actor's password check).
+ * Returns the changed field names and, when sessions ended, the new token version.
+ */
+export async function updateStaff(
+  actor: Actor,
+  id: number,
+  input: Omit<z.infer<typeof staffUpdateBody>, "currentPassword">,
+  confirm: () => Promise<void>,
+) {
+  const before = await prisma.user.findUnique({
+    where: { id },
+    select: { name: true, username: true, email: true, role: true, active: true, locations: { select: { locationId: true } } },
+  });
+  if (!before) throw new HttpError(404, "Staff member not found");
+  const { locationIds, password, ...rest } = input;
+  const data = Object.fromEntries(
+    Object.entries(rest).filter(([key, value]) => value !== undefined && value !== before[key as keyof typeof rest]),
+  ) as typeof rest;
+  const fields: string[] = Object.keys(data);
+  const shops = locationIds && [...new Set(locationIds)];
+  const current = new Set(before.locations.map((l) => l.locationId));
+  const shopsChanged = !!shops && (shops.length !== current.size || shops.some((l) => !current.has(l)));
+  if (shopsChanged) fields.push("locationIds");
+  if (password) fields.push("password");
+  const endSessions = fields.some((f) => f !== "active" && (SENSITIVE as readonly string[]).includes(f)) || data.active === false;
+  if (fields.length === 0) return { staff: await getStaff(id), fields, tokenVersion: null };
+  if (endSessions) await confirm();
+  const passwordHash = password ? await argon2.hash(password) : undefined;
+
+  let tokenVersion: number | null = null;
   try {
     await prisma.$transaction(async (tx) => {
       const target = await tx.user.findUnique({ where: { id }, select: { id: true, role: true, active: true } });
@@ -95,24 +135,30 @@ export async function updateStaff(actor: Actor, id: number, input: z.infer<typeo
       const active = data.active ?? target.active;
       assertMayManage(actor, target.role, role);
       if (id === actor.id && (role !== target.role || !active)) {
-        throw new HttpError(400, "You cannot deactivate or demote yourself");
+        throw new HttpError(400, "You cannot deactivate yourself or change your own role");
       }
       if (hasFullAccess(target.role) && target.active && (!hasFullAccess(role) || !active)) {
         await assertFullAccessRemains(tx, id);
       }
-      if (locationIds) {
-        await assertLocations(tx, locationIds);
-        await tx.staffLocation.deleteMany({ where: { userId: id } });
-        await tx.staffLocation.createMany({ data: [...new Set(locationIds)].map((locationId) => ({ userId: id, locationId })) });
+      if (target.role === "DEVELOPER" && target.active && (role !== "DEVELOPER" || !active)) {
+        await assertDeveloperRemains(tx, id);
       }
-      // Deactivating ends every session of that user.
-      const endSessions = target.active && !active;
-      await tx.user.update({ where: { id }, data: { ...data, ...(endSessions ? { tokenVersion: { increment: 1 } } : {}) } });
+      if (shops && shopsChanged) {
+        await assertLocations(tx, shops);
+        await tx.staffLocation.deleteMany({ where: { userId: id } });
+        await tx.staffLocation.createMany({ data: shops.map((locationId) => ({ userId: id, locationId })) });
+      }
+      const updated = await tx.user.update({
+        where: { id },
+        data: { ...data, ...(passwordHash && { passwordHash }), ...(endSessions && { tokenVersion: { increment: 1 } }) },
+        select: { tokenVersion: true },
+      });
+      if (endSessions) tokenVersion = updated.tokenVersion;
     });
   } catch (err) {
     rethrowDuplicate(err);
   }
-  return getStaff(id);
+  return { staff: await getStaff(id), fields, tokenVersion };
 }
 
 /** Sets a new password and ends every session of that user. Returns the new token version. */

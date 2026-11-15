@@ -1,7 +1,9 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useShop } from '../../components/Layout.tsx'
-import { ButtonLink, Card, EmptyState, ErrorState, LoadingState, Page } from '@boon/ui'
+import { SaleDeleteDialog, useCanDelete } from '../../components/SaleDeleteDialog.tsx'
+import { ButtonLink, Card, DeleteButton, EmptyState, ErrorState, LoadingState, Page } from '@boon/ui'
 import { formatPaise } from '../../lib/format.ts'
 import { fieldClass } from '../../lib/forms.ts'
 import { fetchSales, formatIstTime, methodLabel, paymentMethods, todayIst, type PaymentMethod } from '../../lib/pos.ts'
@@ -17,6 +19,10 @@ export function SalesPage() {
     queryKey: ['pos', 'sales', shop.id, day, q, method, returned],
     queryFn: () => fetchSales(shop.id, { day, q, method: method || undefined, returned }),
   })
+
+  const canDelete = useCanDelete()
+  const queryClient = useQueryClient()
+  const [deleting, setDeleting] = useState<string | null>(null)
 
   const setParam = (key: string, value: string) => {
     const next = new URLSearchParams(params)
@@ -98,6 +104,7 @@ export function SalesPage() {
                       <ButtonLink to={`/?return=${encodeURIComponent(s.orderNo)}`} className="min-h-11 px-4">
                         Return
                       </ButtonLink>
+                      {canDelete && <DeleteButton size="md" name={`sale ${s.orderNo}`} onClick={() => setDeleting(s.orderNo)} />}
                     </div>
                   </td>
                 </tr>
@@ -106,6 +113,11 @@ export function SalesPage() {
           </table>
         )}
       </Card>
+      <SaleDeleteDialog
+        orderNo={deleting}
+        onClose={() => setDeleting(null)}
+        onDeleted={() => void queryClient.invalidateQueries({ queryKey: ['pos'] })}
+      />
     </Page>
   )
 }

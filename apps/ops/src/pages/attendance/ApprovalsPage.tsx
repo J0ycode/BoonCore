@@ -1,0 +1,170 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import { Link, useSearchParams } from 'react-router'
+import { Banner, Button, ButtonLink, Card, EmptyState, ErrorState, Field, Input, LoadingState, Page, Select, TableScroll, dayLabel, formatHours, istTime } from '@boon/ui'
+import { errorMessage, nextParams } from '../../components/shared.tsx'
+import { attendanceQueryKey, fetchPending, reviewAttendance } from '../../lib/attendance.ts'
+import { fetchLocations, locationsQueryKey, roleLabel } from '../../lib/ops.ts'
+
+export function ApprovalsPage() {
+  const queryClient = useQueryClient()
+  const [params, setParams] = useSearchParams()
+  const filters = {
+    locationId: Number(params.get('locationId')) || undefined,
+    from: params.get('from') ?? undefined,
+    to: params.get('to') ?? undefined,
+  }
+  const [selected, setSelected] = useState<Set<number>>(new Set())
+  const [reviewNote, setReviewNote] = useState('')
+  const locations = useQuery({ queryKey: locationsQueryKey, queryFn: fetchLocations })
+  const pending = useQuery({ queryKey: [...attendanceQueryKey, 'pending', filters], queryFn: () => fetchPending(filters) })
+  const review = useMutation({
+    mutationFn: ({ ids, status }: { ids: number[]; status: 'APPROVED' | 'REJECTED' }) => reviewAttendance(ids, status, reviewNote),
+    onSuccess: () => {
+      setSelected(new Set())
+      setReviewNote('')
+      return queryClient.invalidateQueries({ queryKey: attendanceQueryKey })
+    },
+  })
+
+  const items = pending.data ?? []
+  // Only ids still in the list count, so a refetch never leaves a hidden record selected.
+  const chosen = items.filter((i) => selected.has(i.id)).map((i) => i.id)
+  const toggle = (id: number) =>
+    setSelected((s) => {
+      const next = new Set(s)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  const setFilter = (changes: Record<string, string | undefined>) => {
+    setSelected(new Set())
+    setParams(nextParams(params, changes))
+  }
+
+  return (
+    <Page
+      title="Attendance approvals"
+      subtitle="Staff check in at the till or store app. Approve or reject each day; every review is recorded in the audit log."
+      secondaryActions={<ButtonLink to="/attendance/report">Monthly report</ButtonLink>}
+    >
+      <Card>
+        <div className="flex flex-wrap items-end gap-3">
+          <Field label="Location">
+            <Select value={filters.locationId ?? ''} onChange={(e) => setFilter({ locationId: e.target.value || undefined })}>
+              <option value="">All locations</option>
+              {(locations.data ?? [])
+                .filter((l) => l.type !== 'ONLINE')
+                .map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                  </option>
+                ))}
+            </Select>
+          </Field>
+          <Field label="From">
+            <Input type="date" value={filters.from ?? ''} onChange={(e) => setFilter({ from: e.target.value || undefined })} />
+          </Field>
+          <Field label="To">
+            <Input type="date" value={filters.to ?? ''} onChange={(e) => setFilter({ to: e.target.value || undefined })} />
+          </Field>
+        </div>
+      </Card>
+
+      <Card flush>
+        {review.isError && (
+          <div className="p-4">
+            <Banner tone="critical">{errorMessage(review.error)}</Banner>
+          </div>
+        )}
+        {pending.isPending ? (
+          <LoadingState />
+        ) : pending.isError ? (
+          <ErrorState onRetry={() => pending.refetch()} />
+        ) : items.length === 0 ? (
+          <EmptyState heading="Nothing waiting for approval" icon="check" />
+        ) : (
+          <>
+            <div className="flex flex-wrap items-end gap-3 border-b border-line p-4">
+              <Field label="Review note (optional)" className="min-w-64 flex-1">
+                <Input value={reviewNote} maxLength={300} onChange={(e) => setReviewNote(e.target.value)} />
+              </Field>
+              <Button
+                variant="primary"
+                disabled={chosen.length === 0}
+                loading={review.isPending && review.variables?.status === 'APPROVED'}
+                onClick={() => review.mutate({ ids: chosen, status: 'APPROVED' })}
+              >
+                Approve selected ({chosen.length})
+              </Button>
+              <Button
+                variant="critical"
+                disabled={chosen.length === 0}
+                loading={review.isPending && review.variables?.status === 'REJECTED'}
+                onClick={() => review.mutate({ ids: chosen, status: 'REJECTED' })}
+              >
+                Reject selected
+              </Button>
+            </div>
+            <TableScroll label="Pending attendance">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-line text-ink/60">
+                  <tr>
+                    <th scope="col" className="px-4 py-2 font-medium">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all"
+                        checked={chosen.length === items.length}
+                        onChange={(e) => setSelected(new Set(e.target.checked ? items.map((i) => i.id) : []))}
+                      />
+                    </th>
+                    <th scope="col" className="px-4 py-2 font-medium">Day</th>
+                    <th scope="col" className="px-4 py-2 font-medium">Staff</th>
+                    <th scope="col" className="px-4 py-2 font-medium">Location</th>
+                    <th scope="col" className="px-4 py-2 font-medium">In / out</th>
+                    <th scope="col" className="px-4 py-2 font-medium">Note</th>
+                    <th scope="col" className="px-4 py-2 font-medium"><span className="sr-only">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((i) => (
+                    <tr key={i.id} className="border-b border-ink/5 last:border-0">
+                      <td className="px-4 py-2">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${i.user.name} on ${i.date}`}
+                          checked={selected.has(i.id)}
+                          onChange={() => toggle(i.id)}
+                        />
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-2">{dayLabel(i.date)} {i.date.slice(0, 7)}</td>
+                      <td className="px-4 py-2">
+                        <Link to={`/attendance/staff/${i.user.id}?month=${i.date.slice(0, 7)}`} className="text-indigo hover:underline">
+                          {i.user.name}
+                        </Link>
+                        <span className="block text-xs text-ink/60">{roleLabel(i.user.role)}</span>
+                      </td>
+                      <td className="px-4 py-2">{i.location.name}</td>
+                      <td className="whitespace-nowrap px-4 py-2">
+                        {istTime(i.checkInAt)} – {i.checkOutAt ? `${istTime(i.checkOutAt)} (${formatHours(i.hours)})` : 'not checked out'}
+                      </td>
+                      <td className="px-4 py-2 text-ink/70">{i.note ?? ''}</td>
+                      <td className="whitespace-nowrap px-4 py-2">
+                        <Button size="sm" disabled={review.isPending} onClick={() => review.mutate({ ids: [i.id], status: 'APPROVED' })}>
+                          Approve
+                        </Button>{' '}
+                        <Button size="sm" disabled={review.isPending} onClick={() => review.mutate({ ids: [i.id], status: 'REJECTED' })}>
+                          Reject
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TableScroll>
+          </>
+        )}
+      </Card>
+    </Page>
+  )
+}

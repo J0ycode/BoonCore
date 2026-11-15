@@ -1,7 +1,8 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { type FormEvent } from 'react'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { Button, ButtonLink, Card, EmptyState, ErrorState, LoadingState, Page } from '@boon/ui'
+import { Button, ButtonLink, Card, DeleteButton, EmptyState, ErrorState, LoadingState, Page } from '@boon/ui'
+import { TransferDeleteDialog, useCanDelete } from '../../components/StoreDeleteDialogs.tsx'
 import { formatDateTime } from '../../lib/format.ts'
 import { fetchTransfers, inventoryQueryKey, type TransferStatus } from '../../lib/inventory.ts'
 import { fieldClass, nextParams, Pagination, TransferStatusBadge } from './shared.tsx'
@@ -32,6 +33,9 @@ export function TransfersPage() {
   }
   const data = transfers.data
   const filtered = Boolean(q || status)
+  const canDelete = useCanDelete()
+  const queryClient = useQueryClient()
+  const [deleting, setDeleting] = useState<{ id: number; number: string; status: TransferStatus } | null>(null)
 
   return (
     <Page
@@ -88,6 +92,7 @@ export function TransfersPage() {
                   <th scope="col" className="px-4 py-2">Status</th>
                   <th scope="col" className="px-4 py-2 text-right">Lines</th>
                   <th scope="col" className="px-4 py-2">Created</th>
+                  {canDelete && <th scope="col" className="w-12 px-2 py-2"><span className="sr-only">Actions</span></th>}
                 </tr>
               </thead>
               <tbody>
@@ -101,6 +106,12 @@ export function TransfersPage() {
                     <td className="px-4 py-2"><TransferStatusBadge status={t.status} /></td>
                     <td className="px-4 py-2 text-right tabular-nums">{t._count.items}</td>
                     <td className="whitespace-nowrap px-4 py-2 text-ink/70">{formatDateTime(t.createdAt)}</td>
+                    {canDelete && (
+                      <td className="px-2 py-1 text-right">
+                        {/* Sent/received transfers open the dialog too, which explains why they cannot be deleted. */}
+                        <DeleteButton name={`transfer ${t.number}`} onClick={() => setDeleting({ id: t.id, number: t.number, status: t.status })} />
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -111,6 +122,11 @@ export function TransfersPage() {
           <Pagination page={page} total={data.total} pageSize={data.pageSize} noun="transfers" onPage={(p) => update({ page: String(p) })} />
         )}
       </Card>
+      <TransferDeleteDialog
+        transfer={deleting}
+        onClose={() => setDeleting(null)}
+        onDeleted={() => void queryClient.invalidateQueries({ queryKey: inventoryQueryKey })}
+      />
     </Page>
   )
 }

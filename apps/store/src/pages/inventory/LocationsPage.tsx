@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useId, useState, type FormEvent } from 'react'
-import { Badge, Banner, Button, Card, EmptyState, ErrorState, LoadingState, Page } from '@boon/ui'
+import { Badge, Banner, Button, Card, DeleteButton, EmptyState, ErrorState, LoadingState, Page } from '@boon/ui'
+import { LocationDeleteDialog, useCanDelete } from '../../components/StoreDeleteDialogs.tsx'
 import {
   createLocation,
   locationsQueryKey,
@@ -16,6 +17,9 @@ const typeLabels: Record<LocationType, string> = { WAREHOUSE: 'Warehouse', STORE
 export function LocationsPage() {
   const locations = useLocations()
   const [editing, setEditing] = useState<{ location: Location | null } | null>(null)
+  const [deleting, setDeleting] = useState<{ id: number; name: string } | null>(null)
+  const canDelete = useCanDelete()
+  const queryClient = useQueryClient()
 
   return (
     <Page
@@ -69,6 +73,9 @@ export function LocationsPage() {
                           Edit<span className="sr-only"> {l.name}</span>
                         </Button>
                       )}
+                      {canDelete && l.type !== 'ONLINE' && l.code !== 'MAIN' && (
+                        <DeleteButton name={l.name} onClick={() => setDeleting({ id: l.id, name: l.name })} />
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -84,6 +91,11 @@ export function LocationsPage() {
       >
         {editing && <LocationForm location={editing.location} onDone={() => setEditing(null)} />}
       </Dialog>
+      <LocationDeleteDialog
+        location={deleting}
+        onClose={() => setDeleting(null)}
+        onDone={() => void queryClient.invalidateQueries({ queryKey: locationsQueryKey })}
+      />
     </Page>
   )
 }

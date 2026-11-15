@@ -7,6 +7,7 @@ import { prisma } from "../../lib/prisma.js";
 import { recordOnlineMirror } from "../../lib/stock.js";
 import { HttpError } from "../../middleware/error.js";
 import { addItemsToCart } from "../account/cart.js";
+import { logSystemActivity } from "../activity/log.js";
 import { cashfreeApi, CashfreeError, MIN_ORDER_EXPIRY_MINUTES, requireCashfree } from "../payments/cashfree.js";
 import { quoteCart } from "./pricing.js";
 
@@ -309,7 +310,16 @@ export async function expireStaleOrders(now = new Date()) {
         continue;
       }
     }
-    if (await releaseOrder(order.id, "EXPIRED")) expired += 1;
+    if (await releaseOrder(order.id, "EXPIRED")) {
+      expired += 1;
+      logSystemActivity({
+        category: "orders",
+        route: "job:order-expiry",
+        targetType: "Order",
+        targetId: order.orderNo,
+        summary: `System expired unpaid order ${order.orderNo} and restocked it`,
+      });
+    }
   }
   return expired;
 }

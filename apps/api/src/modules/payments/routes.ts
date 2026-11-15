@@ -6,6 +6,7 @@ import { cashfreeConfig } from "../../lib/config.js";
 import { prisma } from "../../lib/prisma.js";
 import { HttpError } from "../../middleware/error.js";
 import { markOrderPaid, sendOrderConfirmation } from "../orders/service.js";
+import { logSystemActivity } from "../activity/log.js";
 import { verifyWebhookSignature } from "./cashfree.js";
 
 const paymentEvent = z.object({
@@ -57,6 +58,22 @@ paymentsRouter.post("/cashfree/webhook", express.raw({ type: "*/*", limit: "1mb"
     return "recorded";
   });
 
+  if (parsed.success && result !== "duplicate" && result !== "ignored") {
+    const orderNo = parsed.data.data.order.order_id;
+    const paid = parsed.data.type === "PAYMENT_SUCCESS_WEBHOOK" && parsed.data.data.payment?.payment_status === "SUCCESS";
+    logSystemActivity({
+      category: "payments",
+      route: "/api/payments/cashfree/webhook",
+      method: "WEBHOOK",
+      targetType: "Order",
+      targetId: orderNo,
+      status: result === "mismatch" || result === "unknown" ? 409 : paid ? 200 : 402,
+      severity: result === "mismatch" ? "SECURITY" : "INFO",
+      summary: paid
+        ? `Cashfree reported payment success for ${orderNo} (${result})`
+        : `Cashfree reported a failed or dropped payment for ${orderNo}`,
+    });
+  }
   if (result === "paid" && parsed.success) await sendOrderConfirmation(parsed.data.data.order.order_id);
   res.json({ ok: true });
 });

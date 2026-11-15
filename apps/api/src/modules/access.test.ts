@@ -98,6 +98,10 @@ const endpoints = {
   cms: "/api/admin/cms/banners",
   ops: "/api/admin/ops/customers",
   staff: "/api/admin/ops/staff",
+  opsSettings: "/api/admin/ops/settings",
+  vault: "/api/admin/ops/vault",
+  audit: "/api/admin/ops/audit",
+  dev: "/api/admin/dev/summary",
   products: "/api/admin/products",
   movements: "/api/admin/inventory/movements",
   levels: "/api/admin/inventory/levels",
@@ -108,9 +112,11 @@ const endpoints = {
 type Endpoint = keyof typeof endpoints;
 
 const everything = Object.keys(endpoints) as Endpoint[];
+/** Roles, ops settings & security and the developer dashboard are DEVELOPER only. */
+const developerOnly: Endpoint[] = ["staff", "opsSettings", "vault", "audit", "dev"];
 const matrix: Record<keyof typeof users, Endpoint[]> = {
   developer: everything,
-  owner: everything,
+  owner: everything.filter((e) => !developerOnly.includes(e)),
   storeStaff: ["products", "movements", "levels", "me"],
   storeOtp: ["products", "movements", "levels", "otp", "me"],
   staff: ["levels", "posShops", "me"],
@@ -183,21 +189,26 @@ describe("STAFF shop restriction", () => {
 });
 
 describe("staff management rules", () => {
-  it("only a DEVELOPER can manage DEVELOPER accounts or grant the role", async () => {
+  it("only a DEVELOPER can manage accounts, including owners and other developers", async () => {
     const owner = await login(users.owner);
     expect((await owner.patch(`/api/admin/ops/staff/${ids.developer}`).send({ name: "acl renamed" })).status).toBe(403);
-    expect((await owner.post(`/api/admin/ops/staff/${ids.developer}/password`).send({ password: "another1" })).status).toBe(403);
-    expect((await owner.patch(`/api/admin/ops/staff/${ids.storeStaff}`).send({ role: "DEVELOPER" })).status).toBe(403);
+    expect((await owner.patch(`/api/admin/ops/staff/${ids.storeStaff}`).send({ name: "acl Store" })).status).toBe(403);
+    expect((await owner.post(`/api/admin/ops/staff/${ids.storeStaff}/password`).send({ password: "another1" })).status).toBe(403);
+    expect((await owner.post(`/api/admin/ops/staff/${ids.storeStaff}/sign-out`)).status).toBe(403);
     const created = await owner
       .post("/api/admin/ops/staff")
-      .send({ name: "acl New", username: "acl-new-dev", role: "DEVELOPER", password: "secret1" });
+      .send({ name: "acl New", username: "acl-new-staff", role: "STAFF", password: "secret1", currentPassword: password });
     expect(created.status).toBe(403);
-    expect((await owner.patch(`/api/admin/ops/staff/${ids.storeStaff}`).send({ name: "acl Store" })).status).toBe(200);
 
     const developer = await login(users.developer);
     expect((await developer.patch(`/api/admin/ops/staff/${ids.owner}`).send({ name: "acl Owner" })).status).toBe(200);
-    expect((await developer.patch(`/api/admin/ops/staff/${ids.developer}`).send({ role: "OWNER" })).status).toBe(400);
-    expect((await developer.patch(`/api/admin/ops/staff/${ids.developer}`).send({ active: false })).status).toBe(400);
+    expect((await developer.patch(`/api/admin/ops/staff/${ids.storeStaff}`).send({ name: "acl Store" })).status).toBe(200);
+    expect((await developer.patch(`/api/admin/ops/staff/${ids.developer}`).send({ role: "OWNER", currentPassword: password })).status).toBe(
+      400,
+    );
+    expect((await developer.patch(`/api/admin/ops/staff/${ids.developer}`).send({ active: false, currentPassword: password })).status).toBe(
+      400,
+    );
   });
 
   it("keeps at least one active DEVELOPER or OWNER", async () => {

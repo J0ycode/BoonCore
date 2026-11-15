@@ -1,7 +1,8 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { type FormEvent } from 'react'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { Badge, Button, ButtonLink, Card, controlClass, EmptyState, ErrorState, LoadingState, Page } from '@boon/ui'
+import { Badge, Banner, Button, ButtonLink, Card, controlClass, DeleteButton, EmptyState, ErrorState, LoadingState, Page } from '@boon/ui'
+import { ProductDeleteDialog, useCanDelete } from '../../components/ProductDeleteDialog.tsx'
 import { Thumb } from '../../components/Thumb.tsx'
 import { formatPaise } from '../../lib/format.ts'
 import { categoriesQueryKey, fetchCategories, fetchProducts, productsQueryKey } from '../../lib/products.ts'
@@ -44,9 +45,14 @@ export function ProductsListPage() {
   const data = products.data
   const lastPage = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1
   const filtered = Boolean(q || categoryId || active !== undefined || lowStock)
+  const canDelete = useCanDelete()
+  const queryClient = useQueryClient()
+  const [deleting, setDeleting] = useState<{ id: number; name: string } | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
 
   return (
     <Page title="Products" primaryAction={<ButtonLink to="/products/new" variant="primary">Add product</ButtonLink>}>
+      {notice && <div className="mb-4"><Banner tone="success">{notice}</Banner></div>}
       <Card flush>
         <div className="flex flex-wrap items-end gap-3 border-b border-line p-4">
           <form role="search" onSubmit={onSearch} className="flex min-w-64 flex-1 gap-2">
@@ -121,6 +127,7 @@ export function ProductsListPage() {
                   <th scope="col" className="px-4 py-2">Category</th>
                   <th scope="col" className="px-4 py-2 text-right">Price</th>
                   <th scope="col" className="px-4 py-2 text-right">Stock</th>
+                  {canDelete && <th scope="col" className="w-12 px-2 py-2"><span className="sr-only">Actions</span></th>}
                 </tr>
               </thead>
               <tbody>
@@ -146,6 +153,11 @@ export function ProductsListPage() {
                       {p.mrp > p.price && <div className="text-xs text-ink/50 line-through">{formatPaise(p.mrp)}</div>}
                     </td>
                     <td className={`px-4 py-2 text-right tabular-nums ${p.totalStock === 0 ? 'text-critical' : ''}`}>{p.totalStock}</td>
+                    {canDelete && (
+                      <td className="px-2 py-1 text-right">
+                        <DeleteButton name={p.name} onClick={() => setDeleting({ id: p.id, name: p.name })} />
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -163,6 +175,14 @@ export function ProductsListPage() {
           </nav>
         )}
       </Card>
+      <ProductDeleteDialog
+        product={deleting}
+        onClose={() => setDeleting(null)}
+        onDone={(outcome) => {
+          setNotice(`${deleting?.name ?? 'Product'} ${outcome === 'deleted' ? 'deleted' : 'archived'}.`)
+          void queryClient.invalidateQueries({ queryKey: productsQueryKey })
+        }}
+      />
     </Page>
   )
 }

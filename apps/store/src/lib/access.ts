@@ -12,3 +12,6 @@ export function useCanManageStock() {
   const me = useQuery({ queryKey: meQueryKey, queryFn: fetchMe })
   return me.data ? canManageStock(me.data) : false
 }
+
+/** Only STORE_STAFF mark attendance in the store app; OWNER and DEVELOPER review it in Ops. */
+export const canMarkAttendance = (user: StaffUser) => user.role === 'STORE_STAFF'

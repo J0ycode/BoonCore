@@ -116,6 +116,11 @@ export function StatusBar({
         <Link to="/day" className={linkClass}>
           <Icon name="dayClose" className="size-4" /> Day close
         </Link>
+        {user.role === 'STAFF' && (
+          <Link to="/attendance" className={linkClass}>
+            <Icon name="check" className="size-4" /> Attendance
+          </Link>
+        )}
         <button type="button" onClick={onReprint} className={linkClass}>
           <Icon name="download" className="size-4" /> Reprint last
         </button>

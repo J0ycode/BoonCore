@@ -1,13 +1,16 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { type FormEvent } from 'react'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { Button, Card, EmptyState, ErrorState, LoadingState, Page } from '@boon/ui'
+import { Banner, Button, Card, DeleteButton, EmptyState, ErrorState, LoadingState, Page } from '@boon/ui'
+import { BulkOrderDeleteDialog, OrderDeleteDialog } from '../../components/OrderDeleteDialog.tsx'
+import type { BulkResult } from '../../lib/deletes.ts'
 import { formatDateTime, formatPaise } from '../../lib/format.ts'
 import { fetchOrders, ordersQueryKey, type OrderChannel, type OrderStatus } from '../../lib/orders.ts'
 import { fieldClass, nextParams, Pagination } from '../inventory/shared.tsx'
 import { OrderStatusBadge } from './shared.tsx'
 
 const PAGE_SIZE = 25
+const BULK_MAX = 100
 const tabs: { value?: OrderStatus; label: string }[] = [
   { label: 'All' },
   { value: 'PAID', label: 'To pack' },
@@ -44,6 +47,23 @@ export function OrdersListPage() {
   }
   const data = orders.data
   const filtered = Boolean(q || status || channel || from || to)
+  const queryClient = useQueryClient()
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
+  const [deleting, setDeleting] = useState<string | null>(null)
+  const [bulkOpen, setBulkOpen] = useState(false)
+  const [notice, setNotice] = useState<{ tone: 'success' | 'warning'; text: string; failures: BulkResult['results'] } | null>(null)
+  // Selection only counts rows still on screen, so a deleted or filtered-out order never stays selected.
+  const visible = new Set(data?.items.map((o) => o.orderNo) ?? [])
+  const chosen = [...selected].filter((n) => visible.has(n))
+  const allChosen = visible.size > 0 && chosen.length === visible.size
+  const toggle = (orderNo: string, on: boolean) =>
+    setSelected((prev) => {
+      const next = new Set(prev)
+      if (on) next.add(orderNo)
+      else next.delete(orderNo)
+      return next
+    })
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ordersQueryKey })
 
   return (
     <Page title="Orders">
@@ -101,6 +121,30 @@ export function OrdersListPage() {
             <Button variant="plain" onClick={() => setParams(new URLSearchParams())}>Clear filters</Button>
           )}
         </div>
+        {notice && (
+          <div className="border-b border-line p-4">
+            <Banner tone={notice.tone}>
+              {notice.text}
+              {notice.failures.length > 0 && (
+                <ul className="mt-1 list-disc pl-5">
+                  {notice.failures.map((f) => (
+                    <li key={f.key}>{f.key}: {'error' in f ? f.error : ''}</li>
+                  ))}
+                </ul>
+              )}
+            </Banner>
+          </div>
+        )}
+        {chosen.length > 0 && (
+          <div className="flex flex-wrap items-center gap-3 border-b border-line bg-mist/60 px-4 py-2 text-sm" role="region" aria-label="Selected orders">
+            <span>{chosen.length} selected</span>
+            <Button size="sm" variant="critical" icon="trash" disabled={chosen.length > BULK_MAX} onClick={() => setBulkOpen(true)}>
+              Delete selected
+            </Button>
+            {chosen.length > BULK_MAX && <span className="text-ink/70">Select at most {BULK_MAX} at a time.</span>}
+            <Button size="sm" variant="plain" onClick={() => setSelected(new Set())}>Clear selection</Button>
+          </div>
+        )}
         {orders.isPending ? (
           <LoadingState label="Loading orders…" />
         ) : orders.isError ? (
@@ -115,6 +159,14 @@ export function OrdersListPage() {
               <caption className="sr-only">Orders</caption>
               <thead className="border-b border-line bg-mist/70 text-xs font-semibold text-ink/70">
                 <tr>
+                  <th scope="col" className="w-10 px-4 py-2">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all orders on this page"
+                      checked={allChosen}
+                      onChange={(e) => setSelected(e.target.checked ? new Set(visible) : new Set())}
+                    />
+                  </th>
                   <th scope="col" className="px-4 py-2">Order</th>
                   <th scope="col" className="px-4 py-2">Date</th>
                   <th scope="col" className="px-4 py-2">Customer</th>
@@ -122,11 +174,20 @@ export function OrdersListPage() {
                   <th scope="col" className="px-4 py-2">Channel</th>
                   <th scope="col" className="px-4 py-2 text-right">Items</th>
                   <th scope="col" className="px-4 py-2 text-right">Total</th>
+                  <th scope="col" className="w-12 px-2 py-2"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
                 {data?.items.map((o) => (
                   <tr key={o.orderNo} className="border-b border-ink/5 last:border-0 hover:bg-mist/60">
+                    <td className="px-4 py-2">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select order ${o.orderNo}`}
+                        checked={selected.has(o.orderNo)}
+                        onChange={(e) => toggle(o.orderNo, e.target.checked)}
+                      />
+                    </td>
                     <td className="px-4 py-2">
                       <Link to={`/orders/${encodeURIComponent(o.orderNo)}`} className="font-medium text-ink hover:underline">
                         {o.orderNo}
@@ -141,6 +202,9 @@ export function OrdersListPage() {
                     <td className="px-4 py-2 text-ink/80">{o.channel === 'POS' ? 'In store' : 'Online'}</td>
                     <td className="px-4 py-2 text-right tabular-nums">{o.itemCount}</td>
                     <td className="px-4 py-2 text-right tabular-nums">{formatPaise(o.total)}</td>
+                    <td className="px-2 py-1 text-right">
+                      <DeleteButton name={`order ${o.orderNo}`} onClick={() => setDeleting(o.orderNo)} />
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -151,6 +215,27 @@ export function OrdersListPage() {
           <Pagination page={page} total={data.total} pageSize={data.pageSize} noun="orders" onPage={(p) => update({ page: String(p) })} />
         )}
       </Card>
+      <OrderDeleteDialog
+        orderNo={deleting}
+        onClose={() => setDeleting(null)}
+        onDeleted={(r) => {
+          setNotice({ tone: r.warnings.length > 0 ? 'warning' : 'success', text: [`Order ${r.orderNo} deleted.`, ...r.warnings].join(' '), failures: [] })
+          void refresh()
+        }}
+      />
+      <BulkOrderDeleteDialog
+        orderNos={bulkOpen ? chosen : null}
+        onClose={() => setBulkOpen(false)}
+        onDone={(r) => {
+          setNotice({
+            tone: r.failed > 0 ? 'warning' : 'success',
+            text: `${r.deleted} deleted${r.failed > 0 ? `, ${r.failed} could not be deleted:` : '.'} Refund any paid orders in Cashfree.`,
+            failures: r.results.filter((x) => !x.ok),
+          })
+          setSelected(new Set())
+          void refresh()
+        }}
+      />
     </Page>
   )
 }

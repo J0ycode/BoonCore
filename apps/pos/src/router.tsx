@@ -1,8 +1,11 @@
 import { createBrowserRouter, Navigate, useParams } from 'react-router'
 import { Layout } from './components/Layout.tsx'
+import { RequireAccess } from './components/NoAccess.tsx'
+import { canMarkAttendance } from './lib/access.ts'
 import { LoginPage } from './pages/LoginPage.tsx'
 import { NotFoundPage } from './pages/NotFoundPage.tsx'
 import { ChangePasswordPage } from './pages/account/ChangePasswordPage.tsx'
+import { AttendancePage } from './pages/attendance/AttendancePage.tsx'
 import { DayClosePage } from './pages/day/DayClosePage.tsx'
 import { ReceiptPage } from './pages/sales/ReceiptPage.tsx'
 import { SalesPage } from './pages/sales/SalesPage.tsx'
@@ -24,6 +27,7 @@ export const router = createBrowserRouter([
       { path: 'sales/:orderNo/return', element: <ReturnRedirect /> },
       { path: 'receipt/:orderNo', element: <ReceiptPage /> },
       { path: 'day', element: <DayClosePage /> },
+      { element: <RequireAccess allowed={canMarkAttendance} />, children: [{ path: 'attendance', element: <AttendancePage /> }] },
       { path: 'account/password', element: <ChangePasswordPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],

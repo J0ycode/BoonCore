@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest'
+import type { Staff } from './ops.ts'
+import { diffRoleForm, emptyRoleForm, generatePassword, roleFormFrom } from './roles.ts'
+
+const owner: Staff = {
+  id: 7,
+  name: 'Asha',
+  username: 'asha',
+  email: null,
+  role: 'OWNER',
+  active: true,
+  createdAt: '2026-01-01T00:00:00Z',
+  lastLoginAt: null,
+  lastLoginApp: null,
+  lastSeenAt: null,
+  locations: [{ id: 1, name: 'Kochi', code: 'KOC' }, { id: 2, name: 'Thrissur', code: 'TCR' }],
+}
+
+describe('diffRoleForm', () => {
+  it('sends nothing when nothing changed', () => {
+    const values = roleFormFrom(owner)
+    expect(diffRoleForm(owner, { ...values, locationIds: [2, 1] })).toEqual({ changes: {}, sensitive: false, problems: {} })
+  })
+
+  it('sends only changed fields; name, email and shops are not sensitive', () => {
+    const r = diffRoleForm(owner, { ...roleFormFrom(owner), name: ' Asha K ', email: 'A@B.in', locationIds: [1] })
+    expect(r.changes).toEqual({ name: 'Asha K', email: 'a@b.in', locationIds: [1] })
+    expect(r.sensitive).toBe(false)
+  })
+
+  it('marks login ID, role, password and deactivation as sensitive, but not activation', () => {
+    const base = roleFormFrom(owner)
+    expect(diffRoleForm(owner, { ...base, username: 'Asha.K' })).toMatchObject({ changes: { username: 'asha.k' }, sensitive: true })
+    expect(diffRoleForm(owner, { ...base, role: 'STAFF' }).sensitive).toBe(true)
+    expect(diffRoleForm(owner, { ...base, password: 'secret1' })).toMatchObject({ changes: { password: 'secret1' }, sensitive: true })
+    expect(diffRoleForm(owner, { ...base, active: false }).sensitive).toBe(true)
+    expect(diffRoleForm({ ...owner, active: false }, { ...base, active: true }).sensitive).toBe(false)
+  })
+
+  it('validates login ID, email and password', () => {
+    const base = roleFormFrom(owner)
+    const r = diffRoleForm(owner, { ...base, name: ' ', username: 'a b', email: 'nope', password: '12345' })
+    expect(Object.keys(r.problems).sort()).toEqual(['email', 'name', 'password', 'username'])
+    expect(diffRoleForm(undefined, { ...emptyRoleForm(), name: 'New', username: 'new-user' }).problems).toEqual({
+      password: 'Set a password for the new user',
+    })
+  })
+
+  it('sends every field for a new user', () => {
+    const r = diffRoleForm(undefined, { ...emptyRoleForm(), name: 'New', username: 'NEW', password: 'secret1', locationIds: [3, 3] })
+    expect(r).toEqual({
+      changes: { name: 'New', username: 'new', email: '', role: 'STAFF', active: true, locationIds: [3], password: 'secret1' },
+      sensitive: true,
+      problems: {},
+    })
+  })
+})
+
+describe('generatePassword', () => {
+  it('makes 10 unambiguous characters', () => {
+    const p = generatePassword()
+    expect(p).toMatch(/^[a-km-np-zA-HJ-NP-Z2-9]{10}$/)
+    expect(generatePassword()).not.toBe(p)
+  })
+})

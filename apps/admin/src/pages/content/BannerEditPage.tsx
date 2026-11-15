@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { CheckboxField, ImageField, TextField } from '../../components/cms/fields.tsx'
-import { Banner as Notice, Button, Card, ErrorState, LoadingState, Page, PageLayout } from '@boon/ui'
+import { Banner as Notice, Button, Card, DeleteDialog, ErrorState, LoadingState, Page, PageLayout } from '@boon/ui'
 import { type Banner, type BannerInput, cmsKeys, deleteBanner, fetchBanner, isoToIstInput, istInputToIso, saveBanner } from '../../lib/cms.ts'
 
 type Form = Omit<BannerInput, 'startsAt' | 'endsAt'> & { startsAt: string; endsAt: string }
@@ -40,6 +40,7 @@ function BannerForm({ id, initial }: { id?: number; initial: Form }) {
       navigate(`/content/banners/${b.id}`, { replace: true })
     },
   })
+  const [removing, setRemoving] = useState(false)
   const remove = useMutation({
     mutationFn: () => deleteBanner(id!),
     onSuccess: () => {
@@ -100,14 +101,27 @@ function BannerForm({ id, initial }: { id?: number; initial: Form }) {
               </Card>
               <div className="flex flex-wrap justify-between gap-2">
                 {id && (
-                  <Button
-                    variant="critical"
-                    loading={remove.isPending}
-                    loadingLabel="Deleting…"
-                    onClick={() => window.confirm('Delete this banner?') && remove.mutate()}
-                  >
-                    Delete
-                  </Button>
+                  <>
+                    <Button
+                      variant="critical"
+                      loading={remove.isPending}
+                      loadingLabel="Deleting…"
+                      onClick={() => setRemoving(true)}
+                    >
+                      Delete
+                    </Button>
+                    <DeleteDialog
+                      open={removing}
+                      onClose={() => setRemoving(false)}
+                      title="Delete this banner"
+                      credentials={false}
+                      consequences={<p>The banner is removed from the website for good.</p>}
+                      actionLabel="Delete banner"
+                      onConfirm={async () => {
+                        await remove.mutateAsync()
+                      }}
+                    />
+                  </>
                 )}
                 <Button type="submit" variant="primary" loading={save.isPending} disabled={!form.imageUrl}>
                   Save

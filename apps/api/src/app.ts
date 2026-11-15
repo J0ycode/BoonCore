@@ -9,12 +9,15 @@ import { prisma } from "./lib/prisma.js";
 import { invalidateOnWrite } from "./lib/publicCache.js";
 import { errorHandler, notFound } from "./middleware/error.js";
 import { accountRouter } from "./modules/account/routes.js";
+import { activityMiddleware } from "./modules/activity/capture.js";
+import { activityRouter } from "./modules/activity/routes.js";
 import { adminRouter } from "./modules/admin/routes.js";
 import { adminDashboardRouter } from "./modules/admin-dashboard/routes.js";
 import { adminInventoryRouter } from "./modules/admin-inventory/routes.js";
 import { adminOrdersRouter } from "./modules/admin-orders/routes.js";
 import { adminProductsRouter } from "./modules/admin-products/routes.js";
 import { adminSettingsRouter } from "./modules/admin-settings/routes.js";
+import { attendanceRouter } from "./modules/attendance/routes.js";
 import { authRouter } from "./modules/auth/routes.js";
 import { catalogRouter } from "./modules/catalog/routes.js";
 import { publicSettingsRouter } from "./modules/credentials/routes.js";
@@ -22,6 +25,7 @@ import { adminCmsRouter, cmsRouter } from "./modules/cms/routes.js";
 import { metricsMiddleware } from "./modules/dev/metrics.js";
 import { rumRouter } from "./modules/dev/rum.js";
 import { adminDevRouter } from "./modules/dev/routes.js";
+import { deletesRouter } from "./modules/deletes/routes.js";
 import { newsletterRouter } from "./modules/newsletter/routes.js";
 import { ordersRouter } from "./modules/orders/routes.js";
 import { opsRouter } from "./modules/ops/routes.js";
@@ -35,6 +39,8 @@ export function createApp() {
 
   app.disable("x-powered-by");
   app.use(metricsMiddleware);
+  // After metrics: reads the route pattern metrics captures. Records state changes once each response finishes.
+  app.use(activityMiddleware);
   // Set TRUST_PROXY (e.g. "1") behind a reverse proxy so rate limits see the client IP.
   if (process.env.TRUST_PROXY) app.set("trust proxy", Number(process.env.TRUST_PROXY) || process.env.TRUST_PROXY);
   // Shop HTML, robots.txt and sitemap.xml set their own headers: the API-wide CSP would block the storefront's scripts.
@@ -74,6 +80,8 @@ export function createApp() {
   app.use("/api/auth", authRouter);
   // Any successful admin write (products, stock, CMS, settings, POS) clears the public read cache.
   app.use("/api/admin", invalidateOnWrite);
+  // Owner/developer deletes; each route guards itself, so it can sit in front of the module routers.
+  app.use("/api/admin", deletesRouter);
   app.use("/api/admin/products", requireStaff, requireRole(...access.catalog), adminProductsRouter);
   app.use("/api/admin/inventory", requireStaff, requireRole(...access.stockView), adminInventoryRouter);
   app.use("/api/admin/orders", requireStaff, requireRole(...access.full), adminOrdersRouter);
@@ -82,8 +90,10 @@ export function createApp() {
   app.use("/api/cms", cmsRouter);
   app.use("/api/admin/dashboard", requireStaff, requireRole(...access.full), adminDashboardRouter);
   app.use("/api/admin/ops", requireStaff, requireRole(...access.full), opsRouter);
+  app.use("/api/admin/activity", requireStaff, requireRole(...access.full), activityRouter);
   app.use("/api/admin/dev", requireStaff, requireRole(...access.dev), adminDevRouter);
   app.use("/api/admin/pos", requireStaff, requireRole(...access.pos), posRouter);
+  app.use("/api/admin/attendance", requireStaff, attendanceRouter);
   app.use("/api/admin", adminRouter);
   app.use("/api", accountRouter);
   app.use("/api", newsletterRouter);

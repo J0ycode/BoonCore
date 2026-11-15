@@ -57,7 +57,9 @@ posRouter.get("/favourites", async (req, res) => {
 
 posRouter.put("/favourites", ownerOnly, async (req, res) => {
   const { locationId, variantIds } = favouritesBody.parse(req.body);
-  res.json(await pos.setFavourites(locationId, variantIds));
+  const result = await pos.setFavourites(locationId, variantIds);
+  await audit(req, { action: "pos.favourites_updated", targetType: "Location", targetId: locationId, fields: ["favourites"] });
+  res.json(result);
 });
 
 posRouter.get("/products", async (req, res) => {

@@ -1,0 +1,115 @@
+import type { StaffRole } from './api.ts'
+import type { Staff } from './ops.ts'
+
+/** What the Roles form edits. An empty password means "keep the current one" when editing. */
+export type RoleFormValues = {
+  name: string
+  username: string
+  email: string
+  role: StaffRole
+  active: boolean
+  locationIds: number[]
+  password: string
+}
+
+export type RoleFormField = 'name' | 'username' | 'email' | 'password'
+
+/** Body for POST/PATCH /ops/staff. `currentPassword` is added by the caller when `sensitive` is true. */
+export type StaffChanges = {
+  name?: string
+  username?: string
+  email?: string
+  role?: StaffRole
+  active?: boolean
+  locationIds?: number[]
+  password?: string
+}
+
+export type RoleFormResult = {
+  /** Fields to send: everything for a new user, only what changed for an existing one. */
+  changes: StaffChanges
+  /** Login ID, role or password change, deactivation, or a new account: needs your password and signs them out. */
+  sensitive: boolean
+  problems: Partial<Record<RoleFormField, string>>
+}
+
+/** Same rule as the API and the login form: 3-64 of a-z 0-9 . _ - @, stored lowercase. */
+const LOGIN_ID = /^[a-z0-9._@-]{3,64}$/
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+export const emptyRoleForm = (): RoleFormValues => ({
+  name: '',
+  username: '',
+  email: '',
+  role: 'STAFF',
+  active: true,
+  locationIds: [],
+  password: '',
+})
+
+export const roleFormFrom = (s: Staff): RoleFormValues => ({
+  name: s.name,
+  username: s.username,
+  email: s.email ?? '',
+  role: s.role,
+  active: s.active,
+  locationIds: s.locations.map((l) => l.id),
+  password: '',
+})
+
+const sameIds = (a: number[], b: number[]) => {
+  const set = new Set(a)
+  return set.size === new Set(b).size && b.every((id) => set.has(id))
+}
+
+/** Validates the form and works out what to send. `original` is undefined for a new user. */
+export function diffRoleForm(original: Staff | undefined, values: RoleFormValues): RoleFormResult {
+  const name = values.name.trim()
+  const username = values.username.trim().toLowerCase()
+  const email = values.email.trim().toLowerCase()
+  const locationIds = [...new Set(values.locationIds)]
+
+  const problems: RoleFormResult['problems'] = {}
+  if (!name) problems.name = 'Enter a name'
+  else if (name.length > 80) problems.name = 'Name must be at most 80 characters'
+  if (!LOGIN_ID.test(username)) problems.username = 'Login ID must be 3-64 letters, digits or . _ - @'
+  if (email && (!EMAIL.test(email) || email.length > 200)) problems.email = 'Enter a valid email or leave it empty'
+  if (!original && !values.password) problems.password = 'Set a password for the new user'
+  else if (values.password && values.password.length < 6) problems.password = 'Password must be at least 6 characters'
+  else if (values.password.length > 200) problems.password = 'Password must be at most 200 characters'
+
+  if (!original) {
+    return {
+      changes: { name, username, email, role: values.role, active: values.active, locationIds, password: values.password },
+      sensitive: true,
+      problems,
+    }
+  }
+
+  const changes: StaffChanges = {}
+  if (name !== original.name) changes.name = name
+  if (username !== original.username) changes.username = username
+  if (email !== (original.email ?? '')) changes.email = email
+  if (values.role !== original.role) changes.role = values.role
+  if (values.active !== original.active) changes.active = values.active
+  if (!sameIds(locationIds, original.locations.map((l) => l.id))) changes.locationIds = locationIds
+  if (values.password) changes.password = values.password
+  const sensitive =
+    changes.username !== undefined || changes.role !== undefined || changes.password !== undefined || changes.active === false
+  return { changes, sensitive, problems }
+}
+
+const PASSWORD_CHARS = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+
+/** Random password from unambiguous letters and digits (no 0/O, 1/l/I), using the browser's CSPRNG. */
+export function generatePassword(length = 10) {
+  const out: string[] = []
+  const bytes = new Uint8Array(1)
+  // Rejection sampling keeps every character equally likely.
+  const limit = 256 - (256 % PASSWORD_CHARS.length)
+  while (out.length < length) {
+    crypto.getRandomValues(bytes)
+    if (bytes[0] < limit) out.push(PASSWORD_CHARS[bytes[0] % PASSWORD_CHARS.length])
+  }
+  return out.join('')
+}

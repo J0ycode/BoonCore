@@ -5,8 +5,10 @@ import { prisma } from "./prisma.js";
 
 /** Which roles may use each area of the staff API. Server-side enforcement; the apps only hide what these reject. */
 export const access = {
-  /** Orders, settings, dashboard, CMS, ops (customers, reports, staff). */
+  /** Orders, settings, dashboard, CMS, ops (customers, reports). */
   full: ["DEVELOPER", "OWNER"],
+  /** Ops "Roles" (every login ID, password and shop assignment) and ops settings & security (service keys, vault, audit log). */
+  admin: ["DEVELOPER"],
   /** Website products and all inventory writes. */
   catalog: ["DEVELOPER", "OWNER", "STORE_STAFF"],
   /** Read-only stock levels and locations; STAFF limited to their allowed shops. */
@@ -14,7 +16,7 @@ export const access = {
   /** The shop till; STAFF limited to their allowed shops. */
   pos: ["DEVELOPER", "OWNER", "STAFF"],
   /** Developer dashboard: performance, health, errors. */
-  dev: ["DEVELOPER", "OWNER"],
+  dev: ["DEVELOPER"],
 } as const satisfies Record<string, readonly StaffRole[]>;
 
 export const hasFullAccess = (role: StaffRole) => (access.full as readonly StaffRole[]).includes(role);

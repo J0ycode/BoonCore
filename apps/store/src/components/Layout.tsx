@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Navigate, Outlet, useLocation } from 'react-router'
 import { AppShell, ErrorState, FullPageState, LoadingState, roleLabel, type IconName } from '@boon/ui'
-import { canManageStock } from '../lib/access.ts'
+import { canManageStock, canMarkAttendance } from '../lib/access.ts'
 import { fetchMe, logout, meQueryKey } from '../lib/api.ts'
 
 /** `manage` entries are hidden from read-only (STAFF) users. */
@@ -48,7 +48,15 @@ export function Layout() {
     <AppShell
       appName="Store system"
       navLabel="Boon Baby Store"
-      sections={[{ id: 'main', items: nav.filter((item) => canManage || !item.manage) }]}
+      sections={[
+        {
+          id: 'main',
+          items: [
+            ...nav.filter((item) => canManage || !item.manage),
+            ...(canMarkAttendance(me.data) ? [{ to: '/attendance', label: 'Attendance', icon: 'check' as const }] : []),
+          ],
+        },
+      ]}
       user={{ name: me.data.name, role: roleLabel(me.data.role) }}
       onLogout={() => signOut.mutate()}
       loggingOut={signOut.isPending}

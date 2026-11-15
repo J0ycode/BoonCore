@@ -16,7 +16,7 @@ publicSettingsRouter.get("/public", publicCacheHeaders(60, 300), async (_req, re
   res.json(await cached("settings:public", async () => publicSettings()));
 });
 
-// The routers below are mounted inside opsRouter, behind requireStaff and DEVELOPER/OWNER only (see app.ts).
+// The routers below are mounted inside opsRouter, behind requireStaff and DEVELOPER only (access.admin, see ops/routes.ts).
 
 /** Service keys and settings. Secrets are only ever returned masked. */
 export const serviceSettingsRouter = Router();

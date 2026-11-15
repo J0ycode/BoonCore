@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { Badge, Banner, Button, Card, controlClass, ErrorState, LoadingState, Page, PageLayout } from '@boon/ui'
+import { Badge, Banner, Button, Card, controlClass, DeleteButton, ErrorState, LoadingState, Page, PageLayout } from '@boon/ui'
+import { ProductDeleteDialog, useCanDelete } from '../../components/ProductDeleteDialog.tsx'
 import { Thumb } from '../../components/Thumb.tsx'
 import { formatPaise, parseRupees } from '../../lib/format.ts'
 import {
@@ -179,6 +180,8 @@ function ProductForm({ product }: { product?: Product }) {
   const [formError, setFormError] = useState<string | null>(null)
   const categories = useQuery({ queryKey: categoriesQueryKey, queryFn: fetchCategories, staleTime: 60_000 })
   const collections = useQuery({ queryKey: collectionsQueryKey, queryFn: fetchCollections, staleTime: 60_000 })
+  const canDelete = useCanDelete()
+  const [deleteOpen, setDeleteOpen] = useState(false)
 
   const dirty = JSON.stringify(form) !== JSON.stringify(initial)
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }))
@@ -214,7 +217,18 @@ function ProductForm({ product }: { product?: Product }) {
       backTo="/products"
       backLabel="Products"
       titleMeta={product && <Badge tone={product.isActive ? 'success' : 'neutral'}>{product.isActive ? 'Active' : 'Draft'}</Badge>}
+      secondaryActions={product && canDelete && <DeleteButton size="md" name={product.name} onClick={() => setDeleteOpen(true)} />}
     >
+      {product && (
+        <ProductDeleteDialog
+          product={deleteOpen ? { id: product.id, name: product.name } : null}
+          onClose={() => setDeleteOpen(false)}
+          onDone={(outcome) => {
+            if (outcome === 'deleted') navigate('/products', { replace: true })
+            void queryClient.invalidateQueries({ queryKey: productsQueryKey })
+          }}
+        />
+      )}
       <form id={formId} onSubmit={onSubmit} noValidate className="pb-24">
         {error && <div className="mb-4"><Banner title="Could not save the product">{error}</Banner></div>}
         <PageLayout
