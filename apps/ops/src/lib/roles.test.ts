@@ -13,6 +13,7 @@ const owner: Staff = {
   lastLoginAt: null,
   lastLoginApp: null,
   lastSeenAt: null,
+  hasAttendancePin: false,
   locations: [{ id: 1, name: 'Kochi', code: 'KOC' }, { id: 2, name: 'Thrissur', code: 'TCR' }],
 }
 
@@ -61,5 +62,23 @@ describe('generatePassword', () => {
     const p = generatePassword()
     expect(p).toMatch(/^[a-km-np-zA-HJ-NP-Z2-9]{10}$/)
     expect(generatePassword()).not.toBe(p)
+  })
+})
+
+describe('diffRoleForm attendance PIN', () => {
+  const staff: Staff = { ...owner, role: 'STAFF', hasAttendancePin: true }
+
+  it('sends a new PIN or a clear, and both need your password', () => {
+    const values = roleFormFrom(staff)
+    expect(diffRoleForm(staff, { ...values, attendancePin: '2468' })).toEqual({ changes: { attendancePin: '2468' }, sensitive: true, problems: {} })
+    expect(diffRoleForm(staff, { ...values, clearAttendancePin: true })).toEqual({ changes: { attendancePin: null }, sensitive: true, problems: {} })
+    expect(diffRoleForm({ ...staff, hasAttendancePin: false }, { ...values, clearAttendancePin: true }).changes).toEqual({})
+  })
+
+  it('rejects bad PINs and PINs for owners', () => {
+    expect(diffRoleForm(staff, { ...roleFormFrom(staff), attendancePin: '12' }).problems.attendancePin).toBe('PIN must be 4 to 6 digits')
+    expect(diffRoleForm(owner, { ...roleFormFrom(owner), attendancePin: '1234' }).problems.attendancePin).toBe(
+      'Only staff and store staff have an attendance PIN',
+    )
   })
 })

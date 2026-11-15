@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../../app.js";
 import { prisma } from "../../lib/prisma.js";
 import { cleanupTestCustomers, testPhone } from "../../test/helpers.js";
-import { loginIdLimiter, loginIpLimiter } from "../admin/routes.js";
+import { loginIpLimiter } from "../admin/routes.js";
 import { reauthLimiter } from "../credentials/reauth.js";
 import { assertDeveloperRemains, assertFullAccessRemains } from "./staff.js";
 
@@ -24,7 +24,6 @@ async function cleanup() {
 async function login(username: string, pass = password) {
   // Tests log in more often than the real limits allow.
   loginIpLimiter.reset();
-  loginIdLimiter.reset();
   reauthLimiter.reset();
   const agent = request.agent(app);
   await agent.post("/api/admin/auth/login").send({ username, password: pass }).expect(200);

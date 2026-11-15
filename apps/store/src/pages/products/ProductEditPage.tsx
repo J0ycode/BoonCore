@@ -1,0 +1,471 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useId, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useNavigate, useParams } from 'react-router'
+import { Badge, Banner, Button, Card, controlClass, ErrorState, LoadingState, Page, PageLayout } from '@boon/ui'
+import { formatPaise, parseRupees } from '../../lib/format.ts'
+import { inventoryQueryKey } from '../../lib/inventory.ts'
+import {
+  AGE_BANDS,
+  GENDERS,
+  categoriesQueryKey,
+  createProduct,
+  fetchCategories,
+  fetchProduct,
+  productQueryKey,
+  productsQueryKey,
+  updateProduct,
+  DEFAULT_RESERVE,
+  WEBSITE_STATUS_LABEL,
+  type AgeBand,
+  type Gender,
+  type Product,
+  type ProductInput,
+} from '../../lib/products.ts'
+import { SendToWebsiteDialog } from './SendToWebsiteDialog.tsx'
+
+const fieldClass = `${controlClass} mt-1 w-full py-2`
+const cellInput = 'w-full rounded-md border border-line-strong bg-white px-2 py-1 text-sm'
+const NEW_CATEGORY = 'new'
+
+type VariantRow = {
+  rowKey: string
+  id?: number
+  sku: string
+  label: string
+  ageBand: AgeBand | ''
+  mrp: string
+  price: string
+  barcode: string
+  isActive: boolean
+  stock: number
+}
+
+type FormState = {
+  name: string
+  description: string
+  gender: Gender
+  isActive: boolean
+  reserve: string
+  reserveNotApplicable: boolean
+  category: string
+  newSubName: string
+  newSubParent: string
+  variants: VariantRow[]
+}
+
+const rupees = (paise: number) => String(paise / 100)
+
+const blankVariant = (): VariantRow => ({
+  rowKey: crypto.randomUUID(),
+  sku: '',
+  label: '',
+  ageBand: '',
+  mrp: '',
+  price: '',
+  barcode: '',
+  isActive: true,
+  stock: 0,
+})
+
+function toForm(product?: Product): FormState {
+  if (!product) {
+    return {
+      name: '',
+      description: '',
+      gender: 'UNISEX',
+      isActive: true,
+      reserve: String(DEFAULT_RESERVE),
+      reserveNotApplicable: false,
+      category: '',
+      newSubName: '',
+      newSubParent: '',
+      variants: [blankVariant()],
+    }
+  }
+  return {
+    name: product.name,
+    description: product.description,
+    gender: product.gender,
+    isActive: product.isActive,
+    reserve: String(product.websiteReserve || DEFAULT_RESERVE),
+    reserveNotApplicable: product.websiteReserve === 0,
+    category: String(product.categoryId),
+    newSubName: '',
+    newSubParent: '',
+    variants: product.variants.map((v) => ({
+      rowKey: `v${v.id}`,
+      id: v.id,
+      sku: v.sku,
+      label: v.label,
+      ageBand: v.ageBand ?? '',
+      mrp: rupees(v.mrp),
+      price: rupees(v.price),
+      barcode: v.barcode ?? '',
+      isActive: v.isActive,
+      stock: v.inventory.filter((l) => l.location.code !== 'WEB').reduce((sum, l) => sum + l.quantity, 0),
+    })),
+  }
+}
+
+/** Builds the API body, or returns the first problem a person can fix in the form. */
+function toInput(form: FormState): ProductInput | string {
+  if (form.name.trim().length < 2) return 'Enter a product name.'
+  if (form.variants.length === 0) return 'Add at least one size.'
+  const reserve = form.reserveNotApplicable ? 0 : Number(form.reserve)
+  if (!Number.isInteger(reserve) || reserve < 0 || reserve > 10_000) return 'Keep back for shops: enter a whole number of pieces.'
+  const variants = []
+  for (const [i, v] of form.variants.entries()) {
+    const mrp = parseRupees(v.mrp)
+    const price = parseRupees(v.price)
+    const row = `Size ${i + 1}`
+    if (!v.sku.trim() || !v.label.trim()) return `${row}: enter a SKU and a size label.`
+    if (mrp === null || price === null) return `${row}: enter MRP and price in rupees, e.g. 799 or 799.50.`
+    if (price > mrp) return `${row}: price cannot be above MRP.`
+    variants.push({
+      id: v.id,
+      sku: v.sku.trim(),
+      label: v.label.trim(),
+      ageBand: v.ageBand || null,
+      mrp,
+      price,
+      barcode: v.barcode.trim() || null,
+      isActive: v.isActive,
+      sortOrder: i,
+    })
+  }
+  const base = {
+    name: form.name.trim(),
+    description: form.description.trim(),
+    gender: form.gender,
+    isActive: form.isActive,
+    websiteReserve: reserve,
+    variants,
+  }
+  if (form.category === NEW_CATEGORY) {
+    if (form.newSubName.trim().length < 2) return 'Enter a name for the new subcategory.'
+    if (!form.newSubParent) return 'Choose the main category for the new subcategory.'
+    return { ...base, newSubcategory: { name: form.newSubName.trim(), parentId: Number(form.newSubParent) } }
+  }
+  if (!form.category) return 'Choose a category.'
+  return { ...base, categoryId: Number(form.category) }
+}
+
+export function ProductEditPage() {
+  const { id } = useParams()
+  const productId = id ? Number(id) : undefined
+  const product = useQuery({
+    queryKey: productQueryKey(productId ?? 0),
+    queryFn: () => fetchProduct(productId!),
+    enabled: productId !== undefined,
+  })
+
+  if (productId !== undefined && !Number.isInteger(productId)) {
+    return <Page title="Product" backTo="/products" backLabel="Products"><ErrorState message="This product does not exist." /></Page>
+  }
+  if (productId !== undefined && product.isPending) return <LoadingState label="Loading product…" />
+  if (productId !== undefined && product.isError) {
+    return (
+      <Page title="Product" backTo="/products" backLabel="Products">
+        <ErrorState onRetry={() => product.refetch()} />
+      </Page>
+    )
+  }
+  return <ProductForm key={product.data ? `${product.data.id}:${product.data.updatedAt}` : 'new'} product={product.data} />
+}
+
+function ProductForm({ product }: { product?: Product }) {
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const formId = useId()
+  const [initial] = useState(() => toForm(product))
+  const [form, setForm] = useState(initial)
+  const [formError, setFormError] = useState<string | null>(null)
+  const categories = useQuery({ queryKey: categoriesQueryKey, queryFn: fetchCategories, staleTime: 60_000 })
+  const [sending, setSending] = useState(false)
+
+  const dirty = JSON.stringify(form) !== JSON.stringify(initial)
+  const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }))
+  const setVariant = (rowKey: string, changes: Partial<VariantRow>) =>
+    setForm((f) => ({ ...f, variants: f.variants.map((v) => (v.rowKey === rowKey ? { ...v, ...changes } : v)) }))
+
+  const save = useMutation({
+    mutationFn: (input: ProductInput) => (product ? updateProduct(product.id, input) : createProduct(input)),
+    onSuccess: (saved) => {
+      queryClient.invalidateQueries({ queryKey: productsQueryKey })
+      queryClient.invalidateQueries({ queryKey: inventoryQueryKey })
+      if (form.category === NEW_CATEGORY) queryClient.invalidateQueries({ queryKey: categoriesQueryKey })
+      queryClient.setQueryData(productQueryKey(saved.id), saved)
+      if (!product) navigate(`/products/${saved.id}`, { replace: true })
+    },
+  })
+
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    const input = toInput(form)
+    if (typeof input === 'string') {
+      setFormError(input)
+      return
+    }
+    setFormError(null)
+    save.mutate(input)
+  }
+
+  const error = formError ?? (save.error ? save.error.message : null)
+
+  return (
+    <Page
+      title={product ? product.name : 'Add product'}
+      backTo="/products"
+      backLabel="Products"
+      titleMeta={
+        product && (
+          <>
+            <Badge tone={product.isActive ? 'success' : 'neutral'}>{product.isActive ? 'Active' : 'Archived'}</Badge>
+            <Badge tone={product.websiteStatus === 'LIVE' ? 'success' : 'neutral'}>{WEBSITE_STATUS_LABEL[product.websiteStatus]}</Badge>
+          </>
+        )
+      }
+      secondaryActions={product?.isActive && <Button disabled={dirty} onClick={() => setSending(true)}>Send to website</Button>}
+    >
+      {product && (
+        <SendToWebsiteDialog
+          open={sending}
+          products={[{ id: product.id, name: product.name, websiteStatus: product.websiteStatus, websiteQty: product.variants.reduce((sum, v) => sum + (v.isActive ? v.stock : 0), 0) }]}
+          onClose={() => setSending(false)}
+        />
+      )}
+      <form id={formId} onSubmit={onSubmit} noValidate className="pb-24">
+        {error && <div className="mb-4"><Banner title="Could not save the product">{error}</Banner></div>}
+        <PageLayout
+          main={
+            <div className="space-y-4">
+              <Card title="Details">
+                <label className="block text-sm font-medium">
+                  Name
+                  <input required className={fieldClass} value={form.name} onChange={(e) => set('name', e.target.value)} />
+                </label>
+                <label className="mt-4 block text-sm font-medium">
+                  Description <span className="font-normal text-ink/60">(optional; the website team can add it)</span>
+                  <textarea rows={4} className={fieldClass} value={form.description} onChange={(e) => set('description', e.target.value)} />
+                </label>
+              </Card>
+
+              <Card
+                title="Sizes"
+                flush
+                actions={<Button variant="plain" onClick={() => set('variants', [...form.variants, blankVariant()])}>Add size</Button>}
+              >
+                <VariantsTable
+                  rows={form.variants}
+                  onChange={setVariant}
+                  onMove={(index, by) => {
+                    const next = [...form.variants]
+                    const [row] = next.splice(index, 1)
+                    next.splice(index + by, 0, row)
+                    set('variants', next)
+                  }}
+                  onRemove={(rowKey) => set('variants', form.variants.filter((v) => v.rowKey !== rowKey))}
+                />
+                <p className="border-t border-line px-4 py-3 text-xs text-ink/60">
+                  New sizes start with 0 stock. Receive or adjust stock from Stock. Removed sizes with sales or stock history are deactivated instead.
+                </p>
+              </Card>
+            </div>
+          }
+          aside={
+            <div className="space-y-4">
+              <Card title="Status">
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={form.isActive} onChange={(e) => set('isActive', e.target.checked)} />
+                  Active (untick to archive)
+                </label>
+                <p className="mt-1 text-xs text-ink/60">Archived products leave the till and the website.</p>
+              </Card>
+
+              <Card title="Website stock">
+                <label className="block text-sm font-medium">
+                  Keep back for shops (pieces per size)
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    step={1}
+                    disabled={form.reserveNotApplicable}
+                    className={fieldClass}
+                    value={form.reserveNotApplicable ? '0' : form.reserve}
+                    onChange={(e) => set('reserve', e.target.value)}
+                  />
+                </label>
+                <label className="mt-2 flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={form.reserveNotApplicable} onChange={(e) => set('reserveNotApplicable', e.target.checked)} />
+                  Not applicable (sell full stock online)
+                </label>
+                <p className="mt-1 text-xs text-ink/60">
+                  The website sells the stock at the store room and every shop, minus this many pieces of each size.
+                </p>
+              </Card>
+
+              <Card title="Organisation">
+                <label className="block text-sm font-medium">
+                  Category
+                  <select className={fieldClass} value={form.category} onChange={(e) => set('category', e.target.value)}>
+                    <option value="">Choose a category</option>
+                    {categories.data?.map((root) => (
+                      <optgroup key={root.id} label={root.name}>
+                        <option value={root.id}>{root.name}</option>
+                        {root.children.map((c) => (
+                          <option key={c.id} value={c.id}>{root.name} › {c.name}</option>
+                        ))}
+                      </optgroup>
+                    ))}
+                    <option value={NEW_CATEGORY}>+ Create subcategory…</option>
+                  </select>
+                </label>
+                {categories.isError && <p className="mt-1 text-xs text-critical">Could not load categories.</p>}
+                {form.category === NEW_CATEGORY && (
+                  <fieldset className="mt-3 rounded-lg border border-line bg-mist/60 p-3">
+                    <legend className="px-1 text-xs font-medium text-ink/70">New subcategory</legend>
+                    <label className="block text-sm">
+                      Name
+                      <input className={fieldClass} value={form.newSubName} onChange={(e) => set('newSubName', e.target.value)} />
+                    </label>
+                    <label className="mt-2 block text-sm">
+                      Inside
+                      <select className={fieldClass} value={form.newSubParent} onChange={(e) => set('newSubParent', e.target.value)}>
+                        <option value="">Choose a main category</option>
+                        {categories.data?.map((root) => (
+                          <option key={root.id} value={root.id}>{root.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                  </fieldset>
+                )}
+
+                <label className="mt-4 block text-sm font-medium">
+                  Gender
+                  <select className={fieldClass} value={form.gender} onChange={(e) => set('gender', e.target.value as Gender)}>
+                    {GENDERS.map((g) => (
+                      <option key={g.value} value={g.value}>{g.label}</option>
+                    ))}
+                  </select>
+                </label>
+
+              </Card>
+
+              {product && (
+                <Card title="Pricing">
+                  <p className="text-sm">
+                    From <span className="font-medium">{formatPaise(product.price)}</span>
+                    {product.mrp > product.price && <span className="ml-2 text-ink/50 line-through">{formatPaise(product.mrp)}</span>}
+                  </p>
+                  <p className="mt-1 text-xs text-ink/60">Set from the cheapest active size on save.</p>
+                </Card>
+              )}
+            </div>
+          }
+        />
+      </form>
+
+      <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-night text-white">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
+          <p className="text-sm" aria-live="polite">{dirty ? 'Unsaved changes' : product ? 'No changes' : 'New product'}</p>
+          <div className="flex gap-2">
+            <Button
+              className="border-white/30 bg-transparent text-white hover:bg-white/10"
+              disabled={!dirty || save.isPending}
+              onClick={() => {
+                setForm(initial)
+                setFormError(null)
+              }}
+            >
+              Discard
+            </Button>
+            <Button type="submit" form={formId} variant="primary" className="bg-white text-night hover:bg-white/90" loading={save.isPending} loadingLabel="Saving…" disabled={!dirty && Boolean(product)}>
+              Save
+            </Button>
+          </div>
+        </div>
+      </div>
+    </Page>
+  )
+}
+
+function VariantsTable({
+  rows,
+  onChange,
+  onMove,
+  onRemove,
+}: {
+  rows: VariantRow[]
+  onChange: (rowKey: string, changes: Partial<VariantRow>) => void
+  onMove: (index: number, by: -1 | 1) => void
+  onRemove: (rowKey: string) => void
+}) {
+  if (rows.length === 0) return <p className="px-4 py-6 text-sm text-ink/60">No sizes. Add at least one before saving.</p>
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[56rem] text-left text-sm">
+        <caption className="sr-only">Sizes</caption>
+        <thead className="border-b border-line bg-mist/70 text-xs font-semibold text-ink/70">
+          <tr>
+            <th scope="col" className="px-3 py-2">SKU</th>
+            <th scope="col" className="px-3 py-2">Size</th>
+            <th scope="col" className="px-3 py-2">Age</th>
+            <th scope="col" className="px-3 py-2">MRP (₹)</th>
+            <th scope="col" className="px-3 py-2">Price (₹)</th>
+            <th scope="col" className="px-3 py-2">Barcode</th>
+            <th scope="col" className="px-3 py-2">Active</th>
+            <th scope="col" className="px-3 py-2 text-right">Total stock</th>
+            <th scope="col" className="px-3 py-2"><span className="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((v, i) => {
+            const n = `Size ${i + 1}`
+            const text = (key: 'sku' | 'label' | 'mrp' | 'price' | 'barcode') => ({
+              value: v[key],
+              onChange: (e: ChangeEvent<HTMLInputElement>) => onChange(v.rowKey, { [key]: e.target.value }),
+              className: cellInput,
+            })
+            return (
+              <tr key={v.rowKey} className="border-b border-ink/5 last:border-0">
+                <td className="px-3 py-2"><input aria-label={`${n} SKU`} {...text('sku')} /></td>
+                <td className="px-3 py-2"><input aria-label={`${n} label`} placeholder="0–3 M" {...text('label')} /></td>
+                <td className="px-3 py-2">
+                  <select
+                    aria-label={`${n} age band`}
+                    className={cellInput}
+                    value={v.ageBand}
+                    onChange={(e) => onChange(v.rowKey, { ageBand: e.target.value as AgeBand | '' })}
+                  >
+                    <option value="">None</option>
+                    {AGE_BANDS.map((a) => (
+                      <option key={a.value} value={a.value}>{a.label}</option>
+                    ))}
+                  </select>
+                </td>
+                <td className="px-3 py-2"><input aria-label={`${n} MRP in rupees`} inputMode="decimal" {...text('mrp')} /></td>
+                <td className="px-3 py-2"><input aria-label={`${n} price in rupees`} inputMode="decimal" {...text('price')} /></td>
+                <td className="px-3 py-2"><input aria-label={`${n} barcode`} {...text('barcode')} /></td>
+                <td className="px-3 py-2 text-center">
+                  <input
+                    type="checkbox"
+                    aria-label={`${n} active`}
+                    checked={v.isActive}
+                    onChange={(e) => onChange(v.rowKey, { isActive: e.target.checked })}
+                  />
+                </td>
+                <td className="px-3 py-2 text-right tabular-nums">{v.stock}</td>
+                <td className="whitespace-nowrap px-3 py-2 text-right">
+                  <Button variant="plain" aria-label={`Move ${n} up`} disabled={i === 0} onClick={() => onMove(i, -1)}>↑</Button>
+                  <Button variant="plain" aria-label={`Move ${n} down`} disabled={i === rows.length - 1} onClick={() => onMove(i, 1)}>↓</Button>
+                  <Button variant="plain" aria-label={`Remove ${n}`} onClick={() => onRemove(v.rowKey)}>Remove</Button>
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}

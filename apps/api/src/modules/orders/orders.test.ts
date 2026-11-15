@@ -69,6 +69,9 @@ beforeAll(async () => {
   const product = await prisma.product.create({
     data: {
       name: "Phase3 Test Romper",
+      websiteStatus: "LIVE",
+      // No stock kept back for the shops, so the website sells exactly the MAIN quantity below.
+      websiteReserve: 0,
       slug: SLUG,
       description: "test",
       price: 10_000,
@@ -86,8 +89,8 @@ beforeAll(async () => {
     include: { variants: { orderBy: { sortOrder: "asc" } } },
   });
   [v.a, v.b, v.c, v.d] = product.variants.map((x) => x.id);
-  // ProductVariant.stock mirrors the WEB level, so the test variants start with matching WEB rows.
-  const web = await prisma.location.findUniqueOrThrow({ where: { code: "WEB" } });
+  // ProductVariant.stock caches the pooled website quantity, so the test variants start with matching MAIN rows.
+  const web = await prisma.location.findUniqueOrThrow({ where: { code: "MAIN" } });
   await prisma.inventoryLevel.createMany({
     data: product.variants.map((x) => ({ variantId: x.id, locationId: web.id, quantity: x.stock })),
   });

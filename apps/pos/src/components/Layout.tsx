@@ -5,12 +5,15 @@ import { fetchMe, logout, meQueryKey } from '../lib/api.ts'
 import { canUsePos } from '../lib/access.ts'
 import { fetchShops, shopsQueryKey, type Shop } from '../lib/pos.ts'
 import { NoAppAccess } from './NoAccess.tsx'
+import { ShiftCheckOut } from './ShiftCheckOut.tsx'
 import { setShopId, useShopId } from '../lib/shop.ts'
 
-const nav: ShellNavItem[] = [
+/** Every POS page outside the till; the till's own StatusBar carries the same links. */
+export const nav: ShellNavItem[] = [
   { to: '/', label: 'Till', icon: 'till', end: true },
   { to: '/sales', label: 'Sales', icon: 'receipt' },
   { to: '/day', label: 'Day close', icon: 'dayClose' },
+  { to: '/attendance', label: 'Attendance', icon: 'check' },
 ]
 
 /** The shop chosen on this device; available to every page under the layout. */
@@ -110,8 +113,11 @@ export function Layout() {
       user={{ name: me.data.name, role: `Cashier · ${roleLabel(me.data.role)}` }}
       onLogout={() => signOut.mutate()}
       loggingOut={signOut.isPending}
+      notifications={me.data.role === 'DEVELOPER' ? 'developer' : me.data.role === 'OWNER' ? 'owner' : undefined}
       topBarExtra={
-        shop && (
+        <>
+          <ShiftCheckOut user={me.data} />
+          {shop && (
           <div className="flex min-w-0 items-center gap-1 rounded-lg bg-mist py-1 pr-1 pl-3">
             <span className="hidden max-w-40 truncate text-sm font-semibold sm:inline">{shop.name}</span>
             <button
@@ -122,7 +128,8 @@ export function Layout() {
               Change shop
             </button>
           </div>
-        )
+          )}
+        </>
       }
     >
       {content}

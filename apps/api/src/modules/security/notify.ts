@@ -1,0 +1,192 @@
+import { Prisma } from "../../generated/prisma/client.js";
+import type { StaffRole } from "../../generated/prisma/enums.js";
+import { prisma } from "../../lib/prisma.js";
+import { categoriesFor, opsOrigin, opsUrlFor, sendPush, type NotificationCategory } from "./push.js";
+
+const istFormat = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" });
+export const istTime = (d: Date) => `${istFormat.format(d)} IST`;
+
+const rupees = (paise: number) =>
+  `₹${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: paise % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
+
+const TITLES: Record<NotificationCategory, string> = {
+  SECURITY: "Boon Baby security alert",
+  SALE: "Boon Baby new sale",
+  LOGIN: "Boon Baby staff sign-in",
+};
+
+type NewNotification = {
+  category: NotificationCategory;
+  kind: string;
+  /** Push tag: notifications with the same key replace each other on a device. */
+  key: string;
+  summary: string;
+  app: string;
+  ip?: string | null;
+  loginId?: string | null;
+  failures?: number;
+  actorUserId?: number | null;
+  /** Records the event at most once (a unique column), e.g. "order-paid-123". */
+  dedupeKey?: string;
+  /** Ops path the notification opens; defaults to the category's dashboard view. */
+  path?: string;
+  createdAt?: Date;
+};
+
+/**
+ * Stores a notification and pushes it to the devices allowed to receive it (never to `actorUserId`). Returns false
+ * when `dedupeKey` was already recorded, so a retried webhook neither stores nor pushes twice.
+ */
+export async function createNotification(n: NewNotification): Promise<boolean> {
+  try {
+    await prisma.securityAlert.create({
+      data: {
+        category: n.category,
+        kind: n.kind,
+        key: n.key,
+        summary: n.summary.slice(0, 300),
+        app: n.app,
+        ip: n.ip ?? null,
+        loginId: n.loginId ?? null,
+        failures: n.failures ?? 0,
+        actorUserId: n.actorUserId ?? null,
+        dedupeKey: n.dedupeKey ?? null,
+        ...(n.createdAt && { createdAt: n.createdAt }),
+      },
+    });
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return false;
+    throw err;
+  }
+  const url = n.path ? `${opsOrigin()}${n.path}` : opsUrlFor(n.category);
+  sendPush(n.category, { title: TITLES[n.category], body: n.summary, tag: n.key, url }, { excludeUserId: n.actorUserId }).catch((err) =>
+    console.error("[notify] push failed", err instanceof Error ? err.message : err),
+  );
+  return true;
+}
+
+/** Runs a notifier without ever slowing or failing the request that triggered it. */
+export function notifyInBackground(task: () => Promise<unknown>) {
+  void Promise.resolve()
+    .then(task)
+    .catch((err) => console.error("[notify] notification not recorded", err instanceof Error ? err.message : err));
+}
+
+const ROLE_LABEL: Record<StaffRole, string> = { DEVELOPER: "Developer", OWNER: "Owner", STORE_STAFF: "Store staff", STAFF: "Staff" };
+
+export function notifyStaffLogin(user: { id: number; name: string; role: StaffRole }, app: string, ip: string | null, now = new Date()) {
+  return createNotification({
+    category: "LOGIN",
+    kind: "login",
+    key: `login-user-${user.id}`,
+    summary: `${user.name} (${ROLE_LABEL[user.role]}) signed in to ${app}${ip ? ` from ${ip}` : ""} at ${istTime(now)}`,
+    app,
+    ip,
+    actorUserId: user.id,
+    createdAt: now,
+  });
+}
+
+const METHOD_LABEL: Record<string, string> = { CASH: "cash", CARD: "card", UPI: "UPI" };
+
+/** A completed POS bill. Reads the stored sale, so it reports exactly what was saved. No customer details. */
+export async function notifyPosSale(orderNo: string) {
+  const order = await prisma.order.findUnique({
+    where: { orderNo },
+    select: {
+      id: true,
+      total: true,
+      posSale: { select: { cashierId: true, cashierName: true, location: { select: { name: true } } } },
+      payments: { select: { method: true, status: true } },
+    },
+  });
+  if (!order?.posSale) return false;
+  const methods = [...new Set(order.payments.filter((p) => p.status === "SUCCESS" && p.method).map((p) => METHOD_LABEL[p.method!]))];
+  const paidBy = methods.length ? `, ${methods.join(" + ")}` : "";
+  return createNotification({
+    category: "SALE",
+    kind: "pos-sale",
+    key: `sale-${orderNo}`,
+    summary: `${orderNo} at ${order.posSale.location.name}: ${rupees(order.total)}${paidBy}, by ${order.posSale.cashierName}`,
+    app: "pos",
+    actorUserId: order.posSale.cashierId,
+    dedupeKey: `pos-sale-${order.id}`,
+    path: "/dashboard?category=pos",
+  });
+}
+
+/** A website order that became PAID. Idempotent per order: Cashfree retries and the return-page sync both land here. */
+export async function notifyOrderPaid(orderNo: string) {
+  const order = await prisma.order.findUnique({ where: { orderNo }, select: { id: true, total: true, shipCity: true, status: true } });
+  if (!order || order.status === "PENDING_PAYMENT") return false;
+  return createNotification({
+    category: "SALE",
+    kind: "web-order",
+    key: `sale-${orderNo}`,
+    summary: `Website order ${orderNo} paid: ${rupees(order.total)}${order.shipCity ? `, ${order.shipCity}` : ""}`,
+    app: "shop",
+    dedupeKey: `order-paid-${order.id}`,
+    path: "/dashboard?category=orders",
+  });
+}
+
+type Viewer = { id: number; role: StaffRole };
+
+/** What a viewer may see: their role's categories, minus their own sign-ins. */
+function visibleTo(viewer: Viewer, category?: NotificationCategory): Prisma.SecurityAlertWhereInput {
+  const allowed = categoriesFor(viewer.role);
+  const categories = category ? allowed.filter((c) => c === category) : allowed;
+  return { category: { in: categories }, OR: [{ actorUserId: null }, { actorUserId: { not: viewer.id } }] };
+}
+
+export async function listNotifications(viewer: Viewer, category?: NotificationCategory) {
+  const where = visibleTo(viewer, category);
+  const unreadWhere = { ...visibleTo(viewer), reads: { none: { userId: viewer.id } } };
+  const [grouped, rows] = await Promise.all([
+    prisma.securityAlert.groupBy({ by: ["category"], where: unreadWhere, _count: { _all: true } }),
+    prisma.securityAlert.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      take: 20,
+      select: {
+        id: true,
+        createdAt: true,
+        category: true,
+        kind: true,
+        loginId: true,
+        failures: true,
+        ip: true,
+        app: true,
+        summary: true,
+        reads: { where: { userId: viewer.id }, select: { readAt: true } },
+      },
+    }),
+  ]);
+  const unreadByCategory = Object.fromEntries(categoriesFor(viewer.role).map((c) => [c, 0])) as Record<string, number>;
+  for (const g of grouped) unreadByCategory[g.category] = g._count._all;
+  const unread = Object.values(unreadByCategory).reduce((a, b) => a + b, 0);
+  const items = rows.map(({ reads, ...r }) => ({ ...r, readAt: reads[0]?.readAt ?? null }));
+  return { unread, unreadByCategory, categories: categoriesFor(viewer.role), items, opsOrigin: opsOrigin() };
+}
+
+/** Marks one notification read for this viewer; false when it does not exist or is not theirs to see. */
+export async function markNotificationRead(viewer: Viewer, alertId: number) {
+  const found = await prisma.securityAlert.findFirst({ where: { id: alertId, ...visibleTo(viewer) }, select: { id: true } });
+  if (!found) return false;
+  await prisma.notificationRead.upsert({
+    where: { alertId_userId: { alertId, userId: viewer.id } },
+    update: {},
+    create: { alertId, userId: viewer.id },
+  });
+  return true;
+}
+
+export async function markAllNotificationsRead(viewer: Viewer, category?: NotificationCategory) {
+  const unread = await prisma.securityAlert.findMany({
+    where: { ...visibleTo(viewer, category), reads: { none: { userId: viewer.id } } },
+    select: { id: true },
+  });
+  if (unread.length) {
+    await prisma.notificationRead.createMany({ data: unread.map((a) => ({ alertId: a.id, userId: viewer.id })), skipDuplicates: true });
+  }
+}

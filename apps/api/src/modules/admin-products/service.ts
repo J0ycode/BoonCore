@@ -1,15 +1,18 @@
 import { Prisma } from "../../generated/prisma/client.js";
 import { removeImageFiles, sniffImage, storeImage, type ProcessedImage } from "../../lib/images.js";
 import { prisma } from "../../lib/prisma.js";
-import { ONLINE_LOCATION_CODE } from "../../lib/stock.js";
+import { syncProductWebsiteStock } from "../../lib/stock.js";
 import { HttpError } from "../../middleware/error.js";
-import type { ProductInput } from "./schema.js";
+import type { ProductInput, WebsiteContentInput } from "./schema.js";
 
 export { sniffImage };
 
 type Tx = Prisma.TransactionClient;
 
 export const MAX_IMAGES = 10;
+
+/** A size counts as low on the website at this pooled quantity or below. */
+export const WEBSITE_LOW_STOCK = 3;
 
 export function slugify(text: string): string {
   const slug = text
@@ -52,7 +55,7 @@ function headlinePrice(variants: ProductInput["variants"]) {
   return { price: cheapest.price, mrp: cheapest.mrp };
 }
 
-async function resolveCategory(tx: Tx, input: ProductInput): Promise<number> {
+async function resolveCategory(tx: Tx, input: Pick<ProductInput, "categoryId" | "newSubcategory">): Promise<number> {
   if (input.newSubcategory) {
     const { name, parentId } = input.newSubcategory;
     const parent = await tx.category.findUnique({ where: { id: parentId }, select: { parentId: true } });
@@ -107,8 +110,11 @@ const detailInclude = {
   variants: {
     orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
     include: {
+      // Physical locations only; the website sells their pooled stock (ProductVariant.stock).
       inventory: {
-        select: { quantity: true, lowStockThreshold: true, location: { select: { id: true, name: true, code: true } } },
+        where: { location: { type: { not: "ONLINE" } } },
+        select: { quantity: true, lowStockThreshold: true, location: { select: { id: true, name: true, code: true, active: true } } },
+        orderBy: { locationId: "asc" },
       },
     },
   },
@@ -127,8 +133,10 @@ export async function listProducts(query: {
   categoryId?: number;
   active?: boolean;
   lowStock?: boolean;
+  websiteStatus?: "NOT_LISTED" | "DRAFT" | "LIVE";
 }) {
   const where: Prisma.ProductWhereInput = {};
+  if (query.websiteStatus) where.websiteStatus = query.websiteStatus;
   if (query.q) {
     where.OR = [
       { name: { contains: query.q, mode: "insensitive" } },
@@ -138,15 +146,8 @@ export async function listProducts(query: {
   }
   if (query.categoryId) where.category = { OR: [{ id: query.categoryId }, { parentId: query.categoryId }] };
   if (query.active !== undefined) where.isActive = query.active;
-  // The website admin works with website stock only: low stock and total stock are the WEB level.
-  if (query.lowStock) {
-    const rows = await prisma.$queryRaw<{ productId: number }[]>`
-      SELECT DISTINCT v."productId" FROM "InventoryLevel" l
-      JOIN "ProductVariant" v ON v.id = l."variantId"
-      JOIN "Location" loc ON loc.id = l."locationId"
-      WHERE v."isActive" AND loc.code = ${ONLINE_LOCATION_CODE} AND l.quantity <= l."lowStockThreshold"`;
-    where.id = { in: rows.map((r) => r.productId) };
-  }
+  // Website stock is the pooled number cached on ProductVariant.stock.
+  if (query.lowStock) where.variants = { some: { isActive: true, stock: { lte: WEBSITE_LOW_STOCK } } };
 
   const [total, products] = await Promise.all([
     prisma.product.count({ where }),
@@ -158,7 +159,9 @@ export async function listProducts(query: {
       include: {
         category: { select: { id: true, name: true } },
         images: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }], take: 1, select: { url: true, alt: true, variants: true } },
-        variants: { select: { id: true, stock: true } },
+        variants: {
+          select: { id: true, stock: true, isActive: true },
+        },
       },
     }),
   ]);
@@ -168,13 +171,16 @@ export async function listProducts(query: {
     name: p.name,
     slug: p.slug,
     isActive: p.isActive,
+    websiteStatus: p.websiteStatus,
+    websiteReserve: p.websiteReserve,
     price: p.price,
     mrp: p.mrp,
     category: p.category,
     thumbnail: images[0] ?? null,
     variantCount: variants.length,
-    // ProductVariant.stock mirrors the WEB level.
+    // ProductVariant.stock is the pooled website quantity.
     totalStock: variants.reduce((sum, v) => sum + v.stock, 0),
+    webLowStock: variants.some((v) => v.isActive && v.stock <= WEBSITE_LOW_STOCK),
     updatedAt: p.updatedAt,
   }));
   return { items, total, page: query.page, pageSize: query.pageSize };
@@ -184,14 +190,15 @@ export async function createProduct(input: ProductInput) {
   const id = await withConflicts(() =>
     prisma.$transaction(async (tx) => {
       const categoryId = await resolveCategory(tx, input);
-      const collections = await checkCollections(tx, input.collectionIds);
+      const collections = await checkCollections(tx, input.collectionIds ?? []);
       const product = await tx.product.create({
         data: {
           name: input.name,
           slug: await uniqueProductSlug(tx, input.name),
-          description: input.description,
+          description: input.description ?? "",
           gender: input.gender,
           isActive: input.isActive,
+          ...(input.websiteReserve !== undefined ? { websiteReserve: input.websiteReserve } : {}),
           categoryId,
           ...headlinePrice(input.variants),
           collections: { connect: collections },
@@ -220,7 +227,7 @@ export async function updateProduct(id: number, input: ProductInput) {
       }
 
       const categoryId = await resolveCategory(tx, input);
-      const collections = await checkCollections(tx, input.collectionIds);
+      const collections = input.collectionIds && (await checkCollections(tx, input.collectionIds));
 
       const keep = new Set(input.variants.flatMap((v) => (v.id === undefined ? [] : [v.id])));
       const removed = [...ownIds].filter((vid) => !keep.has(vid));
@@ -248,16 +255,44 @@ export async function updateProduct(id: number, input: ProductInput) {
         data: {
           name: input.name,
           ...(input.name !== existing.name ? { slug: await uniqueProductSlug(tx, input.name, id) } : {}),
-          description: input.description,
+          ...(input.description !== undefined ? { description: input.description } : {}),
           gender: input.gender,
           isActive: input.isActive,
+          ...(input.websiteReserve !== undefined ? { websiteReserve: input.websiteReserve } : {}),
           categoryId,
           ...headlinePrice(input.variants),
-          collections: { set: collections },
+          ...(collections ? { collections: { set: collections } } : {}),
         },
       });
+      // The reserve or the sizes may have changed, so refresh the pooled website quantity.
+      await syncProductWebsiteStock(tx, id);
     }),
   );
+  return getProduct(id);
+}
+
+/** Website admin edit: description, category, collections and listing status. Sizes and prices stay with the store system. */
+export async function updateWebsiteContent(id: number, input: WebsiteContentInput) {
+  await prisma.$transaction(async (tx) => {
+    const existing = await tx.product.findUnique({ where: { id }, select: { isActive: true } });
+    if (!existing) throw new HttpError(404, "Product not found");
+    if (input.websiteStatus === "LIVE" && !existing.isActive) throw new HttpError(409, "Restore the product before publishing it");
+    const categoryId = await resolveCategory(tx, input);
+    const collections = await checkCollections(tx, input.collectionIds);
+    await tx.product.update({
+      where: { id },
+      data: { description: input.description, categoryId, websiteStatus: input.websiteStatus, collections: { set: collections } },
+    });
+  });
+  return getProduct(id);
+}
+
+/** Publish, unpublish or unlist a product on the website. */
+export async function setWebsiteStatus(id: number, websiteStatus: "NOT_LISTED" | "DRAFT" | "LIVE") {
+  const existing = await prisma.product.findUnique({ where: { id }, select: { isActive: true } });
+  if (!existing) throw new HttpError(404, "Product not found");
+  if (websiteStatus === "LIVE" && !existing.isActive) throw new HttpError(409, "Restore the product before publishing it");
+  await prisma.product.update({ where: { id }, data: { websiteStatus } });
   return getProduct(id);
 }
 

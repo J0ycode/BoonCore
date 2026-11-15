@@ -23,7 +23,7 @@ export async function getCategoryTree() {
       slug: true,
       // Subcategories are created as products are added (brand, speciality…); hide ones with nothing to sell.
       children: {
-        where: { products: { some: { isActive: true } } },
+        where: { products: { some: { isActive: true, websiteStatus: "LIVE" } } },
         orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
         select: { id: true, name: true, slug: true },
       },
@@ -100,7 +100,7 @@ async function toListItems(rows: ListRow[]) {
 }
 
 export async function listProducts(q: ListProductsQuery) {
-  const where: Prisma.ProductWhereInput = { isActive: true };
+  const where: Prisma.ProductWhereInput = { isActive: true, websiteStatus: "LIVE" };
   let category = null;
 
   if (q.category) {
@@ -216,7 +216,7 @@ async function getFacets(base: Prisma.ProductWhereInput, q: ListProductsQuery) {
 
 export async function getProduct(slug: string) {
   const p = await prisma.product.findFirst({
-    where: { slug, isActive: true },
+    where: { slug, isActive: true, websiteStatus: "LIVE" },
     select: {
       id: true,
       name: true,
@@ -238,7 +238,7 @@ export async function getProduct(slug: string) {
 
   const [related, rating] = await Promise.all([
     prisma.product.findMany({
-    where: { isActive: true, categoryId: p.categoryId, id: { not: p.id } },
+    where: { isActive: true, websiteStatus: "LIVE", categoryId: p.categoryId, id: { not: p.id } },
     orderBy: { createdAt: "desc" },
     take: 8,
     select: listSelect,

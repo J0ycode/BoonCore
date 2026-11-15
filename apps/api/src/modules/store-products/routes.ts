@@ -1,0 +1,69 @@
+import { Router } from "express";
+import { audit } from "../../lib/audit.js";
+import { prisma } from "../../lib/prisma.js";
+import { submitBody, submitToWebsite } from "../admin-products/pipeline.js";
+import { idParam, listQuery, productBody } from "../admin-products/schema.js";
+import { categoryTree, createProduct, getProduct, listProducts, updateProduct } from "../admin-products/service.js";
+
+/**
+ * Store system product master, mounted at /api/admin/store-products for the catalog roles (see app.ts).
+ * The only place products, sizes, SKUs, barcodes and prices are created or changed.
+ */
+export const storeProductsRouter = Router();
+
+/** Stock per location for each product on the page, summed over its sizes. */
+async function stockByLocation(productIds: number[]) {
+  const rows = await prisma.inventoryLevel.findMany({
+    where: { variant: { productId: { in: productIds } } },
+    select: { locationId: true, quantity: true, variant: { select: { productId: true } } },
+  });
+  const out = new Map<number, Map<number, number>>();
+  for (const r of rows) {
+    const perLocation = out.get(r.variant.productId) ?? new Map<number, number>();
+    perLocation.set(r.locationId, (perLocation.get(r.locationId) ?? 0) + r.quantity);
+    out.set(r.variant.productId, perLocation);
+  }
+  return out;
+}
+
+storeProductsRouter.get("/", async (req, res) => {
+  const page = await listProducts(listQuery.parse(req.query));
+  const [stock, locations] = await Promise.all([
+    stockByLocation(page.items.map((p) => p.id)),
+    prisma.location.findMany({ where: { active: true }, orderBy: { id: "asc" }, select: { id: true, name: true, code: true } }),
+  ]);
+  const items = page.items.map((p) => ({
+    ...p,
+    stock: locations.map((l) => ({ locationId: l.id, code: l.code, name: l.name, qty: stock.get(p.id)?.get(l.id) ?? 0 })),
+  }));
+  res.json({ ...page, items });
+});
+
+storeProductsRouter.get("/categories", async (_req, res) => {
+  res.json({ categories: await categoryTree() });
+});
+
+storeProductsRouter.post("/send-to-website", async (req, res) => {
+  const result = await submitToWebsite(submitBody.parse(req.body), req.staff!.id);
+  for (const id of result.submitted) await audit(req, { action: "website.submit", targetType: "product", targetId: id });
+  res.status(201).json(result);
+});
+
+storeProductsRouter.get("/:id", async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  res.json({ product: await getProduct(id) });
+});
+
+storeProductsRouter.post("/", async (req, res) => {
+  const product = await createProduct(productBody.parse(req.body));
+  await audit(req, { action: "product.create", targetType: "product", targetId: product.id });
+  res.status(201).json({ product });
+});
+
+storeProductsRouter.put("/:id", async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const input = productBody.parse(req.body);
+  const product = await updateProduct(id, input);
+  await audit(req, { action: "product.update", targetType: "product", targetId: id, fields: Object.keys(input) });
+  res.json({ product });
+});

@@ -201,12 +201,16 @@ export function ApprovalDialog({
   pending,
   onApprove,
   onClose,
+  message = 'This bill has a discount or price beyond the staff limit. An owner must enter their own login ID and password. It is recorded on the bill.',
+  submitLabel = 'Approve and complete',
 }: {
   open: boolean
   error: unknown
   pending: boolean
   onApprove: (approval: Approval) => void
   onClose: () => void
+  message?: string
+  submitLabel?: string
 }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -219,10 +223,7 @@ export function ApprovalDialog({
   return (
     <Dialog open={open} title="Owner approval needed" onClose={onClose}>
       <form onSubmit={submit} className="space-y-3">
-        <p className="text-sm text-ink/70">
-          This bill has a discount or price beyond the staff limit. An owner must enter their own login ID and password. It is
-          recorded on the bill.
-        </p>
+        <p className="text-sm text-ink/70">{message}</p>
         {!!error && <Banner title="Not approved">{errorMessage(error)}</Banner>}
         <Field label="Owner login ID">
           <Input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off" autoCapitalize="none" autoFocus className="h-11 w-full" />
@@ -233,7 +234,7 @@ export function ApprovalDialog({
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>Cancel</Button>
           <Button type="submit" variant="primary" loading={pending} loadingLabel="Checking…">
-            Approve and complete
+            {submitLabel}
           </Button>
         </div>
       </form>

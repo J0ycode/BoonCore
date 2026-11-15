@@ -21,17 +21,26 @@ export const AGE_BANDS: { value: AgeBand; label: string }[] = [
   { value: 'MOM', label: 'Mom' },
 ]
 
+export type WebsiteStatus = 'NOT_LISTED' | 'DRAFT' | 'LIVE'
+
+export const WEBSITE_STATUS_LABEL: Record<WebsiteStatus, string> = { LIVE: 'Live', DRAFT: 'Draft', NOT_LISTED: 'Not listed' }
+
 export type ProductListItem = {
   id: number
   name: string
   slug: string
   isActive: boolean
+  websiteStatus: WebsiteStatus
+  /** Pieces kept back for the shops; 0 = sell the full stock online. */
+  websiteReserve: number
   price: number
   mrp: number
   category: { id: number; name: string }
   thumbnail: { url: string; alt: string; variants?: ImageVariant[] | null } | null
   variantCount: number
+  /** Pooled website stock over all sizes. */
   totalStock: number
+  webLowStock: boolean
   updatedAt: string
 }
 
@@ -49,8 +58,9 @@ export type ProductVariant = {
   barcode: string | null
   isActive: boolean
   sortOrder: number
+  /** Pooled website stock: all active physical locations minus the product's reserve. */
   stock: number
-  inventory: { quantity: number; lowStockThreshold: number; location: { id: number; name: string; code: string } }[]
+  inventory: { quantity: number; lowStockThreshold: number; location: { id: number; name: string; code: string; active: boolean } }[]
 }
 
 export type Product = {
@@ -60,6 +70,8 @@ export type Product = {
   description: string
   gender: Gender
   isActive: boolean
+  websiteStatus: WebsiteStatus
+  websiteReserve: number
   price: number
   mrp: number
   categoryId: number
@@ -73,30 +85,24 @@ export type Product = {
 export type CategoryNode = { id: number; name: string; slug: string; children: { id: number; name: string; slug: string }[] }
 export type Collection = { id: number; name: string }
 
-export type VariantInput = {
-  id?: number
-  sku: string
-  label: string
-  ageBand: AgeBand | null
-  mrp: number
-  price: number
-  barcode: string | null
-  isActive: boolean
-  sortOrder: number
-}
-
-export type ProductInput = {
-  name: string
+/** Website content only; sizes, SKUs and prices are edited in the store system. */
+export type WebsiteContentInput = {
   description: string
-  gender: Gender
-  isActive: boolean
   categoryId?: number
   newSubcategory?: { name: string; parentId: number }
   collectionIds: number[]
-  variants: VariantInput[]
+  websiteStatus: WebsiteStatus
 }
 
-export type ProductListParams = { q?: string; page?: number; pageSize?: number; categoryId?: number; active?: boolean; lowStock?: boolean }
+export type ProductListParams = {
+  q?: string
+  page?: number
+  pageSize?: number
+  categoryId?: number
+  active?: boolean
+  lowStock?: boolean
+  websiteStatus?: WebsiteStatus
+}
 
 export const productsQueryKey = ['admin', 'products'] as const
 export const productQueryKey = (id: number) => ['admin', 'products', id] as const
@@ -120,11 +126,11 @@ export const fetchCategories = async () =>
 export const fetchCollections = async () =>
   (await request<{ collections: Collection[] }>('GET', '/products/collections')).collections
 
-export const createProduct = async (input: ProductInput) =>
-  (await request<{ product: Product }>('POST', '/products', input)).product
-
-export const updateProduct = async (id: number, input: ProductInput) =>
+export const updateWebsiteContent = async (id: number, input: WebsiteContentInput) =>
   (await request<{ product: Product }>('PUT', `/products/${id}`, input)).product
+
+export const setWebsiteStatus = async (id: number, websiteStatus: WebsiteStatus) =>
+  (await request<{ product: Product }>('PATCH', `/products/${id}/status`, { websiteStatus })).product
 
 export async function uploadProductImages(id: number, files: File[]) {
   const form = new FormData()

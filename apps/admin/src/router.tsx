@@ -1,4 +1,4 @@
-import { createBrowserRouter } from 'react-router'
+import { createBrowserRouter, Navigate } from 'react-router'
 import { DevApiPage, DevErrorsPage, DevOverviewPage, DevPageSpeedPage, DevServerPage, DevSystemsPage } from '@boon/dev-dashboard'
 import { HomeRoute } from './components/HomeRoute.tsx'
 import { Layout } from './components/Layout.tsx'
@@ -19,7 +19,6 @@ import { ChangePasswordPage } from './pages/account/ChangePasswordPage.tsx'
 import { OrderDetailPage } from './pages/orders/OrderDetailPage.tsx'
 import { OrdersListPage } from './pages/orders/OrdersListPage.tsx'
 import { SettingsPage } from './pages/settings/SettingsPage.tsx'
-import { WebsiteStockPage } from './pages/inventory/WebsiteStockPage.tsx'
 import { ProductEditPage } from './pages/products/ProductEditPage.tsx'
 import { ProductsListPage } from './pages/products/ProductsListPage.tsx'
 
@@ -45,11 +44,11 @@ export const router = createBrowserRouter([
         element: guard('products'),
         children: [
           { path: 'products', element: <ProductsListPage /> },
-          { path: 'products/new', element: <ProductEditPage /> },
           { path: 'products/:id', element: <ProductEditPage /> },
         ],
       },
-      { element: guard('stock'), children: [{ path: 'website-stock', element: <WebsiteStockPage /> }] },
+      // Website stock now lives in the Products page; old links and bookmarks land on its Live tab.
+      { path: 'website-stock', element: <Navigate to="/products?tab=live" replace /> },
       {
         element: guard('content'),
         children: [

@@ -10,7 +10,6 @@ const nav: { to: string; label: string; area: Area; icon: IconName; end?: boolea
   { to: '/', label: 'Home', area: 'dashboard', icon: 'home', end: true },
   { to: '/orders', label: 'Orders', area: 'orders', icon: 'orders' },
   { to: '/products', label: 'Products', area: 'products', icon: 'products' },
-  { to: '/website-stock', label: 'Website stock', area: 'stock', icon: 'stock' },
   { to: '/otp-requests', label: 'OTP requests', area: 'otp', icon: 'otp' },
   { to: '/settings', label: 'Settings', area: 'settings', icon: 'settings' },
 ]
@@ -67,6 +66,7 @@ export function Layout() {
       user={{ name: user.name, role: roleLabel(user.role) }}
       onLogout={() => signOut.mutate()}
       loggingOut={signOut.isPending}
+      notifications={user.role === 'DEVELOPER' ? 'developer' : user.role === 'OWNER' ? 'owner' : undefined}
     >
       <Outlet />
     </AppShell>

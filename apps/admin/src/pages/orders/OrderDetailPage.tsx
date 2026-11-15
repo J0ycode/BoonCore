@@ -216,6 +216,9 @@ function ItemsCard({ order }: { order: Order }) {
                 <td className="px-4 py-2">
                   <div className="font-medium">{i.productName}</div>
                   <div className="text-xs text-ink/60">{i.variantLabel} · <span className="font-mono">{i.sku}</span></div>
+                  {i.pickFrom && i.pickFrom.length > 0 && (
+                    <div className="text-xs text-ink/70">Pick from: {i.pickFrom.map((p) => `${p.name} × ${p.qty}`).join(', ')}</div>
+                  )}
                 </td>
                 <td className="px-4 py-2 text-right tabular-nums">{formatPaise(i.price)}</td>
                 <td className="px-4 py-2 text-right tabular-nums">{i.qty}</td>

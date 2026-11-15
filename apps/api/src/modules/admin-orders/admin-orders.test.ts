@@ -3,9 +3,9 @@ import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../../app.js";
 import { prisma } from "../../lib/prisma.js";
-import { ONLINE_LOCATION_CODE } from "../../lib/stock.js";
+import { MAIN_LOCATION_CODE } from "../../lib/stock.js";
 import { cleanupTestCustomers, testPhone } from "../../test/helpers.js";
-import { loginIdLimiter, loginIpLimiter } from "../admin/routes.js";
+import { loginIpLimiter } from "../admin/routes.js";
 import { fillTemplate, TEMPLATE_MAX_LENGTH } from "../admin-settings/templates.js";
 
 // Integration tests against the dev database. All rows use the "p5ord-" prefix or phone group 7 and are removed afterwards.
@@ -19,6 +19,7 @@ type Agent = ReturnType<typeof request.agent>;
 let staff: Agent;
 let customerId = 0;
 let variantId = 0;
+/** Where the test stock sits: MAIN, which also receives returns of orders with no pick record. */
 let webId = 0;
 let originalShipped: { body: string } | null = null;
 
@@ -65,14 +66,15 @@ const stockAt = async () => ({
 beforeAll(async () => {
   await cleanup();
   loginIpLimiter.reset();
-  loginIdLimiter.reset();
   await prisma.user.create({ data: { username: email, name: "P5 Staff", role: "OWNER", passwordHash: await argon2.hash(password) } });
   customerId = (await prisma.customer.create({ data: { name: "Asha", phone } })).id;
-  webId = (await prisma.location.findUniqueOrThrow({ where: { code: ONLINE_LOCATION_CODE } })).id;
+  webId = (await prisma.location.findUniqueOrThrow({ where: { code: MAIN_LOCATION_CODE } })).id;
   const category = await prisma.category.findFirstOrThrow();
   const product = await prisma.product.create({
     data: {
       name: "P5 Romper",
+      websiteStatus: "LIVE",
+      websiteReserve: 0,
       slug: `${P}product`,
       description: "test",
       price: 50_000,
@@ -151,7 +153,7 @@ describe("admin orders", () => {
     expect((await staff.post(`/api/admin/orders/${P}missing/status`).send({ status: "PACKED" })).status).toBe(404);
   });
 
-  it("cancels with a reason and restocks the variant and the WEB level", async () => {
+  it("cancels with a reason and restocks the location it was picked from (MAIN for orders without a pick record)", async () => {
     const orderNo = await makeOrder("cancel", 3);
     const before = await stockAt();
     expect((await staff.post(`/api/admin/orders/${orderNo}/status`).send({ status: "CANCELLED" })).status).toBe(400);

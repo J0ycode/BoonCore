@@ -15,6 +15,7 @@ const report: AttendanceReport = {
       active: true,
       joinedOn: '2026-01-01',
       cells: { '2026-11-01': 'APPROVED', '2026-11-02': 'PENDING' },
+      kiosk: { '2026-11-02': 'Asha' },
       summary: { present: 1, pending: 1, rejected: 0, absent: 1, hours: 8.25 },
     },
     {
@@ -25,6 +26,7 @@ const report: AttendanceReport = {
       active: true,
       joinedOn: '2026-01-01',
       cells: { '2026-11-03': 'REJECTED' },
+      kiosk: {},
       summary: { present: 0, pending: 0, rejected: 1, absent: 2, hours: 0 },
     },
   ],

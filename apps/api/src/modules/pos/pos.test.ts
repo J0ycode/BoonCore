@@ -144,8 +144,9 @@ describe("pos", () => {
 
     expect(await levelOf(v.a, shopId)).toBe(3);
     expect(await levelOf(v.b, shopId)).toBe(1);
+    // The old WEB row is ignored; the website sells the pooled shop stock (3) minus the reserve of 2.
     expect(await levelOf(v.a, webId)).toBe(7);
-    expect(await stockOf(v.a)).toBe(7);
+    expect(await stockOf(v.a)).toBe(1);
 
     const order = await prisma.order.findUniqueOrThrow({ where: { orderNo }, include: { payments: true, events: true } });
     expect(order).toMatchObject({ channel: "POS", status: "DELIVERED", subtotal: 125_000, discount: 12_500 });

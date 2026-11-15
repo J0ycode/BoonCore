@@ -21,6 +21,7 @@ export const listQuery = z.object({
   categoryId: z.coerce.number().int().positive().optional(),
   active: queryBool.optional(),
   lowStock: queryBool.optional(),
+  websiteStatus: z.enum(["NOT_LISTED", "DRAFT", "LIVE"]).optional(),
 });
 
 export const variantInput = z
@@ -40,12 +41,16 @@ export const variantInput = z
 export const productBody = z
   .object({
     name: z.string().trim().min(2).max(160),
-    description: z.string().trim().max(10_000).default(""),
+    /** Omitted by the store system when it leaves the website description untouched. */
+    description: z.string().trim().max(10_000).optional(),
     gender: z.enum(["BOY", "GIRL", "UNISEX"]).default("UNISEX"),
     isActive: z.boolean().default(true),
+    /** Pieces kept back for the shops; 0 = not applicable (sell the full stock online). Omitted = unchanged (2 on create). */
+    websiteReserve: z.number().int().min(0).max(10_000).optional(),
     categoryId: z.number().int().positive().optional(),
     newSubcategory: z.object({ name: z.string().trim().min(2).max(80), parentId: z.number().int().positive() }).optional(),
-    collectionIds: z.array(z.number().int().positive()).max(50).default([]),
+    /** Website content; omitted by the store system so its edits never clear collections. */
+    collectionIds: z.array(z.number().int().positive()).max(50).optional(),
     variants: z.array(variantInput).min(1, "Add at least one variant").max(100),
   })
   .refine((b) => (b.categoryId === undefined) !== (b.newSubcategory === undefined), {
@@ -62,3 +67,27 @@ export type ProductInput = z.infer<typeof productBody>;
 export const imageOrderBody = z.object({ imageIds: z.array(z.number().int().positive()).min(1).max(10) });
 
 export const imageAltBody = z.object({ alt: z.string().trim().max(200).default("") });
+
+export const websiteStatusValue = z.enum(["NOT_LISTED", "DRAFT", "LIVE"]);
+
+/** Fields owned by the store system. The website admin may not send them. */
+export const STORE_ONLY_FIELDS = ["name", "variants", "price", "mrp", "sku", "barcode", "gender", "isActive", "websiteReserve"] as const;
+
+/** Website admin product edit: content only. Sizes, SKUs and prices belong to the store system. */
+export const websiteContentBody = z
+  .object({
+    description: z.string().trim().max(10_000).default(""),
+    categoryId: z.number().int().positive().optional(),
+    newSubcategory: z.object({ name: z.string().trim().min(2).max(80), parentId: z.number().int().positive() }).optional(),
+    collectionIds: z.array(z.number().int().positive()).max(50).default([]),
+    websiteStatus: websiteStatusValue,
+  })
+  .strict()
+  .refine((b) => (b.categoryId === undefined) !== (b.newSubcategory === undefined), {
+    message: "Pick a category or create a subcategory",
+    path: ["categoryId"],
+  });
+
+export type WebsiteContentInput = z.infer<typeof websiteContentBody>;
+
+export const websiteStatusBody = z.object({ websiteStatus: websiteStatusValue });

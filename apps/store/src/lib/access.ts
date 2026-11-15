@@ -13,5 +13,5 @@ export function useCanManageStock() {
   return me.data ? canManageStock(me.data) : false
 }
 
-/** Only STORE_STAFF mark attendance in the store app; OWNER and DEVELOPER review it in Ops. */
+/** Only STORE_STAFF have their own month in the store app; anyone signed in can use the shared attendance kiosk. */
 export const canMarkAttendance = (user: StaffUser) => user.role === 'STORE_STAFF'

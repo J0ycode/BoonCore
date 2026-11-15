@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import type { Plugin } from 'vite'
 import { VitePWA, type ManifestOptions } from 'vite-plugin-pwa'
 
 type AppPwaOptions = {
@@ -21,10 +23,11 @@ const DAY = 24 * 60 * 60
  * - /api/* has no route at all, so every API request goes straight to the network and is never cached.
  * - /uploads/* images are content-addressed, so they are served cache-first.
  * - Updates wait for the user ("prompt"); the app shows its own reload banner.
+ * - Staff apps also import /sw-push.js (staff notifications); it handles push events only, never fetches.
  */
 export function appPwa(o: AppPwaOptions) {
   const shop = o.kind === 'shop'
-  return VitePWA({
+  const pwa = VitePWA({
     registerType: 'prompt',
     // main.tsx registers through @boon/ui/pwa so updates and install prompts share one store.
     injectRegister: false,
@@ -56,6 +59,7 @@ export function appPwa(o: AppPwaOptions) {
       // The shop's index.html is only the renderer's template; caching it would serve pages without their SEO head.
       globIgnores: ['products/**', ...(shop ? ['index.html'] : [])],
       cleanupOutdatedCaches: true,
+      ...(!shop && { importScripts: ['/sw-push.js'] }),
       ...(shop
         ? { navigateFallback: null }
         : { navigateFallback: '/index.html', navigateFallbackDenylist: [/^\/api\//, /^\/uploads\//] }),
@@ -115,4 +119,16 @@ export function appPwa(o: AppPwaOptions) {
       ],
     },
   })
+  return shop ? pwa : [pushHandler(), ...pwa]
+}
+
+/** Emits packages/ui/sw-push.js as /sw-push.js in a staff app's build, ready for the service worker to import. */
+function pushHandler(): Plugin {
+  return {
+    name: 'boon-sw-push',
+    apply: 'build',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'sw-push.js', source: readFileSync(new URL('./sw-push.js', import.meta.url)) })
+    },
+  }
 }

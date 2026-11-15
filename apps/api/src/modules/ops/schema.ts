@@ -34,6 +34,8 @@ export const staffUpdateBody = z
     locationIds,
     /** New password; leave out to keep the current one. */
     password,
+    /** Attendance kiosk PIN (STAFF and STORE_STAFF only): 4-6 digits to set or change, null to clear, leave out to keep. */
+    attendancePin: z.union([z.string().regex(/^\d{4,6}$/, "PIN is 4 to 6 digits"), z.null()]),
     /** Required when the login ID, role or password changes or the account is deactivated. */
     currentPassword,
   })

@@ -29,6 +29,8 @@ export type OrderItem = {
   price: number
   mrp: number
   qty: number
+  /** Where checkout took the stock, for picking. Null on orders from before pooled website stock. */
+  pickFrom: { locationId: number; name: string; qty: number }[] | null
 }
 
 export type MessageLog = {

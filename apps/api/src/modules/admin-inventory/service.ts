@@ -2,7 +2,7 @@ import type { z } from "zod";
 import { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
 import { nextNumber } from "../../lib/sequence.js";
-import { applyStockChange, MAIN_LOCATION_CODE, ONLINE_LOCATION_CODE } from "../../lib/stock.js";
+import { applyStockChange, MAIN_LOCATION_CODE, syncLocationWebsiteStock } from "../../lib/stock.js";
 import { HttpError } from "../../middleware/error.js";
 import type {
   adjustBody,
@@ -67,18 +67,21 @@ export async function createLocation(data: z.infer<typeof locationBody>) {
 }
 
 export async function updateLocation(id: number, data: z.infer<typeof locationBody>) {
-  const existing = await prisma.location.findUnique({ where: { id }, select: { code: true, type: true } });
+  const existing = await prisma.location.findUnique({ where: { id }, select: { code: true, type: true, active: true } });
   if (!existing) throw new HttpError(404, "Location not found");
   if (existing.code === MAIN_LOCATION_CODE && (data.code !== MAIN_LOCATION_CODE || !data.active)) {
     throw new HttpError(409, "The main store room cannot be renamed or deactivated");
   }
-  if (existing.code === ONLINE_LOCATION_CODE && (data.code !== ONLINE_LOCATION_CODE || !data.active)) {
-    throw new HttpError(409, "The website stock location cannot be renamed or deactivated");
+  if (existing.type === "ONLINE") {
+    throw new HttpError(409, "The website location is no longer used: the website sells pooled stock from the store and shops");
   }
   try {
-    // ONLINE is never accepted from the API, so the seeded website location keeps its type on every edit.
-    const type = existing.type === "ONLINE" ? "ONLINE" : data.type;
-    return await prisma.location.update({ where: { id }, data: { ...data, type } });
+    return await prisma.$transaction(async (tx) => {
+      const updated = await tx.location.update({ where: { id }, data });
+      // Only active locations count towards website stock.
+      if (existing.active !== data.active) await syncLocationWebsiteStock(tx, id);
+      return updated;
+    });
   } catch (err) {
     if (isUniqueViolation(err)) throw new HttpError(409, "A location with this code already exists");
     throw err;
@@ -248,8 +251,9 @@ export async function getTransfer(id: number) {
 
 export async function createTransfer(input: z.infer<typeof transferBody>, userId: number) {
   return prisma.$transaction(async (tx) => {
+    // The website sells pooled stock, so ONLINE locations take no part in transfers.
     const locations = await tx.location.count({
-      where: { id: { in: [input.fromLocationId, input.toLocationId] }, active: true },
+      where: { id: { in: [input.fromLocationId, input.toLocationId] }, active: true, type: { not: "ONLINE" } },
     });
     if (locations !== 2) throw new HttpError(400, "Pick two active locations");
     const variantIds = input.items.map((i) => i.variantId);
@@ -281,47 +285,50 @@ const allowedFrom: Record<TransferAction, string[]> = {
 
 /** Moves a transfer to its next status and applies the matching stock changes in one transaction. */
 export async function advanceTransfer(id: number, action: TransferAction, userId: number) {
-  await prisma.$transaction(async (tx) => {
-    const transfer = await tx.stockTransfer.findUnique({ where: { id }, include: { items: true } });
-    if (!transfer) throw new HttpError(404, "Transfer not found");
-    const from = transfer.status;
-    if (!allowedFrom[action].includes(from)) {
-      throw new HttpError(409, `This transfer is ${from.toLowerCase()} and cannot be changed that way`);
-    }
-
-    const now = new Date();
-    const data: Prisma.StockTransferUpdateManyMutationInput =
-      action === "send"
-        ? { status: "SENT", sentAt: now }
-        : action === "receive"
-          ? { status: "RECEIVED", receivedAt: now }
-          : { status: "CANCELLED", cancelledAt: now };
-    // Conditional on the status just read, so two concurrent clicks cannot both apply the stock changes.
-    const { count } = await tx.stockTransfer.updateMany({ where: { id, status: from }, data });
-    if (count === 0) throw new HttpError(409, "The transfer was changed by someone else. Reload and try again");
-
-    const step =
-      action === "send"
-        ? { locationId: transfer.fromLocationId, sign: -1, reason: "TRANSFER_OUT" as const }
-        : action === "receive"
-          ? { locationId: transfer.toLocationId, sign: 1, reason: "TRANSFER_IN" as const }
-          : from === "SENT"
-            ? { locationId: transfer.fromLocationId, sign: 1, reason: "TRANSFER_IN" as const }
-            : null;
-    if (!step) return;
-    // Fixed variant order keeps row locks in a consistent order across concurrent transactions.
-    for (const item of [...transfer.items].sort((a, b) => a.variantId - b.variantId)) {
-      await applyStockChange(tx, {
-        variantId: item.variantId,
-        locationId: step.locationId,
-        delta: step.sign * item.qty,
-        reason: step.reason,
-        refType: "transfer",
-        refId: transfer.id,
-        note: action === "cancel" ? `${transfer.number} cancelled, stock returned` : transfer.number,
-        userId,
-      });
-    }
-  });
+  await prisma.$transaction((tx) => applyTransferAction(tx, id, action, userId));
   return getTransfer(id);
+}
+
+/** The status change and stock moves of advanceTransfer, inside the caller's transaction. */
+async function applyTransferAction(tx: Prisma.TransactionClient, id: number, action: TransferAction, userId: number) {
+  const transfer = await tx.stockTransfer.findUnique({ where: { id }, include: { items: true } });
+  if (!transfer) throw new HttpError(404, "Transfer not found");
+  const from = transfer.status;
+  if (!allowedFrom[action].includes(from)) {
+    throw new HttpError(409, `This transfer is ${from.toLowerCase()} and cannot be changed that way`);
+  }
+
+  const now = new Date();
+  const data: Prisma.StockTransferUpdateManyMutationInput =
+    action === "send"
+      ? { status: "SENT", sentAt: now }
+      : action === "receive"
+        ? { status: "RECEIVED", receivedAt: now }
+        : { status: "CANCELLED", cancelledAt: now };
+  // Conditional on the status just read, so two concurrent clicks cannot both apply the stock changes.
+  const { count } = await tx.stockTransfer.updateMany({ where: { id, status: from }, data });
+  if (count === 0) throw new HttpError(409, "The transfer was changed by someone else. Reload and try again");
+
+  const step =
+    action === "send"
+      ? { locationId: transfer.fromLocationId, sign: -1, reason: "TRANSFER_OUT" as const }
+      : action === "receive"
+        ? { locationId: transfer.toLocationId, sign: 1, reason: "TRANSFER_IN" as const }
+        : from === "SENT"
+          ? { locationId: transfer.fromLocationId, sign: 1, reason: "TRANSFER_IN" as const }
+          : null;
+  if (!step) return;
+  // Fixed variant order keeps row locks in a consistent order across concurrent transactions.
+  for (const item of [...transfer.items].sort((a, b) => a.variantId - b.variantId)) {
+    await applyStockChange(tx, {
+      variantId: item.variantId,
+      locationId: step.locationId,
+      delta: step.sign * item.qty,
+      reason: step.reason,
+      refType: "transfer",
+      refId: transfer.id,
+      note: action === "cancel" ? `${transfer.number} cancelled, stock returned` : transfer.number,
+      userId,
+    });
+  }
 }

@@ -1,0 +1,16 @@
+MOTHERCARE DISTRIBUTORS
+No. 8, Ranganathan Street, T. Nagar, Chennai 600017
+Ph: 044-24345678   Mob: +91 94440 55667
+GSTIN : 33AAFFM5678K1ZV
+                                 TAX INVOICE
+Bill No : MD-2026-0789                                   Date : 05/11/2026
+Party : BOON BABY, KOCHI
+S.No  Item Name                HSN     MRP      Qty    Rate     Disc%   GST%      Amount
+1     Baby Diaper Pants M      9619    899.00    20    520.00    0       12     11,648.00
+      (42 pcs)
+2     Baby Wipes 72s           3401    199.00    48    105.00    0       18      5,947.20
+3     Feeding Bottle 250ml     3924    349.00    12    190.00   10       18      2,421.36
+Taxable Value                                                                  17,492.00
+Total Tax                                                                       2,524.56
+Round Off                                                                          -0.56
+Net Amount                                                                     20,016.00

@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink } from 'react-router'
 import { Spinner } from './Button.tsx'
 import { Icon, type IconName } from './Icon.tsx'
+import { NotificationSwitches, NotificationsBell, NotificationsPrompt } from './SecurityAlerts.tsx'
+import type { NotificationAudience } from './securityAlerts.ts'
 
 export type ShellNavItem = { to: string; label: string; icon: IconName; end?: boolean }
 export type ShellNavSection = { id: string; label?: string; items: ShellNavItem[] }
@@ -21,6 +23,8 @@ type AppShellProps = {
   layout?: 'sidebar' | 'topbar'
   /** Extra controls at the right of the top bar, e.g. the POS shop switcher. */
   topBarExtra?: ReactNode
+  /** DEVELOPER or OWNER: the notifications bell, the one-time device prompt and the user-menu switches. */
+  notifications?: NotificationAudience
   children: ReactNode
 }
 
@@ -79,7 +83,7 @@ function NavList({ sections, touch, onNavigate }: { sections: ShellNavSection[];
   )
 }
 
-function UserMenu({ user, onLogout, loggingOut, accountTo, touch }: { user: ShellUser; onLogout: () => void; loggingOut: boolean; accountTo: string; touch?: boolean }) {
+function UserMenu({ user, onLogout, loggingOut, accountTo, touch, notifications }: { user: ShellUser; onLogout: () => void; loggingOut: boolean; accountTo: string; touch?: boolean; notifications?: NotificationAudience }) {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
@@ -143,6 +147,11 @@ function UserMenu({ user, onLogout, loggingOut, accountTo, touch }: { user: Shel
               Change password
             </Link>
           </li>
+          {notifications && (
+            <li>
+              <NotificationSwitches audience={notifications} className={itemClass} />
+            </li>
+          )}
           <li>
             <button type="button" className={itemClass} onClick={onLogout} disabled={loggingOut}>
               {loggingOut ? <Spinner /> : <Icon name="logout" className="size-4 text-ink/60" />}
@@ -155,7 +164,7 @@ function UserMenu({ user, onLogout, loggingOut, accountTo, touch }: { user: Shel
   )
 }
 
-export function AppShell({ appName, navLabel, sections, user, onLogout, loggingOut, accountTo = '/account/password', layout = 'sidebar', topBarExtra, children }: AppShellProps) {
+export function AppShell({ appName, navLabel, sections, user, onLogout, loggingOut, accountTo = '/account/password', layout = 'sidebar', topBarExtra, notifications, children }: AppShellProps) {
   const drawerRef = useRef<HTMLDialogElement>(null)
   const touch = layout === 'topbar'
   /* The drawer and its button disappear once the permanent nav is shown. */
@@ -207,7 +216,9 @@ export function AppShell({ appName, navLabel, sections, user, onLogout, loggingO
     </button>
   )
 
-  const userMenu = <UserMenu user={user} onLogout={onLogout} loggingOut={loggingOut} accountTo={accountTo} touch={touch} />
+  const userMenu = <UserMenu user={user} onLogout={onLogout} loggingOut={loggingOut} accountTo={accountTo} touch={touch} notifications={notifications} />
+  const bell = notifications && <NotificationsBell audience={notifications} touch={touch} />
+  const pushPrompt = notifications && <NotificationsPrompt audience={notifications} />
 
   if (touch) {
     return (
@@ -236,11 +247,13 @@ export function AppShell({ appName, navLabel, sections, user, onLogout, loggingO
           </nav>
           <div className="ml-auto flex min-w-0 items-center gap-2">
             {topBarExtra}
+            {bell}
             {userMenu}
           </div>
         </header>
         {drawer}
         <main id="main" tabIndex={-1} className="min-w-0 flex-1 p-3 outline-none sm:p-4 print:p-0">
+          {pushPrompt}
           {children}
         </main>
       </div>
@@ -267,10 +280,12 @@ export function AppShell({ appName, navLabel, sections, user, onLogout, loggingO
           </div>
           <div className="ml-auto flex items-center gap-2">
             {topBarExtra}
+            {bell}
             {userMenu}
           </div>
         </header>
         <main id="main" tabIndex={-1} className="min-w-0 flex-1 px-4 py-5 outline-none sm:px-6 sm:py-6">
+          {pushPrompt}
           {children}
         </main>
       </div>

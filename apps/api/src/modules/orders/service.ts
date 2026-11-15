@@ -4,12 +4,13 @@ import type { OrderStatus } from "../../generated/prisma/enums.js";
 import { cashfreeConfig, commerce } from "../../lib/config.js";
 import { getMailer } from "../../lib/mailer.js";
 import { prisma } from "../../lib/prisma.js";
-import { recordOnlineMirror } from "../../lib/stock.js";
+import { returnOnlineStock, takeOnlineStock } from "../../lib/stock.js";
 import { HttpError } from "../../middleware/error.js";
 import { addItemsToCart } from "../account/cart.js";
 import { logSystemActivity } from "../activity/log.js";
 import { cashfreeApi, CashfreeError, MIN_ORDER_EXPIRY_MINUTES, requireCashfree } from "../payments/cashfree.js";
 import { quoteCart } from "./pricing.js";
+import { notifyInBackground, notifyOrderPaid } from "../security/notify.js";
 
 const orderNoFor = (id: number, at: Date) => `BB-${at.getFullYear()}-${String(id).padStart(6, "0")}`;
 const inr = (paise: number) => `₹${(paise / 100).toFixed(2)}`;
@@ -25,15 +26,6 @@ export async function checkout(customerId: number, addressId: number, couponCode
     // Serialises checkouts of one customer so a double submit cannot order the same cart twice.
     await tx.$queryRaw`SELECT id FROM "Cart" WHERE "customerId" = ${customerId} FOR UPDATE`;
     const quote = await quoteCart(tx, customerId, couponCode);
-
-    for (const item of quote.items) {
-      // Conditional decrement: Postgres re-checks the predicate after taking the row lock, so stock never goes below zero.
-      const { count } = await tx.productVariant.updateMany({
-        where: { id: item.variantId, stock: { gte: item.qty } },
-        data: { stock: { decrement: item.qty } },
-      });
-      if (count === 0) throw unavailable(item.variantId);
-    }
 
     if (quote.coupon) {
       const claimed = await tx.$executeRaw`
@@ -80,14 +72,14 @@ export async function checkout(customerId: number, addressId: number, couponCode
       },
       select: { id: true },
     });
+    // Takes real stock from the physical locations under row locks (quote items are in variant order, so locks are
+    // taken in a consistent order), re-checking pooled availability so concurrent checkouts cannot oversell.
+    const lines = await tx.orderItem.findMany({ where: { orderId: created.id }, select: { id: true, variantId: true } });
     for (const item of quote.items) {
-      await recordOnlineMirror(tx, {
-        variantId: item.variantId,
-        delta: -item.qty,
-        reason: "ONLINE_ORDER",
-        refType: "order",
-        refId: created.id,
-      });
+      const picks = await takeOnlineStock(tx, { variantId: item.variantId, qty: item.qty, orderId: created.id });
+      if (!picks) throw unavailable(item.variantId);
+      const line = lines.find((l) => l.variantId === item.variantId);
+      if (line) await tx.orderItem.update({ where: { id: line.id }, data: { pickFrom: picks } });
     }
     const orderNo = orderNoFor(created.id, now);
     const updated = await tx.order.update({
@@ -144,13 +136,12 @@ export async function releaseOrder(orderId: number, to: Extract<OrderStatus, "CA
     });
     for (const item of order.items) {
       if (item.variantId) {
-        await tx.productVariant.updateMany({ where: { id: item.variantId }, data: { stock: { increment: item.qty } } });
-        await recordOnlineMirror(tx, {
+        await returnOnlineStock(tx, {
           variantId: item.variantId,
-          delta: item.qty,
+          qty: item.qty,
+          orderId,
           reason: "ONLINE_RELEASE",
           refType: "order",
-          refId: orderId,
         });
       }
     }
@@ -286,7 +277,10 @@ export async function syncPaymentStatus(orderNo: string) {
   }
   if (cfOrder.order_status !== "PAID") return false;
   const result = await prisma.$transaction((tx) => markOrderPaid(tx, orderNo, Math.round(cfOrder.order_amount * 100), null));
-  if (result === "paid") await sendOrderConfirmation(orderNo);
+  if (result === "paid") {
+    notifyInBackground(() => notifyOrderPaid(orderNo));
+    await sendOrderConfirmation(orderNo);
+  }
   return result === "paid" || result === "already";
 }
 

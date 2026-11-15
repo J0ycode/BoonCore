@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { allowedLocationIds, assertLocationAllowed } from "../../lib/access.js";
+import { prisma } from "../../lib/prisma.js";
 import { HttpError } from "../../middleware/error.js";
 import {
   adjustBody,
@@ -67,7 +68,11 @@ adminInventoryRouter.get("/variants", async (req, res) => {
 });
 
 adminInventoryRouter.post("/adjust", async (req, res) => {
-  res.json(await inventory.adjustStock(adjustBody.parse(req.body), req.staff!.id));
+  const input = adjustBody.parse(req.body);
+  // Website stock is pooled from the physical locations, so the old website location takes no adjustments.
+  const location = await prisma.location.findUnique({ where: { id: input.locationId }, select: { type: true } });
+  if (location?.type === "ONLINE") throw new HttpError(409, "Website stock comes from the store and shops. Adjust stock there");
+  res.json(await inventory.adjustStock(input, req.staff!.id));
 });
 
 adminInventoryRouter.get("/movements", async (req, res) => {

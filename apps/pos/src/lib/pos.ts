@@ -112,6 +112,9 @@ export type DayTotals = {
   cashInDrawer: number
   openingFloat: number
   expectedCash: number
+  expensesTotal: number
+  withdrawalsTotal: number
+  payInsTotal: number
 }
 
 /** Note counts by face value in rupees, plus the coin total in paise. */
@@ -131,11 +134,42 @@ export type DayClose = DayTotals & {
   variance: number | null
   denominations: Denominations | null
 }
-export type DayOpen = { openingFloat: number; openedByName: string; openedAt: string }
+export type DayOpen = {
+  openingFloat: number
+  floatSource: 'CARRIED' | 'MANUAL'
+  carriedFromDay: string | null
+  overrideReason: string | null
+  openedByName: string
+  openedAt: string
+}
+
+export type CashType = 'EXPENSE' | 'WITHDRAWAL' | 'PAY_IN'
+export type CashEntry = {
+  id: number
+  day: string
+  type: CashType
+  category: string
+  categoryLabel: string
+  amount: number
+  note: string | null
+  createdById: number
+  createdByName: string
+  approverName: string | null
+  createdAt: string
+  voidedAt: string | null
+  voidedByName: string | null
+  voidReason: string | null
+}
+export type CashInput = { locationId: number; type: CashType; category: string; amount: number; note?: string; approval?: Approval }
+/** The last closed day's counted cash, offered as the next day's float. */
+export type FloatSuggestion = { amount: number; fromDay: string; counted: boolean }
+export type OpenInput = { openingFloat?: number; floatSource: 'CARRIED' | 'MANUAL'; overrideReason?: string }
+
 export type DayReport = {
   shop: Shop
   brand: string
   report: DayTotals & { roundOff: number; exchangeCredit: number }
+  cashEntries: CashEntry[]
   opened: DayOpen | null
   closed: DayClose | null
 }
@@ -183,8 +217,15 @@ export const createExchange = (orderNo: string, input: ReturnInput & { sale: Sal
 
 export const fetchDay = (locationId: number, day?: string) => request<DayReport>('GET', `/pos/day?${qs({ locationId, day })}`)
 
-export const openDay = (locationId: number, day: string, openingFloat: number) =>
-  request<DayReport>('POST', '/pos/day/open', { locationId, day, openingFloat })
+export const openDay = (locationId: number, day: string, input: OpenInput) =>
+  request<DayReport>('POST', '/pos/day/open', { locationId, day, ...input })
+
+export const fetchOpeningSuggestion = (locationId: number, day: string) =>
+  request<{ day: string; suggestion: FloatSuggestion | null; opened: DayOpen | null }>('GET', `/pos/day/opening-suggestion?${qs({ locationId, day })}`)
+
+export const addCashEntry = (input: CashInput) => request<{ entry: CashEntry }>('POST', '/pos/cash', input)
+
+export const voidCashEntry = (id: number, reason: string) => request<{ entry: CashEntry }>('POST', `/pos/cash/${id}/void`, { reason })
 
 export const closeDay = (locationId: number, day: string, note?: string, denominations?: Denominations) =>
   request<DayReport>('POST', '/pos/day/close', { locationId, day, note, denominations })

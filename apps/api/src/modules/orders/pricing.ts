@@ -47,6 +47,9 @@ export async function findApplicableCoupon(db: Db, code: string, subtotal: numbe
 }
 
 /** Prices the customer's DB cart. Client-sent prices are never used. */
+/** Only live, non-archived products can be bought on the website. */
+const onSale = (p: { isActive: boolean; websiteStatus: string }) => p.isActive && p.websiteStatus === "LIVE";
+
 export async function quoteCart(db: Db, customerId: number, couponCode?: string) {
   const rows = await db.cartItem.findMany({
     where: { cart: { customerId } },
@@ -61,7 +64,7 @@ export async function quoteCart(db: Db, customerId: number, couponCode?: string)
           price: true,
           mrp: true,
           stock: true,
-          product: { select: { id: true, name: true, slug: true, isActive: true } },
+          product: { select: { id: true, name: true, slug: true, isActive: true, websiteStatus: true } },
         },
       },
     },
@@ -69,8 +72,8 @@ export async function quoteCart(db: Db, customerId: number, couponCode?: string)
   if (rows.length === 0) throw new HttpError(400, "Your cart is empty");
 
   const problems = rows
-    .filter((r) => !r.variant.product.isActive || r.qty > r.variant.stock)
-    .map((r) => ({ variantId: r.variant.id, available: r.variant.product.isActive ? r.variant.stock : 0 }));
+    .filter((r) => !onSale(r.variant.product) || r.qty > r.variant.stock)
+    .map((r) => ({ variantId: r.variant.id, available: onSale(r.variant.product) ? r.variant.stock : 0 }));
   if (problems.length > 0) throw new HttpError(409, "Some items are no longer available in that quantity", { problems });
 
   const items = rows.map(({ qty, variant: v }) => ({

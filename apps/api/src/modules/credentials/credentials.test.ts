@@ -8,7 +8,7 @@ import { prisma } from "../../lib/prisma.js";
 import { effective, maskSecret, refreshServiceSettings, withChanges } from "../../lib/serviceSettings.js";
 import { open, seal, settingsKey } from "../../lib/settingsCrypto.js";
 import { cleanupTestCustomers, testPhone } from "../../test/helpers.js";
-import { loginIdLimiter, loginIpLimiter } from "../admin/routes.js";
+import { loginIpLimiter } from "../admin/routes.js";
 import { reauthLimiter } from "./reauth.js";
 import { settingsSaveBody } from "./settings.js";
 
@@ -32,7 +32,6 @@ async function cleanup() {
 
 async function login(username: string) {
   loginIpLimiter.reset();
-  loginIdLimiter.reset();
   const agent = request.agent(app);
   await agent.post("/api/admin/auth/login").send({ username, password }).expect(200);
   return agent;

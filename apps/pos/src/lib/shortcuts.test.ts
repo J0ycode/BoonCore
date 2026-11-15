@@ -7,6 +7,7 @@ describe('shortcutFor', () => {
     expect(shortcutFor({ key: 'F2' }, 'none')).toBe('search')
     expect(shortcutFor({ key: 'Escape' }, 'typing')).toBe('escape')
     expect(shortcutFor({ key: 'F3' }, 'none')).toBeNull()
+    expect(shortcutFor({ key: 'F3', shiftKey: true }, 'typing')).toBe('cash')
   })
 
   it('never takes line keys while a field has text', () => {

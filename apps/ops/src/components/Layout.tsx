@@ -9,7 +9,8 @@ import { NoAppAccess } from './NoAccess.tsx'
 const nav: ShellNavItem[] = [
   { to: '/dashboard', label: 'Ops dashboard', icon: 'home' },
   { to: '/', label: 'Customers', icon: 'users', end: true },
-  { to: '/reports', label: 'Reports', icon: 'reports' },
+  { to: '/reports', label: 'Reports', icon: 'reports', end: true },
+  { to: '/reports/cash', label: 'Cash & expenses', icon: 'till' },
   { to: '/roles', label: 'Roles', icon: 'user' },
 ]
 
@@ -76,6 +77,7 @@ export function Layout() {
       user={{ name: me.data.name, role: roleLabel(me.data.role) }}
       onLogout={() => signOut.mutate()}
       loggingOut={signOut.isPending}
+      notifications={me.data.role === 'DEVELOPER' ? 'developer' : me.data.role === 'OWNER' ? 'owner' : undefined}
     >
       <Outlet />
     </AppShell>

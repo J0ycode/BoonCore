@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
-import { Button, Card, EmptyState, ErrorState, Field, LoadingState, Page, Select, TableScroll, formatHours, monthLabel, shiftMonth } from '@boon/ui'
+import { Button, Card, EmptyState, ErrorState, Field, LoadingState, Page, Select, TableScroll, formatHours, markedByText, monthLabel, shiftMonth } from '@boon/ui'
 import { downloadCsv, nextParams } from '../../components/shared.tsx'
 import { attendanceQueryKey, cellSymbol, fetchAttendanceReport, reportCsvRows, reportTotals, type ReportFilters } from '../../lib/attendance.ts'
 import { fetchLocations, locationsQueryKey, roleLabel } from '../../lib/ops.ts'
@@ -29,7 +29,7 @@ export function AttendanceReportPage() {
   return (
     <Page
       title="Attendance report"
-      subtitle="✓ approved · ? pending · ✗ rejected · blank: no check-in. Weekly offs and holidays are not tracked, so they count as absent."
+      subtitle="✓ approved · ? pending · ✗ rejected · blank: no check-in · k: marked by a colleague at a kiosk (hover for who). Weekly offs and holidays are not tracked, so they count as absent."
       backTo="/attendance"
       backLabel="Approvals"
       secondaryActions={
@@ -112,10 +112,14 @@ export function AttendanceReportPage() {
                     </th>
                     {data.days.map((d) => {
                       const status = s.cells[d]
+                      const marked = status && (d in s.kiosk ? markedByText({ markedVia: 'kiosk', markedByName: s.kiosk[d] }) : 'Self')
                       return (
-                        <td key={d} className={`px-1 py-2 ${status ? cellTone[status] : ''}`}>
-                          <span aria-hidden="true">{cellSymbol(status)}</span>
-                          {status && <span className="sr-only">{`Day ${Number(d.slice(8))} ${cellName[status]}`}</span>}
+                        <td key={d} title={marked || undefined} className={`px-1 py-2 ${status ? cellTone[status] : ''}`}>
+                          <span aria-hidden="true">
+                            {cellSymbol(status)}
+                            {d in s.kiosk && <sup className="ml-px text-[10px]">k</sup>}
+                          </span>
+                          {status && <span className="sr-only">{`Day ${Number(d.slice(8))} ${cellName[status]}, ${marked}`}</span>}
                         </td>
                       )
                     })}

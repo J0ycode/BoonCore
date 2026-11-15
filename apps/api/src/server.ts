@@ -6,6 +6,8 @@ import { startActivityJobs } from "./modules/activity/log.js";
 import { startPerfJobs } from "./modules/dev/metrics.js";
 import { assertShopTemplate } from "./modules/seo/head.js";
 import { startExpiryJob } from "./modules/orders/service.js";
+import { warnIfPushDisabled } from "./modules/security/push.js";
+import { resumeExtractions } from "./modules/purchase-bills/extract.js";
 
 assertConfig();
 getOtpSender();
@@ -16,6 +18,9 @@ assertShopTemplate();
 startExpiryJob();
 startPerfJobs();
 startActivityJobs();
+warnIfPushDisabled();
+// Bills whose reading was cut off by a restart go back on the one-at-a-time OCR queue.
+resumeExtractions().catch((err) => console.error("purchase bill resume failed", err));
 
 const port = Number(process.env.API_PORT ?? 4000);
 

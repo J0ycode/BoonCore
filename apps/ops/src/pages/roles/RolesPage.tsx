@@ -5,7 +5,7 @@ import { Badge, Banner, Button, Card, Checkbox, Dialog, EmptyState, ErrorState, 
 import { ApiError, fetchMe, meQueryKey, type StaffRole } from '../../lib/api.ts'
 import { signOutStaff } from '../../lib/credentials.ts'
 import { createStaff, fetchLocations, fetchStaff, locationsQueryKey, roleLabel, STAFF_ROLES, staffQueryKey, updateStaff, type Staff } from '../../lib/ops.ts'
-import { diffRoleForm, emptyRoleForm, generatePassword, roleFormFrom, type RoleFormValues } from '../../lib/roles.ts'
+import { diffRoleForm, emptyRoleForm, generatePassword, hasPinRole, roleFormFrom, type RoleFormValues } from '../../lib/roles.ts'
 
 const dateTime = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })
 const APP_LABELS: Record<string, string> = { shop: 'Shop', admin: 'Admin', store: 'Store', pos: 'POS', ops: 'Ops' }
@@ -238,10 +238,44 @@ function RoleForm({ staff, isSelf, onDone }: { staff?: Staff; isSelf: boolean; o
           </div>
         )}
       </div>
+      {staff && hasPinRole(values.role) && (
+        <div className="flex flex-wrap items-end gap-3">
+          <Field
+            label="Attendance PIN"
+            help={
+              staff.hasAttendancePin
+                ? 'A PIN is set. Enter 4 to 6 digits to change it. Used when the owner requires a PIN for kiosk attendance.'
+                : 'No PIN set. Enter 4 to 6 digits. Used when the owner requires a PIN for kiosk attendance.'
+            }
+            error={problems.attendancePin}
+            className="min-w-56 flex-1"
+          >
+            <Input
+              type="password"
+              inputMode="numeric"
+              autoComplete="off"
+              maxLength={6}
+              value={values.attendancePin}
+              disabled={values.clearAttendancePin}
+              onChange={(e) => set('attendancePin', e.target.value.replace(/\D/g, ''))}
+            />
+          </Field>
+          {staff.hasAttendancePin && (
+            <Checkbox
+              label="Clear the PIN"
+              checked={values.clearAttendancePin}
+              onChange={(e) => {
+                set('clearAttendancePin', e.target.checked)
+                if (e.target.checked) set('attendancePin', '')
+              }}
+            />
+          )}
+        </div>
+      )}
       {result.sensitive && (
         <Field
           label="Your password"
-          help={staff ? 'Needed to change the login ID, role or password, or to deactivate.' : 'Needed to add a user.'}
+          help={staff ? 'Needed to change the login ID, role, password or attendance PIN, or to deactivate.' : 'Needed to add a user.'}
           error={submitted && !currentPassword ? 'Enter your password to confirm' : undefined}
         >
           <Input type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} />

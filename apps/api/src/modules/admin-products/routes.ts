@@ -1,19 +1,32 @@
 import { Router, type RequestHandler } from "express";
 import multer from "multer";
+import { audit } from "../../lib/audit.js";
 import { HttpError } from "../../middleware/error.js";
-import { idParam, imageAltBody, imageOrderBody, imageParam, listQuery, productBody } from "./schema.js";
+import { acceptBody, acceptSubmission, listPending, pipelineCounts, rejectBody, rejectSubmission } from "./pipeline.js";
+import {
+  idParam,
+  imageAltBody,
+  imageOrderBody,
+  imageParam,
+  listQuery,
+  STORE_ONLY_FIELDS,
+  websiteContentBody,
+  websiteStatusBody,
+} from "./schema.js";
 import {
   addImages,
   categoryTree,
-  createProduct,
   deleteImage,
   getProduct,
   listCollections,
   listProducts,
   MAX_IMAGES,
   reorderImages,
-  updateProduct,
+  setWebsiteStatus,
+  updateWebsiteContent,
 } from "./service.js";
+
+const STORE_SYSTEM_MESSAGE = "Edit sizes and prices in the store system";
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
@@ -52,18 +65,55 @@ adminProductsRouter.get("/collections", async (_req, res) => {
   res.json({ collections: await listCollections() });
 });
 
+adminProductsRouter.get("/pipeline/counts", async (_req, res) => {
+  res.json({ counts: await pipelineCounts() });
+});
+
+adminProductsRouter.get("/from-store", async (_req, res) => {
+  res.json({ submissions: await listPending() });
+});
+
+adminProductsRouter.post("/from-store/:id/accept", async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const { publish } = acceptBody.parse(req.body);
+  const result = await acceptSubmission(id, publish, req.staff!.id);
+  await audit(req, { action: publish ? "website.accept_publish" : "website.accept_draft", targetType: "product", targetId: result.productId });
+  res.json(result);
+});
+
+adminProductsRouter.post("/from-store/:id/reject", async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const { reason } = rejectBody.parse(req.body);
+  const result = await rejectSubmission(id, reason, req.staff!.id);
+  await audit(req, { action: "website.reject", targetType: "product", targetId: result.productId, fields: ["reason"] });
+  res.json(result);
+});
+
 adminProductsRouter.get("/:id", async (req, res) => {
   const { id } = idParam.parse(req.params);
   res.json({ product: await getProduct(id) });
 });
 
-adminProductsRouter.post("/", async (req, res) => {
-  res.status(201).json({ product: await createProduct(productBody.parse(req.body)) });
+adminProductsRouter.post("/", () => {
+  throw new HttpError(403, "Create products in the store system");
 });
 
 adminProductsRouter.put("/:id", async (req, res) => {
   const { id } = idParam.parse(req.params);
-  res.json({ product: await updateProduct(id, productBody.parse(req.body)) });
+  const body: Record<string, unknown> = req.body && typeof req.body === "object" ? req.body : {};
+  if (STORE_ONLY_FIELDS.some((f) => f in body)) throw new HttpError(403, STORE_SYSTEM_MESSAGE);
+  const input = websiteContentBody.parse(body);
+  const product = await updateWebsiteContent(id, input);
+  await audit(req, { action: "website.content", targetType: "product", targetId: id, fields: Object.keys(input) });
+  res.json({ product });
+});
+
+adminProductsRouter.patch("/:id/status", async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const { websiteStatus } = websiteStatusBody.parse(req.body);
+  const product = await setWebsiteStatus(id, websiteStatus);
+  await audit(req, { action: "website.status", targetType: "product", targetId: id, fields: ["websiteStatus"] });
+  res.json({ product });
 });
 
 adminProductsRouter.post("/:id/images", receiveImages, async (req, res) => {

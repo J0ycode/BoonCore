@@ -49,6 +49,7 @@ for (const app of apps) {
     if (!/NavigationRoute\(\w+\.createHandlerBoundToURL\("\/index\.html"\),\{denylist:\[\/\^\\\/api\\\/\/,\/\^\\\/uploads\\\/\/\]/.test(sw)) {
       fail('staff navigateFallback to /index.html with /api and /uploads denylist not found')
     }
+    if (!sw.includes('importScripts("/sw-push.js")') || !read('sw-push.js')) fail('staff service worker does not import /sw-push.js')
   }
   if (!/\w+&&\w+\.pathname\.startsWith\("\/uploads\/"\),new \w+\.CacheFirst/.test(sw)) fail('/uploads CacheFirst route not found')
 }

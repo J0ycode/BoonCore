@@ -44,7 +44,7 @@ async function makeCustomer(phone: string) {
   });
 }
 
-/** Online order as checkout leaves it: stock taken from WEB with an ONLINE_ORDER movement. */
+/** Online order as checkout leaves it: stock taken from a location (MAIN here) with an ONLINE_ORDER movement. */
 async function makeOrder(customerId: number, status: OrderStatus, qty = 1) {
   seq += 1;
   const orderNo = `DEL-${Date.now()}-${seq}`;
@@ -133,7 +133,8 @@ beforeAll(async () => {
   });
   productId = product.id;
   variantId = product.variants[0].id;
-  webId = (await prisma.location.findUniqueOrThrow({ where: { code: "WEB" } })).id;
+  // Online orders now take stock from a physical location; the tests use MAIN.
+  webId = (await prisma.location.findUniqueOrThrow({ where: { code: "MAIN" } })).id;
   shopId = (await prisma.location.create({ data: { name: "del Test Shop", code: SHOP_CODE, type: "STORE" } })).id;
   await prisma.inventoryLevel.createMany({
     data: [
@@ -177,7 +178,7 @@ describe("del- delete actions", () => {
     expect((await del(owner, "/api/admin/orders/DEL-missing")).status).toBe(404);
   });
 
-  it("deletes an order, restocks WEB and writes an audit row without personal data", async () => {
+  it("deletes an order, restocks the location it was picked from and writes an audit row without personal data", async () => {
     const c = await prisma.customer.findUniqueOrThrow({ where: { phone: PHONES[0] } });
     const order = await makeOrder(c.id, "PENDING_PAYMENT", 2);
     const before = await levelOf(webId);

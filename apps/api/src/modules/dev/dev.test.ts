@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../../app.js";
 import type { StaffRole } from "../../generated/prisma/enums.js";
 import { prisma } from "../../lib/prisma.js";
-import { loginIdLimiter, loginIpLimiter } from "../admin/routes.js";
+import { loginIpLimiter } from "../admin/routes.js";
 import { detectApp } from "./apps.js";
 import { MetricsAggregator, metrics } from "./metrics.js";
 import { rumLimiter } from "./rum.js";
@@ -26,7 +26,6 @@ async function cleanup() {
 
 async function login(username: string) {
   loginIpLimiter.reset();
-  loginIdLimiter.reset();
   const agent = request.agent(app);
   await agent.post("/api/admin/auth/login").send({ username, password }).expect(200);
   return agent;

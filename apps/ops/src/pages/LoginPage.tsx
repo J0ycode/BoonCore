@@ -7,10 +7,7 @@ import { ApiError, fetchMe, login, meQueryKey } from '../lib/api.ts'
 function errorMessage(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.status === 401) return 'Incorrect login ID or password.'
-    if (err.status === 429) {
-      const wait = err.retryAfterSeconds ? ` Try again in ${Math.ceil(err.retryAfterSeconds / 60)} min.` : ''
-      return `Too many login attempts.${wait}`
-    }
+    if (err.status === 429) return 'Please wait a moment and try again.'
     if (err.status === 400) return 'Enter a valid login ID and password.'
   }
   return 'Could not sign in. Please try again.'

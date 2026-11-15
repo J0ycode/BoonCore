@@ -41,7 +41,7 @@ export async function searchProductIds(q: string, opts: { description: boolean; 
       ${description}
     ) h
     JOIN "Product" p ON p.id = h.id
-    WHERE p."isActive"
+    WHERE p."isActive" AND p."websiteStatus" = 'LIVE'
     GROUP BY h.id
     ORDER BY score DESC, h.id
     LIMIT ${opts.limit}`;
@@ -60,7 +60,7 @@ export async function suggest(q: string) {
       WHERE (c.name ILIKE ${`%${esc}%`} OR ${term} <% c.name)
         AND EXISTS (
           SELECT 1 FROM "Product" p JOIN "Category" pc ON pc.id = p."categoryId"
-          WHERE p."isActive" AND (pc.id = c.id OR pc."parentId" = c.id)
+          WHERE p."isActive" AND p."websiteStatus" = 'LIVE' AND (pc.id = c.id OR pc."parentId" = c.id)
         )
       ORDER BY (c.name ILIKE ${`${esc}%`}) DESC, word_similarity(${term}, c.name) DESC, c."sortOrder", c.id
       LIMIT 4`,

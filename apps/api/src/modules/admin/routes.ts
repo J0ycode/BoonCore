@@ -4,14 +4,16 @@ import { z } from "zod";
 import { allowedLocationIds, requireOtpAccess } from "../../lib/access.js";
 import { clearSession, requireStaff, setSession } from "../../lib/auth.js";
 import { prisma } from "../../lib/prisma.js";
-import { limitByIp, RateLimiter } from "../../lib/rateLimit.js";
+import { RateLimiter } from "../../lib/rateLimit.js";
 import { idParam } from "../../lib/validators.js";
 import { HttpError } from "../../middleware/error.js";
 import { otpMessageText } from "../auth/otpSender.js";
 import { detectApp } from "../dev/apps.js";
+import { loginIpBrake, recordFailedStaffLogin } from "../security/alerts.js";
+import { notifyInBackground, notifyStaffLogin } from "../security/notify.js";
 
-export const loginIpLimiter = new RateLimiter(20, 15 * 60_000);
-export const loginIdLimiter = new RateLimiter(5, 15 * 60_000);
+/** The silent per-IP anti-bot brake (see LoginIpBrake). Exported so tests can reset it. */
+export const loginIpLimiter = loginIpBrake;
 
 /** Login IDs: 3-64 characters of letters, digits and . _ - @ (an email address also works as an ID). Stored lowercase. */
 export const loginId = z
@@ -31,14 +33,26 @@ const getDummyHash = () => (dummyHash ??= argon2.hash("boon-baby-timing-equalise
 
 export const adminRouter = Router();
 
-adminRouter.post("/auth/login", limitByIp(loginIpLimiter), async (req, res) => {
+// Staff are never locked out of their login ID; repeated failures alert the developers instead.
+adminRouter.post("/auth/login", async (req, res) => {
+  const ip = req.ip ?? "unknown";
+  loginIpBrake.check(ip);
   const { username, password } = loginBody.parse(req.body);
-  loginIdLimiter.consume(username);
   const user = await prisma.user.findUnique({ where: { username } });
   const ok = await argon2.verify(user?.passwordHash ?? (await getDummyHash()), password);
-  if (!user || !ok) throw new HttpError(401, "Invalid login ID or password");
+  if (!user || !ok) {
+    loginIpBrake.fail(ip);
+    try {
+      await recordFailedStaffLogin({ username, accountExists: !!user, ip, app: detectApp(req.headers) });
+    } catch (err) {
+      console.error("[security] failed-login alert not recorded", err instanceof Error ? err.message : err);
+    }
+    throw new HttpError(401, "Invalid login ID or password");
+  }
   if (!user.active) throw new HttpError(403, "This account is deactivated");
-  await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date(), lastLoginApp: detectApp(req.headers) } });
+  const app = detectApp(req.headers);
+  await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date(), lastLoginApp: app } });
+  notifyInBackground(() => notifyStaffLogin(user, app, req.ip ?? null));
   setSession(res, "staff", user.id, user.tokenVersion);
   const { id, name, role, canSendOtp } = user;
   // Same shape as /auth/me so the apps can cache it as the signed-in user.
@@ -75,7 +89,14 @@ adminRouter.post("/auth/password", async (req, res) => {
   res.status(204).end();
 });
 
+const logoutBody = z.object({ pushEndpoint: z.string().max(1000).optional() }).optional();
+
 adminRouter.post("/auth/logout", async (req, res) => {
+  // Signing out stops this device's notifications when the app sends its push endpoint.
+  const pushEndpoint = logoutBody.safeParse(req.body).data?.pushEndpoint;
+  if (pushEndpoint) {
+    await prisma.pushSubscription.deleteMany({ where: { endpoint: pushEndpoint, userId: req.staff!.id } });
+  }
   // Bumping tokenVersion revokes this token even if a copy of it outlives the cookie.
   await prisma.user.update({ where: { id: req.staff!.id }, data: { tokenVersion: { increment: 1 } } });
   clearSession(res, "staff");

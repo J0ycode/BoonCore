@@ -1,23 +1,35 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
+import { CASH_TYPE_LABELS } from '../../lib/cash.ts'
 import { useShop } from '../../components/Layout.tsx'
 import { Banner, Button, Card, Dialog, ErrorState, LoadingState, Page } from '@boon/ui'
 import { formatPaise, parseRupees } from '../../lib/format.ts'
+import { floatSourceText, OpeningFloat } from './OpeningFloat.tsx'
 import { errorMessage, fieldClass } from '../../lib/forms.ts'
 import {
   closeDay,
   countDenominations,
   fetchDay,
   formatIst,
+  formatIstTime,
   NOTE_VALUES,
-  openDay,
   todayIst,
   type DayReport,
   type Denominations,
 } from '../../lib/pos.ts'
 
 type Totals = DayReport['report']
+
+/** Float, cash sales, refunds, cash in, expenses and withdrawals: the lines that add up to expected cash. */
+const expectedLines = (t: Totals): [string, string][] => [
+  ['Opening float', formatPaise(t.openingFloat)],
+  ['+ Cash sales', formatPaise(t.cashSales)],
+  ['− Cash refunds', `−${formatPaise(t.cashRefunds)}`],
+  ['+ Cash in', formatPaise(t.payInsTotal)],
+  ['− Expenses', `−${formatPaise(t.expensesTotal)}`],
+  ['− Withdrawals', `−${formatPaise(t.withdrawalsTotal)}`],
+]
 
 const signed = (paise: number) => (paise === 0 ? formatPaise(0) : `${paise > 0 ? '+' : '−'}${formatPaise(Math.abs(paise))}`)
 
@@ -39,9 +51,8 @@ function ZReport({ data, totals }: { data: DayReport; totals: Totals }) {
     ['  Card refunds', `−${formatPaise(totals.cardRefunds)}`],
     ['  UPI refunds', `−${formatPaise(totals.upiRefunds)}`],
     ['Net after refunds', formatPaise(totals.netSales - totals.refunds)],
-    ['Opening float', formatPaise(closed?.openingFloat ?? totals.openingFloat)],
-    ['Cash sales − cash refunds', formatPaise(totals.cashInDrawer)],
-    ['Expected cash', formatPaise(closed?.expectedCash ?? totals.expectedCash)],
+    ...expectedLines(totals),
+    ['Expected cash', formatPaise(totals.expectedCash)],
   ]
   if (closed?.countedCash != null) {
     rows.push(['Counted cash', formatPaise(closed.countedCash)], ['Variance', signed(closed.variance ?? 0)])
@@ -67,6 +78,30 @@ function ZReport({ data, totals }: { data: DayReport; totals: Totals }) {
           </div>
         ))}
       </dl>
+      {data.opened && <p className="mt-1">Float {floatSourceText(data.opened)}</p>}
+      {data.cashEntries.length > 0 && (
+        <section aria-label="Cash drawer entries" className="mt-2 border-t border-dashed border-ink/60 pt-2">
+          <p className="font-bold">CASH IN / OUT</p>
+          <ul className="space-y-0.5">
+            {data.cashEntries.map((e) => (
+              <li key={e.id} className={e.voidedAt ? 'line-through opacity-60' : undefined}>
+                <div className="flex justify-between gap-2">
+                  <span>
+                    {formatIstTime(e.createdAt)} {CASH_TYPE_LABELS[e.type]} · {e.categoryLabel}
+                  </span>
+                  <span className="tabular-nums">{e.type === 'PAY_IN' ? '+' : '−'}{formatPaise(e.amount)}</span>
+                </div>
+                <div className="text-[10px]">
+                  {e.createdByName}
+                  {e.approverName && `, approved by ${e.approverName}`}
+                  {e.note && ` · ${e.note}`}
+                  {e.voidedAt && ` · VOID: ${e.voidReason ?? ''}`}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {closed?.denominations && (
         <dl className="mt-2 space-y-0.5 border-t border-dashed border-ink/60 pt-2">
           {NOTE_VALUES.filter((n) => closed.denominations![n] > 0).map((n) => (
@@ -100,35 +135,6 @@ function toDenominations(c: CountText): Denominations | null {
   const coins = c.coins.trim() === '' ? 0 : parseRupees(c.coins)
   if (coins === null) return null
   return { ...(Object.fromEntries(NOTE_VALUES.map((n, i) => [n, notes[i]])) as Record<(typeof NOTE_VALUES)[number], number>), coins }
-}
-
-function OpeningFloat({ shopId, day, data, onSaved }: { shopId: number; day: string; data: DayReport; onSaved: (d: DayReport) => void }) {
-  const [text, setText] = useState(data.opened ? String(data.opened.openingFloat / 100) : '')
-  const amount = parseRupees(text)
-  const save = useMutation({ mutationFn: () => openDay(shopId, day, amount ?? 0), onSuccess: onSaved })
-  return (
-    <Card title="Opening float">
-      <form
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (amount !== null) save.mutate()
-        }}
-        className="space-y-2 text-sm"
-      >
-        <p>{data.opened ? `Entered by ${data.opened.openedByName} at ${formatIst(data.opened.openedAt)}. You can correct it until the day is closed.` : 'Cash in the drawer at the start of the day.'}</p>
-        <div className="flex items-end gap-2">
-          <label className="flex-1">
-            <span className="mb-1 block font-medium">Float (₹)</span>
-            <input value={text} onChange={(e) => setText(e.target.value)} inputMode="decimal" aria-invalid={text !== '' && amount === null} className={`${fieldClass} h-11 w-full text-base`} />
-          </label>
-          <Button type="submit" variant="primary" disabled={amount === null} loading={save.isPending} className="min-h-11">
-            {data.opened ? 'Update float' : 'Save float'}
-          </Button>
-        </div>
-        {save.isError && <Banner>{errorMessage(save.error)}</Banner>}
-      </form>
-    </Card>
-  )
 }
 
 export function DayClosePage() {
@@ -184,7 +190,17 @@ export function DayClosePage() {
         <div className="grid gap-4 lg:grid-cols-[auto_minmax(0,1fr)]">
           <ZReport data={data} totals={data.closed ? { ...data.report, ...data.closed } : data.report} />
           <div className="space-y-4">
-            {!data.closed && <OpeningFloat key={`${day}-${data.opened?.openedAt ?? 'none'}`} shopId={shop.id} day={day} data={data} onSaved={(d) => queryClient.setQueryData(key, d)} />}
+            {!data.closed && (
+              <Card title="Opening float">
+                <OpeningFloat
+                  key={`${day}-${data.opened?.openedAt ?? 'none'}`}
+                  shopId={shop.id}
+                  day={day}
+                  opened={data.opened}
+                  onSaved={(d) => queryClient.setQueryData(key, d)}
+                />
+              </Card>
+            )}
             <Card title={data.closed ? 'Day closed' : 'Count the drawer and close'}>
               {data.closed ? (
                 <div className="space-y-2 text-sm">
@@ -235,8 +251,14 @@ export function DayClosePage() {
                   </fieldset>
                   {!denominations && <p className="text-critical">Use whole numbers for notes and a rupee amount for coins.</p>}
                   <dl aria-live="polite" className="space-y-0.5 rounded-lg bg-mist p-3">
-                    <div className="flex justify-between">
-                      <dt>Expected (float {formatPaise(data.report.openingFloat)} + cash sales − cash refunds)</dt>
+                    {expectedLines(data.report).map(([label, value]) => (
+                      <div key={label} className="flex justify-between text-ink/80">
+                        <dt>{label}</dt>
+                        <dd className="tabular-nums">{value}</dd>
+                      </div>
+                    ))}
+                    <div className="flex justify-between font-semibold">
+                      <dt>Expected cash</dt>
                       <dd className="tabular-nums">{formatPaise(data.report.expectedCash)}</dd>
                     </div>
                     <div className="flex justify-between">

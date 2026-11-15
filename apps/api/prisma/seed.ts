@@ -138,14 +138,15 @@ async function main() {
   ]);
 
   // Also created by the inventory and website stock migrations; upserted so a fresh DB seeded before that data exists still works.
-  await prisma.location.upsert({
+  const main = await prisma.location.upsert({
     where: { code: "MAIN" },
     create: { name: "Main Store Room", code: "MAIN", type: "WAREHOUSE" },
     update: {},
   });
-  const web = await prisma.location.upsert({
+  // Kept for old orders and movements; the website now sells pooled stock from the physical locations.
+  await prisma.location.upsert({
     where: { code: "WEB" },
-    create: { name: "Website", code: "WEB", type: "ONLINE" },
+    create: { name: "Website", code: "WEB", type: "ONLINE", active: false },
     update: {},
   });
 
@@ -193,6 +194,7 @@ async function main() {
         slug,
         description: p.description,
         gender: p.gender ?? "UNISEX",
+        websiteStatus: "LIVE",
         price,
         mrp,
         categoryId: categoryIds.get(p.category)!,
@@ -211,14 +213,15 @@ async function main() {
         },
       },
     });
-    // ProductVariant.stock mirrors the WEB level. The movements keep the ledger summing to the levels.
+    // ProductVariant.stock is the pooled website quantity: MAIN stock minus the default reserve of 2 kept for the shops.
+    const RESERVE = 2;
     await prisma.inventoryLevel.createMany({
-      data: created.variants.map((v) => ({ variantId: v.id, locationId: web.id, quantity: v.stock })),
+      data: created.variants.map((v) => ({ variantId: v.id, locationId: main.id, quantity: v.stock > 0 ? v.stock + RESERVE : 0 })),
     });
     await prisma.stockMovement.createMany({
       data: created.variants
         .filter((v) => v.stock > 0)
-        .map((v) => ({ variantId: v.id, locationId: web.id, delta: v.stock, reason: "ADJUST" as const, note: "Demo seed" })),
+        .map((v) => ({ variantId: v.id, locationId: main.id, delta: v.stock + RESERVE, reason: "ADJUST" as const, note: "Demo seed" })),
     });
   }
 

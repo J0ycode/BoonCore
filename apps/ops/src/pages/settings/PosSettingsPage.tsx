@@ -53,6 +53,12 @@ function CapsCard() {
           </Field>
         </div>
         <Checkbox label="Round bill totals to the nearest rupee" checked={form.roundOff} onChange={(e) => setDraft({ ...form, roundOff: e.target.checked })} />
+        <Checkbox
+          label="Require a 4-digit PIN for attendance"
+          help="When staff mark a colleague's attendance on a shared till or store device, that colleague types their own PIN (4 to 6 digits). Developers set PINs on the Roles page."
+          checked={form.attendanceRequirePin}
+          onChange={(e) => setDraft({ ...form, attendanceRequirePin: e.target.checked })}
+        />
         <div className="flex gap-2">
           <Button type="submit" variant="primary" disabled={!draft} loading={save.isPending} loadingLabel="Saving…">Save</Button>
           {draft && <Button onClick={() => setDraft(null)}>Discard changes</Button>}

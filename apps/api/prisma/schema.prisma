@@ -41,28 +41,40 @@ model Category {
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
 }
 
+enum WebsiteStatus {
+  NOT_LISTED
+  DRAFT
+  LIVE
+}
+
 model Product {
-  id           Int              @id @default(autoincrement())
-  name         String
-  slug         String           @unique
-  description  String
-  gender       Gender           @default(UNISEX)
-  isActive     Boolean          @default(true)
+  id                 Int                 @id @default(autoincrement())
+  name               String
+  slug               String              @unique
+  description        String
+  gender             Gender              @default(UNISEX)
+  isActive           Boolean             @default(true)
+  /// Website listing state. Shop, search, SEO and sitemap show only LIVE && isActive. Stock reaches the website only via transfers to the WEB location.
+  websiteStatus      WebsiteStatus       @default(NOT_LISTED)
+  /// Pieces kept back for the shops. Website stock per size = all active physical locations minus this, floored at 0. 0 = sell everything online.
+  websiteReserve     Int                 @default(2)
+  websiteSubmissions WebsiteSubmission[]
   /// Lowest variant sale price and its MRP; kept in sync whenever variants change. Used for listing, sorting and price filters.
-  price        Int
-  mrp          Int
-  categoryId   Int
-  category     Category         @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  variants     ProductVariant[]
-  images       ProductImage[]
-  collections  Collection[]
-  wishlistedBy WishlistItem[]
-  reviews      Review[]
-  createdAt    DateTime         @default(now())
-  updatedAt    DateTime         @updatedAt
+  price              Int
+  mrp                Int
+  categoryId         Int
+  category           Category            @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  variants           ProductVariant[]
+  images             ProductImage[]
+  collections        Collection[]
+  wishlistedBy       WishlistItem[]
+  reviews            Review[]
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
 
   @@index([categoryId])
   @@index([price])
+  @@index([websiteStatus, isActive])
   /// Trigram indexes for shop search (migration 20261114160000_search).
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
   @@index([description(ops: raw("gin_trgm_ops"))], type: Gin)
@@ -91,6 +103,8 @@ model ProductVariant {
   movements     StockMovement[]
   transferItems StockTransferItem[]
   posFavourites PosFavourite[]
+  purchaseItems PurchaseBillItem[]
+  supplierMaps  SupplierItemMap[]
 
   @@index([productId])
   @@index([ageBand])
@@ -170,39 +184,48 @@ model OtpRequest {
 }
 
 model User {
-  id               Int               @id @default(autoincrement())
-  name             String
+  id                    Int                 @id @default(autoincrement())
+  name                  String
   /// Login ID for the admin panel. Stored lowercase.
-  username         String            @unique
-  email            String?           @unique
-  passwordHash     String
-  role             StaffRole         @default(STAFF)
+  username              String              @unique
+  email                 String?             @unique
+  passwordHash          String
+  role                  StaffRole           @default(STAFF)
   /// Embedded in the staff session JWT; bump to revoke all sessions.
-  tokenVersion     Int               @default(0)
+  tokenVersion          Int                 @default(0)
   /// Non-owner staff may view and send customer OTPs only with this flag. DEVELOPER and OWNER always may.
-  canSendOtp       Boolean           @default(false)
+  canSendOtp            Boolean             @default(false)
   /// Inactive staff cannot log in; deactivating also bumps tokenVersion.
-  active           Boolean           @default(true)
-  createdAt        DateTime          @default(now())
-  lastLoginAt      DateTime?
+  active                Boolean             @default(true)
+  createdAt             DateTime            @default(now())
+  lastLoginAt           DateTime?
   /// App the last login came from (shop, admin, store, pos, ops or other). A reporting label from request headers.
-  lastLoginApp     String?
+  lastLoginApp          String?
   /// Updated at most every 5 minutes by requireStaff.
-  lastSeenAt       DateTime?
-  otpsSent         OtpRequest[]
-  stockMovements   StockMovement[]
-  transfersCreated StockTransfer[]
-  messagesSent     MessageLog[]
-  otpAccessLogs    OtpAccessLog[]
-  templatesUpdated MessageTemplate[]
-  locations        StaffLocation[]
-  customerNotes    CustomerNote[]
-  settingsUpdated  ServiceSetting[]
-  auditLogs        AuditLog[]
-  vaultUpdates     VaultMeta[]
-  vaultEntries     VaultEntry[]
-  attendance       Attendance[]      @relation("AttendanceUser")
-  attendanceReviews Attendance[]     @relation("AttendanceReviewer")
+  lastSeenAt            DateTime?
+  otpsSent              OtpRequest[]
+  stockMovements        StockMovement[]
+  transfersCreated      StockTransfer[]     @relation("TransferCreatedBy")
+  websiteSubmitted      WebsiteSubmission[] @relation("SubmissionBy")
+  websiteDecided        WebsiteSubmission[] @relation("SubmissionDecidedBy")
+  messagesSent          MessageLog[]
+  otpAccessLogs         OtpAccessLog[]
+  templatesUpdated      MessageTemplate[]
+  locations             StaffLocation[]
+  customerNotes         CustomerNote[]
+  settingsUpdated       ServiceSetting[]
+  auditLogs             AuditLog[]
+  vaultUpdates          VaultMeta[]
+  vaultEntries          VaultEntry[]
+  attendance            Attendance[]        @relation("AttendanceUser")
+  attendanceReviews     Attendance[]        @relation("AttendanceReviewer")
+  attendanceMarked      Attendance[]        @relation("AttendanceMarker")
+  pushSubscriptions     PushSubscription[]
+  notificationReads     NotificationRead[]
+  purchaseBillsUploaded PurchaseBill[]      @relation("PurchaseBillUploader")
+  purchaseBillsVerified PurchaseBill[]      @relation("PurchaseBillVerifier")
+  /// argon2 hash of the 4-6 digit attendance kiosk PIN. Set by a DEVELOPER on the Roles page; never returned.
+  attendancePinHash     String?
 }
 
 model Cart {
@@ -347,6 +370,8 @@ model OrderItem {
   price          Int
   mrp            Int
   qty            Int
+  /// Online orders: where the stock was taken, [{ locationId, name, qty }], so staff know where to pick from.
+  pickFrom       Json?
   posReturnItems PosReturnItem[]
 
   @@index([orderId])
@@ -440,25 +465,27 @@ enum LocationType {
 /// Stock-holding place. Code MAIN is the warehouse that receives all stock; code WEB (type ONLINE) is the stock the website sells.
 /// Neither may be deleted or renamed in code.
 model Location {
-  id           Int              @id @default(autoincrement())
-  name         String
-  code         String           @unique
-  type         LocationType
-  address      String?
-  phone        String?
-  active       Boolean          @default(true)
-  createdAt    DateTime         @default(now())
-  inventory    InventoryLevel[]
-  movements    StockMovement[]
-  transfersOut StockTransfer[]  @relation("TransferFrom")
-  transfersIn  StockTransfer[]  @relation("TransferTo")
-  posSales     PosSale[]
-  posReturns   PosReturn[]
-  posDayCloses PosDayClose[]
-  posDayOpens  PosDayOpen[]
-  posFavourites PosFavourite[]
-  staff        StaffLocation[]
-  attendance   Attendance[]
+  id             Int              @id @default(autoincrement())
+  name           String
+  code           String           @unique
+  type           LocationType
+  address        String?
+  phone          String?
+  active         Boolean          @default(true)
+  createdAt      DateTime         @default(now())
+  inventory      InventoryLevel[]
+  movements      StockMovement[]
+  transfersOut   StockTransfer[]  @relation("TransferFrom")
+  transfersIn    StockTransfer[]  @relation("TransferTo")
+  posSales       PosSale[]
+  posReturns     PosReturn[]
+  posDayCloses   PosDayClose[]
+  posDayOpens    PosDayOpen[]
+  posCashEntries PosCashEntry[]
+  posFavourites  PosFavourite[]
+  staff          StaffLocation[]
+  attendance     Attendance[]
+  purchaseBills  PurchaseBill[]
 }
 
 /// quantity >= 0 is enforced by the DB check constraint InventoryLevel_quantity_nonnegative.
@@ -511,6 +538,33 @@ model StockMovement {
   @@index([refType, refId])
 }
 
+/// Website manager's decision on a store submission: DRAFT = accepted into "To be processed", LIVE = published.
+enum WebsiteDecision {
+  PENDING
+  DRAFT
+  LIVE
+  REJECTED
+}
+
+/// A product the store system sent to the website admin inbox. No stock moves; website stock is pooled.
+model WebsiteSubmission {
+  id            Int             @id @default(autoincrement())
+  productId     Int
+  product       Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  status        WebsiteDecision @default(PENDING)
+  note          String?
+  submittedById Int?
+  submittedBy   User?           @relation("SubmissionBy", fields: [submittedById], references: [id], onDelete: SetNull)
+  createdAt     DateTime        @default(now())
+  decidedById   Int?
+  decidedBy     User?           @relation("SubmissionDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt     DateTime?
+  decisionNote  String?
+
+  @@index([status, createdAt])
+  @@index([productId])
+}
+
 enum StockTransferStatus {
   DRAFT
   SENT
@@ -529,7 +583,7 @@ model StockTransfer {
   status         StockTransferStatus @default(DRAFT)
   note           String?
   createdById    Int
-  createdBy      User                @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdBy      User                @relation("TransferCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   createdAt      DateTime            @default(now())
   sentAt         DateTime?
   receivedAt     DateTime?
@@ -682,24 +736,24 @@ enum PaymentMethod {
 
 /// One per POS order: the shop it was sold at and the cash handling. Cashier ids are not FKs so staff rows stay independent.
 model PosSale {
-  id           Int      @id @default(autoincrement())
-  orderId      Int      @unique
-  order        Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  locationId   Int
-  location     Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
-  cashierId    Int
-  cashierName  String
+  id             Int      @id @default(autoincrement())
+  orderId        Int      @unique
+  order          Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  locationId     Int
+  location       Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  cashierId      Int
+  cashierName    String
   /// Cash handed over by the customer and the change returned, in paise. Zero when no cash was taken.
-  cashTendered Int      @default(0)
-  changeGiven  Int      @default(0)
+  cashTendered   Int      @default(0)
+  changeGiven    Int      @default(0)
   /// Added to subtotal minus discount to reach a whole-rupee total (signed paise, -49..+50). Zero when round-off is off.
-  roundOff       Int     @default(0)
+  roundOff       Int      @default(0)
   /// Value of returned goods applied to this bill in an exchange, in paise. Not a Payment row.
-  exchangeCredit Int     @default(0)
+  exchangeCredit Int      @default(0)
   /// OWNER or DEVELOPER who approved a discount or price beyond the staff cap. Not a FK, like cashierId.
   approverId     Int?
   approverName   String?
-  createdAt    DateTime @default(now())
+  createdAt      DateTime @default(now())
 
   @@index([locationId, createdAt])
 }
@@ -729,11 +783,11 @@ model PosReturn {
 }
 
 model PosReturnItem {
-  id          Int       @id @default(autoincrement())
+  id          Int                @id @default(autoincrement())
   returnId    Int
-  return      PosReturn @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  return      PosReturn          @relation(fields: [returnId], references: [id], onDelete: Cascade)
   orderItemId Int
-  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  orderItem   OrderItem          @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
   qty         Int
   /// Refund for this line in paise, after its share of the bill discount.
   amount      Int
@@ -746,35 +800,39 @@ model PosReturnItem {
 
 /// Z report: one close per shop per IST day (day is YYYY-MM-DD). Amounts are paise.
 model PosDayClose {
-  id           Int      @id @default(autoincrement())
-  locationId   Int
-  location     Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
-  day          String
-  saleCount    Int
-  grossSales   Int
-  discounts    Int
-  netSales     Int
-  cashSales    Int
-  cardSales    Int
-  upiSales     Int
-  returnCount  Int
-  refunds      Int
-  cashRefunds  Int
-  cardRefunds  Int
-  upiRefunds   Int
+  id               Int      @id @default(autoincrement())
+  locationId       Int
+  location         Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  day              String
+  saleCount        Int
+  grossSales       Int
+  discounts        Int
+  netSales         Int
+  cashSales        Int
+  cardSales        Int
+  upiSales         Int
+  returnCount      Int
+  refunds          Int
+  cashRefunds      Int
+  cardRefunds      Int
+  upiRefunds       Int
   /// Cash sales minus cash refunds: what the drawer should hold beyond the float.
-  cashInDrawer Int
-  /// expectedCash = openingFloat + cashInDrawer; variance = countedCash - expectedCash (negative is a shortfall).
-  openingFloat  Int     @default(0)
-  expectedCash  Int     @default(0)
-  countedCash   Int?
-  variance      Int?
+  cashInDrawer     Int
+  /// expectedCash = openingFloat + cashInDrawer + drawer entries (below); variance = countedCash - expectedCash (negative is a shortfall).
+  openingFloat     Int      @default(0)
+  expectedCash     Int      @default(0)
+  countedCash      Int?
+  variance         Int?
+  /// Non-voided drawer entries; expectedCash = openingFloat + cashInDrawer + payInsTotal - expensesTotal - withdrawalsTotal.
+  expensesTotal    Int      @default(0)
+  withdrawalsTotal Int      @default(0)
+  payInsTotal      Int      @default(0)
   /// Note counts by face value in rupees ("500" ... "10") plus "coins" in paise.
-  denominations Json?
-  note         String?
-  closedById   Int
-  closedByName String
-  closedAt     DateTime @default(now())
+  denominations    Json?
+  note             String?
+  closedById       Int
+  closedByName     String
+  closedAt         DateTime @default(now())
 
   @@unique([locationId, day])
 }
@@ -786,16 +844,60 @@ enum PosReturnCondition {
 
 /// Opening cash float per shop per IST day (YYYY-MM-DD). Can be corrected until the day is closed.
 model PosDayOpen {
-  id           Int      @id @default(autoincrement())
-  locationId   Int
-  location     Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
-  day          String
-  openingFloat Int
-  openedById   Int
-  openedByName String
-  openedAt     DateTime @default(now())
+  id             Int            @id @default(autoincrement())
+  locationId     Int
+  location       Location       @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  day            String
+  openingFloat   Int
+  /// CARRIED = the last closed day's counted cash was accepted; MANUAL = typed in (overrideReason when a carry-over was available).
+  floatSource    PosFloatSource @default(MANUAL)
+  carriedFromDay String?
+  overrideReason String?
+  openedById     Int
+  openedByName   String
+  openedAt       DateTime       @default(now())
 
   @@unique([locationId, day])
+}
+
+enum PosFloatSource {
+  CARRIED
+  MANUAL
+}
+
+/// Cash moved in or out of the drawer outside sales: EXPENSE and WITHDRAWAL take cash out, PAY_IN puts it in.
+enum PosCashType {
+  EXPENSE
+  WITHDRAWAL
+  PAY_IN
+}
+
+/// A drawer movement for one shop and IST day. Never deleted: voided entries stay for the record and are left out of totals.
+/// Staff ids are not FKs, like the other POS rows.
+model PosCashEntry {
+  id            Int         @id @default(autoincrement())
+  locationId    Int
+  location      Location    @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  day           DateTime    @db.Date
+  type          PosCashType
+  /// Validated per type in the API (pos/cash.ts).
+  category      String
+  /// Paise, always positive; the type gives the direction.
+  amount        Int
+  note          String?
+  createdById   Int
+  createdByName String
+  /// OWNER/DEVELOPER who approved a STAFF withdrawal at the till.
+  approverId    Int?
+  approverName  String?
+  createdAt     DateTime    @default(now())
+  voidedAt      DateTime?
+  voidedById    Int?
+  voidedByName  String?
+  voidReason    String?
+
+  @@index([locationId, day])
+  @@index([day])
 }
 
 /// Quick-item buttons on a shop's till, chosen by OWNER/DEVELOPER.
@@ -1006,24 +1108,31 @@ enum AttendanceStatus {
 /// One row per staff member per IST calendar day, marked from the POS (STAFF) or store app (STORE_STAFF) and
 /// reviewed by OWNER/DEVELOPER. Weekly offs and holidays are not modelled: a past day without a row is "absent".
 model Attendance {
-  id           Int              @id @default(autoincrement())
-  userId       Int
-  user         User             @relation("AttendanceUser", fields: [userId], references: [id], onDelete: Cascade)
+  id            Int              @id @default(autoincrement())
+  userId        Int
+  user          User             @relation("AttendanceUser", fields: [userId], references: [id], onDelete: Cascade)
   /// IST calendar day.
-  date         DateTime         @db.Date
-  locationId   Int
-  location     Location         @relation(fields: [locationId], references: [id], onDelete: Restrict)
-  checkInAt    DateTime
-  checkOutAt   DateTime?
-  status       AttendanceStatus @default(PENDING)
-  reviewedById Int?
-  reviewedBy   User?            @relation("AttendanceReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
-  reviewedAt   DateTime?
+  date          DateTime         @db.Date
+  locationId    Int
+  location      Location         @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  checkInAt     DateTime
+  checkOutAt    DateTime?
+  status        AttendanceStatus @default(PENDING)
+  reviewedById  Int?
+  reviewedBy    User?            @relation("AttendanceReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt    DateTime?
   /// From the staff member.
-  note         String?
+  note          String?
   /// From the reviewer.
-  reviewNote   String?
-  createdAt    DateTime         @default(now())
+  reviewNote    String?
+  /// Who marked the record: the staff member themselves, or a colleague at a shared kiosk.
+  markedById    Int?
+  markedBy      User?            @relation("AttendanceMarker", fields: [markedById], references: [id], onDelete: SetNull)
+  /// "self" (the staff member's own login) or "kiosk" (marked for them from another staff login).
+  markedVia     String           @default("self")
+  /// App the record was marked from (detectApp: pos, store, ...).
+  markedFromApp String?
+  createdAt     DateTime         @default(now())
 
   @@unique([userId, date])
   @@index([date, status])
@@ -1074,4 +1183,179 @@ model ActivityLog {
   @@index([category, createdAt])
   @@index([severity, createdAt])
   @@index([targetType, targetId])
+}
+
+/// Staff notifications: SECURITY (repeated failed staff logins, DEVELOPER only), SALE (POS sales, paid website orders)
+/// and LOGIN (successful staff sign-ins), for DEVELOPER and OWNER. Shown in the in-app bell and sent as Web Push.
+/// Never stores passwords, OTPs or customer phone/address. `loginId` is set only when it matches an existing account.
+model SecurityAlert {
+  id          Int                @id @default(autoincrement())
+  createdAt   DateTime           @default(now())
+  /// SECURITY, SALE or LOGIN.
+  category    String             @default("SECURITY")
+  /// login-id, ip, pos-sale, web-order or login.
+  kind        String
+  /// Push notification tag, so repeats for the same login ID, IP or order collapse on a device.
+  key         String
+  /// Set for events that must be recorded once (a paid order), so webhook retries cannot duplicate them.
+  dedupeKey   String?            @unique
+  /// The staff member the event is about (their own sign-in is never shown or pushed to them).
+  actorUserId Int?
+  loginId     String?
+  failures    Int                @default(0)
+  ip          String?
+  app         String
+  summary     String
+  reads       NotificationRead[]
+
+  @@index([createdAt])
+  @@index([category, createdAt])
+}
+
+/// Per-user read state of a notification: owner and developer read independently.
+model NotificationRead {
+  alertId Int
+  alert   SecurityAlert @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  userId  Int
+  user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  readAt  DateTime      @default(now())
+
+  @@id([alertId, userId])
+  @@index([userId])
+}
+
+/// A browser/device where a DEVELOPER or OWNER allowed notifications (Web Push). `categories` are this device's
+/// choices; SECURITY is only ever delivered to DEVELOPER accounts.
+model PushSubscription {
+  id         Int       @id @default(autoincrement())
+  userId     Int
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint   String    @unique
+  p256dh     String
+  auth       String
+  userAgent  String?
+  categories String[]  @default(["SALE", "LOGIN", "SECURITY"])
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+
+  @@index([userId])
+}
+
+/// Dealer a purchase bill comes from. Extraction matches on GSTIN first, then by trigram name similarity.
+model Supplier {
+  id        Int               @id @default(autoincrement())
+  name      String
+  /// 15-character GST number, stored uppercase. Unique so the same dealer is never created twice.
+  gstin     String?           @unique
+  phone     String?
+  email     String?
+  address   String?
+  notes     String?
+  /// Column layout learnt from this dealer's verified bills (see purchase-bills/template.ts). Null until the first verify.
+  template  Json?
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+  bills     PurchaseBill[]
+  itemMaps  SupplierItemMap[]
+
+  /// Trigram index for fuzzy dealer matching (migration 20261115170000_purchase_bills).
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
+}
+
+enum PurchaseBillStatus {
+  DRAFT
+  VERIFIED
+  DISCARDED
+}
+
+enum PurchaseExtractStatus {
+  PENDING
+  RUNNING
+  DONE
+  FAILED
+}
+
+/// A dealer's bill uploaded by the owner. Extraction fills a DRAFT; verifying it adds the stock exactly once.
+/// Amounts are paise. Files are private (served only through the owner/developer endpoint, never /uploads).
+model PurchaseBill {
+  id            Int                   @id @default(autoincrement())
+  supplierId    Int?
+  supplier      Supplier?             @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  /// Cleared on discard so a mistaken draft never blocks the real bill's number.
+  billNumber    String?
+  /// Date of purchase printed on the bill.
+  billDate      DateTime?             @db.Date
+  /// Location the stock is received into (normally MAIN).
+  locationId    Int?
+  location      Location?             @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  subtotal      Int?
+  tax           Int?
+  total         Int?
+  status        PurchaseBillStatus    @default(DRAFT)
+  extractStatus PurchaseExtractStatus @default(PENDING)
+  extractError  String?
+  /// 0-100, mean OCR word confidence (100 for a PDF text layer).
+  confidence    Int?
+  /// Raw text from the text layer or OCR, kept for debugging extraction.
+  rawText       String?
+  /// What extraction found (header guesses, duplicate warning, cell confidences); the review form starts from it.
+  extracted     Json?
+  /// [{ key, mime, bytes, name }] under <UPLOAD_DIR>/private/bills.
+  files         Json
+  discardReason String?
+  uploadedById  Int
+  uploadedBy    User                  @relation("PurchaseBillUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+  verifiedById  Int?
+  verifiedBy    User?                 @relation("PurchaseBillVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+  verifiedAt    DateTime?
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+  items         PurchaseBillItem[]
+
+  /// The same dealer's bill number can be entered only once.
+  @@unique([supplierId, billNumber])
+  @@index([status, createdAt])
+}
+
+/// One line of a purchase bill. unitCost is the bill rate per unit; mrp/sellingPrice are what the owner wants on the variant.
+model PurchaseBillItem {
+  id             Int             @id @default(autoincrement())
+  billId         Int
+  bill           PurchaseBill    @relation(fields: [billId], references: [id], onDelete: Cascade)
+  line           Int
+  description    String
+  hsn            String?
+  qty            Int
+  unit           String?
+  unitCost       Int?
+  mrp            Int?
+  sellingPrice   Int?
+  discountPct    Float?
+  taxPct         Float?
+  amount         Int?
+  variantId      Int?
+  variant        ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  /// When true, verifying writes mrp / sellingPrice onto the matched variant.
+  updateMrp      Boolean         @default(false)
+  updatePrice    Boolean         @default(false)
+  /// Per-cell OCR confidence 0-100, e.g. { "qty": 54 }. Cells below 70 are highlighted in review.
+  cellConfidence Json?
+
+  @@index([billId, line])
+  @@index([variantId])
+}
+
+/// A dealer's item name (normalised) mapped to our variant, learnt when a bill is verified.
+model SupplierItemMap {
+  id         Int            @id @default(autoincrement())
+  supplierId Int
+  supplier   Supplier       @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  key        String
+  variantId  Int
+  variant    ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  timesUsed  Int            @default(1)
+  updatedAt  DateTime       @updatedAt
+
+  @@unique([supplierId, key])
+  @@index([variantId])
 }

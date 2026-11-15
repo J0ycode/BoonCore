@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../../app.js";
 import { prisma } from "../../lib/prisma.js";
 import { cleanupTestCustomers, testPhone } from "../../test/helpers.js";
-import { loginIdLimiter, loginIpLimiter } from "../admin/routes.js";
+import { loginIpLimiter } from "../admin/routes.js";
 import { otpPhoneLimiter, verifyIpLimiter, otpIpLimiter } from "../auth/routes.js";
 import { signWebhook } from "../payments/cashfree.js";
 import { failureGuard, normalisePath, resetLowPriority, targetFromRoute } from "./capture.js";
@@ -35,7 +35,6 @@ function agent() {
 
 async function login(username: string) {
   loginIpLimiter.reset();
-  loginIdLimiter.reset();
   const a = agent();
   await a.post("/api/admin/auth/login").send({ username, password }).expect(200);
   return a;
@@ -105,7 +104,6 @@ describe("activity capture", () => {
     process.env.POS_DOMAIN = "pos.act.test";
     try {
       loginIpLimiter.reset();
-      loginIdLimiter.reset();
       await agent().post("/api/admin/auth/login").set("Host", "pos.act.test").send({ username: "act-staff", password }).expect(200);
       await settle();
       const row = (await rows()).at(-1)!;
@@ -144,7 +142,6 @@ describe("activity capture", () => {
 
   it("records failed logins as security events", async () => {
     loginIpLimiter.reset();
-    loginIdLimiter.reset();
     await agent().post("/api/admin/auth/login").send({ username: "act-owner", password: "wrong-act-pass" }).expect(401);
     await settle();
     const row = (await rows()).at(-1)!;

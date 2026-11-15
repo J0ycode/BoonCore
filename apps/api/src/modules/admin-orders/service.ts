@@ -3,7 +3,7 @@ import type { MessageTemplateKey, OrderStatus, Prisma } from "../../generated/pr
 import { istDateStart, istYear } from "../../lib/istTime.js";
 import { prisma } from "../../lib/prisma.js";
 import { nextNumber } from "../../lib/sequence.js";
-import { applyStockChange, onlineLocationId } from "../../lib/stock.js";
+import { returnOnlineStock } from "../../lib/stock.js";
 import { HttpError } from "../../middleware/error.js";
 import { getShopSettings, templateBody } from "../admin-settings/service.js";
 import { fillTemplate } from "../admin-settings/templates.js";
@@ -113,17 +113,16 @@ export async function changeStatus(orderNo: string, change: StatusChange, userId
       });
     }
     if (change.status === "CANCELLED") {
-      const locationId = await onlineLocationId(tx);
       for (const item of order.items) {
         // Lines whose variant was deleted have nothing left to restock.
         if (item.variantId === null) continue;
-        await applyStockChange(tx, {
+        // Back to the locations the order was picked from.
+        await returnOnlineStock(tx, {
           variantId: item.variantId,
-          locationId,
-          delta: item.qty,
+          qty: item.qty,
+          orderId: order.id,
           reason: "ORDER_CANCEL",
           refType: "ORDER",
-          refId: order.id,
           userId,
         });
       }

@@ -1,13 +1,20 @@
 export { AppShell, AuthLayout, roleLabel, type ShellNavItem, type ShellNavSection, type ShellUser } from './AppShell.tsx'
 export { AttendanceBadge, AttendancePortal } from './Attendance.tsx'
+export { AttendanceKiosk, PinPad, type KioskMarkInput } from './AttendanceKiosk.tsx'
+export { CheckOutConfirm, ShiftControl, checkOutPrompt, checkedOutMessage, useNow } from './AttendanceCheckOut.tsx'
 export {
   dayLabel,
+  elapsedHours,
   formatHours,
   istTime,
+  istTime12,
+  kioskTile,
+  markedByText,
   monthDays,
   monthLabel,
   monthRows,
   monthTotals,
+  openShift,
   shiftMonth,
   statusText,
   type AttendanceDay,
@@ -16,6 +23,10 @@ export {
   type AttendanceStatus,
   type AttendanceTotals,
   type DayStatus,
+  type KioskAction,
+  type KioskList,
+  type KioskPerson,
+  type KioskToday,
   type MyAttendance,
 } from './attendance.ts'
 export { Badge, type BadgeTone } from './Badge.tsx'
@@ -28,6 +39,8 @@ export { Icon, type IconName } from './Icon.tsx'
 export { Page, PageLayout } from './Page.tsx'
 export { PwaStatus } from './PwaStatus.tsx'
 export { SaveBar } from './SaveBar.tsx'
+export { NotificationChips, NotificationSwitches, NotificationsBell, NotificationsPrompt } from './SecurityAlerts.tsx'
+export { currentPushEndpoint, type NotificationAudience } from './securityAlerts.ts'
 export { Banner, EmptyState, ErrorState, FullPageState, LoadingState, Skeleton, type BannerTone } from './States.tsx'
 export { Pagination, SkeletonRows, TableEmptyRow, TableScroll } from './Table.tsx'
 export { Tabs, type TabItem } from './Tabs.tsx'

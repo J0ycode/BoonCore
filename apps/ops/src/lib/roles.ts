@@ -10,9 +10,12 @@ export type RoleFormValues = {
   active: boolean
   locationIds: number[]
   password: string
+  /** New attendance PIN; empty keeps the current one. Editing only. */
+  attendancePin: string
+  clearAttendancePin: boolean
 }
 
-export type RoleFormField = 'name' | 'username' | 'email' | 'password'
+export type RoleFormField = 'name' | 'username' | 'email' | 'password' | 'attendancePin'
 
 /** Body for POST/PATCH /ops/staff. `currentPassword` is added by the caller when `sensitive` is true. */
 export type StaffChanges = {
@@ -23,12 +26,17 @@ export type StaffChanges = {
   active?: boolean
   locationIds?: number[]
   password?: string
+  /** 4-6 digits to set, null to clear. */
+  attendancePin?: string | null
 }
 
 export type RoleFormResult = {
   /** Fields to send: everything for a new user, only what changed for an existing one. */
   changes: StaffChanges
-  /** Login ID, role or password change, deactivation, or a new account: needs your password and signs them out. */
+  /**
+   * Login ID, role or password change, deactivation, or a new account: needs your password and signs them out.
+   * An attendance PIN change also needs your password but keeps their sessions.
+   */
   sensitive: boolean
   problems: Partial<Record<RoleFormField, string>>
 }
@@ -36,6 +44,9 @@ export type RoleFormResult = {
 /** Same rule as the API and the login form: 3-64 of a-z 0-9 . _ - @, stored lowercase. */
 const LOGIN_ID = /^[a-z0-9._@-]{3,64}$/
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const PIN = /^\d{4,6}$/
+/** Roles that mark attendance and so can have a kiosk PIN. */
+export const hasPinRole = (role: StaffRole) => role === 'STAFF' || role === 'STORE_STAFF'
 
 export const emptyRoleForm = (): RoleFormValues => ({
   name: '',
@@ -45,6 +56,8 @@ export const emptyRoleForm = (): RoleFormValues => ({
   active: true,
   locationIds: [],
   password: '',
+  attendancePin: '',
+  clearAttendancePin: false,
 })
 
 export const roleFormFrom = (s: Staff): RoleFormValues => ({
@@ -55,6 +68,8 @@ export const roleFormFrom = (s: Staff): RoleFormValues => ({
   active: s.active,
   locationIds: s.locations.map((l) => l.id),
   password: '',
+  attendancePin: '',
+  clearAttendancePin: false,
 })
 
 const sameIds = (a: number[], b: number[]) => {
@@ -77,6 +92,10 @@ export function diffRoleForm(original: Staff | undefined, values: RoleFormValues
   if (!original && !values.password) problems.password = 'Set a password for the new user'
   else if (values.password && values.password.length < 6) problems.password = 'Password must be at least 6 characters'
   else if (values.password.length > 200) problems.password = 'Password must be at most 200 characters'
+  if (values.attendancePin && !PIN.test(values.attendancePin)) problems.attendancePin = 'PIN must be 4 to 6 digits'
+  else if ((values.attendancePin || values.clearAttendancePin) && !hasPinRole(values.role)) {
+    problems.attendancePin = 'Only staff and store staff have an attendance PIN'
+  }
 
   if (!original) {
     return {
@@ -94,8 +113,14 @@ export function diffRoleForm(original: Staff | undefined, values: RoleFormValues
   if (values.active !== original.active) changes.active = values.active
   if (!sameIds(locationIds, original.locations.map((l) => l.id))) changes.locationIds = locationIds
   if (values.password) changes.password = values.password
+  if (values.attendancePin) changes.attendancePin = values.attendancePin
+  else if (values.clearAttendancePin && original.hasAttendancePin) changes.attendancePin = null
   const sensitive =
-    changes.username !== undefined || changes.role !== undefined || changes.password !== undefined || changes.active === false
+    changes.username !== undefined ||
+    changes.role !== undefined ||
+    changes.password !== undefined ||
+    changes.active === false ||
+    changes.attendancePin !== undefined
   return { changes, sensitive, problems }
 }
 

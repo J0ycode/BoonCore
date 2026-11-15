@@ -1,8 +1,11 @@
+import argon2 from "argon2";
 import { Prisma, type AttendanceStatus, type StaffRole } from "../../generated/prisma/client.js";
 import { allowedLocationIds } from "../../lib/access.js";
 import { istDayStart } from "../../lib/istTime.js";
 import { prisma } from "../../lib/prisma.js";
+import { RateLimiter } from "../../lib/rateLimit.js";
 import { HttpError } from "../../middleware/error.js";
+import { posSettings } from "../pos/service.js";
 import type { PendingQuery, ReportQuery, ReviewBody } from "./schema.js";
 
 type Staff = { id: number; role: StaffRole };
@@ -73,6 +76,9 @@ const recordSelect = {
   reviewedAt: true,
   location: { select: { id: true, name: true, code: true } },
   reviewedBy: { select: { name: true } },
+  markedVia: true,
+  markedFromApp: true,
+  markedBy: { select: { name: true } },
 } as const;
 
 type RecordRow = Prisma.AttendanceGetPayload<{ select: typeof recordSelect }>;
@@ -88,6 +94,9 @@ const toRecord = (r: RecordRow) => ({
   reviewNote: r.reviewNote,
   reviewedAt: r.reviewedAt?.toISOString() ?? null,
   reviewerName: r.reviewedBy?.name ?? null,
+  markedVia: r.markedVia,
+  markedByName: r.markedBy?.name ?? null,
+  markedFromApp: r.markedFromApp,
   location: r.location,
 });
 
@@ -134,13 +143,22 @@ export async function staffMonth(userId: number, month = istYmd().slice(0, 7)) {
 }
 
 /** Check in for today (IST) only, once a day, at one of the staff member's marking locations. */
-export async function checkIn(staff: Staff, locationId: number, note: string | null | undefined) {
+export async function checkIn(staff: Staff, locationId: number, note: string | null | undefined, app: string | null = null) {
   if (!(MARKING_ROLES as readonly StaffRole[]).includes(staff.role)) throw new HttpError(403, "Owners do not mark attendance");
   const locations = await markingLocations(staff);
   if (!locations.some((l) => l.id === locationId)) throw new HttpError(403, "You cannot mark attendance at this location");
   try {
     const row = await prisma.attendance.create({
-      data: { userId: staff.id, date: dbDate(istYmd()), locationId, checkInAt: new Date(), note: note ?? null },
+      data: {
+        userId: staff.id,
+        date: dbDate(istYmd()),
+        locationId,
+        checkInAt: new Date(),
+        note: note ?? null,
+        markedById: staff.id,
+        markedVia: "self",
+        markedFromApp: app,
+      },
       select: recordSelect,
     });
     return toRecord(row);
@@ -152,18 +170,177 @@ export async function checkIn(staff: Staff, locationId: number, note: string | n
   }
 }
 
-/** Check out of today's record: once, after check-in, and only while it is still pending review. */
-export async function checkOut(staff: Staff, note: string | null | undefined) {
-  const today = await prisma.attendance.findUnique({ where: { userId_date: { userId: staff.id, date: dbDate(istYmd()) } } });
-  if (!today) throw new HttpError(409, "Check in first");
-  if (today.status !== "PENDING") throw new HttpError(409, "This day has already been reviewed");
-  // The guard in the where clause makes a double tap check out only once.
+const todayRecord = (userId: number) =>
+  prisma.attendance.findUnique({ where: { userId_date: { userId, date: dbDate(istYmd()) } } });
+
+/** Checks out a pending record once; the guard in the where clause makes a double tap check out only once. */
+async function finishDay(id: number, note: string | null | undefined, alreadyDone: string) {
   const done = await prisma.attendance.updateMany({
-    where: { id: today.id, checkOutAt: null, status: "PENDING" },
+    where: { id, checkOutAt: null, status: "PENDING" },
     data: { checkOutAt: new Date(), ...(note ? { note } : {}) },
   });
-  if (done.count === 0) throw new HttpError(409, "You have already checked out today");
-  return toRecord(await prisma.attendance.findUniqueOrThrow({ where: { id: today.id }, select: recordSelect }));
+  if (done.count === 0) throw new HttpError(409, alreadyDone);
+  return toRecord(await prisma.attendance.findUniqueOrThrow({ where: { id }, select: recordSelect }));
+}
+
+/** Check out of today's record: once, after check-in, and only while it is still pending review. */
+export async function checkOut(staff: Staff, note: string | null | undefined) {
+  const today = await todayRecord(staff.id);
+  if (!today) throw new HttpError(409, "Check in first");
+  if (today.status !== "PENDING") throw new HttpError(409, "This day has already been reviewed");
+  return finishDay(today.id, note, "You have already checked out today");
+}
+
+// ---- Kiosk: one signed-in staff login marks attendance for colleagues on a shared device ----
+
+/** Wrong-PIN guard: 5 tries per person per 15 minutes, whoever is at the kiosk. */
+export const kioskPinLimiter = new RateLimiter(5, 15 * 60_000);
+
+const initialsOf = (name: string) => {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const letters = words.length > 1 ? [words[0], words[words.length - 1]] : words;
+  return letters.map((w) => w.charAt(0).toUpperCase()).join("") || "?";
+};
+
+/**
+ * Throws 403 unless the signed-in caller may work at `locationId`. STAFF: their allowed shops. Everyone else: any
+ * active shop or warehouse. Returns the location.
+ */
+export async function assertKioskLocation(caller: Staff, locationId: number) {
+  const location = await prisma.location.findFirst({
+    where: { id: locationId, active: true, type: { in: ["STORE", "WAREHOUSE"] } },
+    select: { id: true, name: true, code: true, type: true },
+  });
+  const ids = location && (await allowedLocationIds(caller));
+  if (!location || (ids && !ids.includes(locationId))) throw new HttpError(403, "You do not have access to this shop");
+  return location;
+}
+
+/** People who can be marked at a location: active STAFF assigned to it or to no shop (shops only), and active STORE_STAFF. */
+export async function kioskList(caller: Staff, locationId: number) {
+  const location = await assertKioskLocation(caller, locationId);
+  const staffWhere: Prisma.UserWhereInput[] =
+    location.type === "STORE"
+      ? [
+          { role: "STAFF", locations: { some: { locationId } } },
+          { role: "STAFF", locations: { none: {} } },
+        ]
+      : [];
+  const [users, settings] = await Promise.all([
+    prisma.user.findMany({
+      where: { active: true, OR: [...staffWhere, { role: "STORE_STAFF" }] },
+      select: { id: true, name: true, role: true, attendancePinHash: true },
+      orderBy: { name: "asc" },
+    }),
+    posSettings(),
+  ]);
+  const rows = await prisma.attendance.findMany({
+    where: { userId: { in: users.map((u) => u.id) }, date: dbDate(istYmd()) },
+    select: { userId: true, status: true, checkInAt: true, checkOutAt: true },
+  });
+  const byUser = new Map(rows.map((r) => [r.userId, r]));
+  return {
+    location: { id: location.id, name: location.name, code: location.code },
+    requirePin: settings.attendanceRequirePin,
+    people: users.map((u) => {
+      const r = byUser.get(u.id);
+      return {
+        id: u.id,
+        name: u.name,
+        initials: initialsOf(u.name),
+        role: u.role,
+        hasPin: u.attendancePinHash !== null,
+        today: r ? { status: r.status, checkInAt: r.checkInAt.toISOString(), checkOutAt: r.checkOutAt?.toISOString() ?? null } : null,
+      };
+    }),
+  };
+}
+
+export type KioskTarget = {
+  id: number;
+  name: string;
+  role: StaffRole;
+  attendancePinHash: string | null;
+  /** Where today's record (if any) was checked in. */
+  todayLocationId: number | null;
+};
+
+/** The person being marked: an active STAFF or STORE_STAFF account. */
+export async function kioskTarget(userId: number): Promise<KioskTarget> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true,
+      name: true,
+      role: true,
+      active: true,
+      attendancePinHash: true,
+      attendance: { where: { date: dbDate(istYmd()) }, select: { locationId: true } },
+    },
+  });
+  if (!user || !user.active) throw new HttpError(404, "Staff member not found");
+  if (!(MARKING_ROLES as readonly StaffRole[]).includes(user.role)) throw new HttpError(403, "Owners do not mark attendance");
+  return {
+    id: user.id,
+    name: user.name,
+    role: user.role,
+    attendancePinHash: user.attendancePinHash,
+    todayLocationId: user.attendance[0]?.locationId ?? null,
+  };
+}
+
+/** When the POS setting asks for it, checks the target's own PIN. Off: the PIN is ignored. */
+async function assertPin(target: KioskTarget, pin: string | undefined) {
+  if (!(await posSettings()).attendanceRequirePin) return;
+  if (!target.attendancePinHash) {
+    throw new HttpError(409, `${target.name} has no attendance PIN yet. Ask a developer to set one on the Roles page.`);
+  }
+  if (!pin) throw new HttpError(400, "Enter the attendance PIN");
+  kioskPinLimiter.consume(`pin:${target.id}`);
+  if (!(await argon2.verify(target.attendancePinHash, pin))) throw new HttpError(403, "Wrong PIN");
+}
+
+type KioskMark = { note?: string | null; pin?: string; app: string | null };
+
+/** Kiosk check-in: the self check-in rules for the target, plus the caller must be allowed at the location. */
+export async function kioskCheckIn(caller: Staff, target: KioskTarget, locationId: number, input: KioskMark) {
+  await assertKioskLocation(caller, locationId);
+  if (!(await markingLocations(target)).some((l) => l.id === locationId)) {
+    throw new HttpError(403, `${target.name} cannot mark attendance at this location`);
+  }
+  await assertPin(target, input.pin);
+  try {
+    const row = await prisma.attendance.create({
+      data: {
+        userId: target.id,
+        date: dbDate(istYmd()),
+        locationId,
+        checkInAt: new Date(),
+        note: input.note ?? null,
+        markedById: caller.id,
+        markedVia: "kiosk",
+        markedFromApp: input.app,
+      },
+      select: recordSelect,
+    });
+    return toRecord(row);
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      throw new HttpError(409, `${target.name} has already checked in today`);
+    }
+    throw err;
+  }
+}
+
+/** Kiosk check-out of the target's record for today; the caller must be allowed where they checked in. */
+export async function kioskCheckOut(caller: Staff, target: KioskTarget, input: KioskMark) {
+  const today = await todayRecord(target.id);
+  if (!today) throw new HttpError(409, `${target.name} has not checked in today`);
+  await assertKioskLocation(caller, today.locationId);
+  if (today.status !== "PENDING") throw new HttpError(409, "This day has already been reviewed");
+  if (today.checkOutAt) throw new HttpError(409, `${target.name} has already checked out today`);
+  await assertPin(target, input.pin);
+  return finishDay(today.id, input.note, `${target.name} has already checked out today`);
 }
 
 /** Pending records for the approvals queue, oldest first. */
@@ -222,7 +399,15 @@ export async function monthlyReport(query: ReportQuery) {
   });
   const rows = await prisma.attendance.findMany({
     where: { userId: { in: users.map((u) => u.id) }, date: range },
-    select: { userId: true, date: true, status: true, checkInAt: true, checkOutAt: true },
+    select: {
+      userId: true,
+      date: true,
+      status: true,
+      checkInAt: true,
+      checkOutAt: true,
+      markedVia: true,
+      markedBy: { select: { name: true } },
+    },
   });
   const today = istYmd();
   return {
@@ -241,6 +426,10 @@ export async function monthlyReport(query: ReportQuery) {
         active: u.active,
         joinedOn: istYmd(u.createdAt),
         cells: Object.fromEntries(records.map((r) => [r.date, r.status])) as Record<string, AttendanceStatus>,
+        /** Days marked from a kiosk: date to the name of who marked it (null when that account was deleted). */
+        kiosk: Object.fromEntries(
+          rows.filter((r) => r.userId === u.id && r.markedVia === "kiosk").map((r) => [ymdOf(r.date), r.markedBy?.name ?? null]),
+        ) as Record<string, string | null>,
         summary: summarise(month, records, today, istYmd(u.createdAt)),
       };
     }),

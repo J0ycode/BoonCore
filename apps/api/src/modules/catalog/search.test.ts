@@ -21,6 +21,7 @@ async function product(slug: string, name: string, sku: string, isActive = true)
       slug,
       name,
       description: "Search fixture",
+      websiteStatus: "LIVE",
       price: 49_900,
       mrp: 49_900,
       isActive,
@@ -121,7 +122,7 @@ describe("public cache invalidation", () => {
     const agent = request.agent(app);
     await agent.post("/api/admin/auth/login").send({ username, password }).expect(200);
     await agent
-      .put(`/api/admin/products/${p.id}`)
+      .put(`/api/admin/store-products/${p.id}`)
       .send({
         name: "Srch Cache",
         categoryId,

@@ -12,6 +12,7 @@ import {
   dayLabel,
   formatHours,
   istTime,
+  markedByText,
   monthLabel,
   monthRows,
   shiftMonth,
@@ -100,6 +101,7 @@ export function StaffAttendancePage() {
                     <th scope="col" className="px-3 py-2 font-medium">Out</th>
                     <th scope="col" className="px-3 py-2 font-medium">Hours</th>
                     <th scope="col" className="px-3 py-2 font-medium">Location</th>
+                    <th scope="col" className="px-3 py-2 font-medium">Marked</th>
                     <th scope="col" className="px-3 py-2 font-medium">Notes</th>
                     <th scope="col" className="px-3 py-2 font-medium">Reviewed</th>
                   </tr>
@@ -115,6 +117,7 @@ export function StaffAttendancePage() {
                       <td className="px-3 py-2">{d.record?.checkOutAt ? istTime(d.record.checkOutAt) : '—'}</td>
                       <td className="px-3 py-2">{d.record?.checkOutAt ? formatHours(d.record.hours) : '—'}</td>
                       <td className="px-3 py-2">{d.record?.location.name ?? ''}</td>
+                      <td className="px-3 py-2 text-ink/70">{d.record ? markedByText(d.record) : ''}</td>
                       <td className="px-3 py-2 text-ink/70">
                         {d.record && [d.record.note && `Staff: ${d.record.note}`, d.record.reviewNote && `Owner: ${d.record.reviewNote}`].filter(Boolean).join(' · ')}
                       </td>

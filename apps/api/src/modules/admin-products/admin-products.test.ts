@@ -50,7 +50,7 @@ describe("admin products", () => {
   });
 
   it("creates a product with an inline subcategory, zero stock and the cheapest active price", async () => {
-    const res = await agent.post("/api/admin/products").send({
+    const res = await agent.post("/api/admin/store-products").send({
       name: "p4prod-Cotton Romper",
       newSubcategory: { name: "p4prod-Rompers", parentId: topCategoryId },
       variants: [
@@ -61,11 +61,11 @@ describe("admin products", () => {
     });
     expect(res.status).toBe(201);
     const p = res.body.product;
-    expect(p).toMatchObject({ slug: "p4prod-cotton-romper", gender: "UNISEX", price: 49_900, mrp: 69_900 });
+    expect(p).toMatchObject({ slug: "p4prod-cotton-romper", gender: "UNISEX", price: 49_900, mrp: 69_900, websiteStatus: "NOT_LISTED" });
     expect(p.category).toMatchObject({ parentId: topCategoryId });
     expect(p.variants.every((v: { stock: number }) => v.stock === 0)).toBe(true);
 
-    const update = await agent.put(`/api/admin/products/${p.id}`).send({
+    const update = await agent.put(`/api/admin/store-products/${p.id}`).send({
       name: "p4prod-Cotton Romper",
       categoryId: p.category.id,
       variants: [
@@ -80,15 +80,15 @@ describe("admin products", () => {
 
   it("keeps slugs unique", async () => {
     const body = { name: "p4prod-Twin Bib", categoryId: topCategoryId };
-    const a = await agent.post("/api/admin/products").send({ ...body, variants: [variant("P4PROD-BIB-A", 100, 100)] });
-    const b = await agent.post("/api/admin/products").send({ ...body, variants: [variant("P4PROD-BIB-B", 100, 100)] });
+    const a = await agent.post("/api/admin/store-products").send({ ...body, variants: [variant("P4PROD-BIB-A", 100, 100)] });
+    const b = await agent.post("/api/admin/store-products").send({ ...body, variants: [variant("P4PROD-BIB-B", 100, 100)] });
     expect(a.body.product.slug).toBe("p4prod-twin-bib");
     expect(b.body.product.slug).toBe("p4prod-twin-bib-2");
   });
 
   it("rejects a subcategory whose parent is not top-level", async () => {
     const sub = await prisma.category.create({ data: { name: "p4prod-Sub", slug: "p4prod-sub", parentId: topCategoryId } });
-    const res = await agent.post("/api/admin/products").send({
+    const res = await agent.post("/api/admin/store-products").send({
       name: "p4prod-Bad Parent",
       newSubcategory: { name: "p4prod-Nested", parentId: sub.id },
       variants: [variant("P4PROD-BAD-1", 100, 100)],
@@ -99,7 +99,7 @@ describe("admin products", () => {
 
   it("rejects an image whose bytes are not an image, accepts a real PNG and deletes it", async () => {
     const created = await agent
-      .post("/api/admin/products")
+      .post("/api/admin/store-products")
       .send({ name: "p4prod-Image Test", categoryId: topCategoryId, variants: [variant("P4PROD-IMG-1", 100, 100)] });
     const id = created.body.product.id;
 
@@ -123,9 +123,10 @@ describe("admin products", () => {
 
   it("stores renditions, exposes them in the catalog and deletes them with the image", async () => {
     const created = await agent
-      .post("/api/admin/products")
+      .post("/api/admin/store-products")
       .send({ name: "p4prod-Rendition Test", categoryId: topCategoryId, variants: [variant("P4PROD-REN-1", 100, 100)] });
     const { id, slug } = created.body.product;
+    await agent.patch(`/api/admin/products/${id}/status`).send({ websiteStatus: "LIVE" }).expect(200);
     const jpeg = await sharp({ create: { width: 1000, height: 800, channels: 3, background: "#e8c4b8" } }).jpeg().toBuffer();
 
     const res = await agent.post(`/api/admin/products/${id}/images`).attach("images", jpeg, { filename: "a.jpg", contentType: "image/jpeg" });
@@ -152,20 +153,16 @@ describe("admin products", () => {
     expect(res.body.items[0]).toMatchObject({ totalStock: 0, thumbnail: null });
   });
 
-  it("total stock and the low-stock filter count only website (WEB) stock", async () => {
+  it("total stock and the low-stock filter use the pooled website stock (all physical locations minus the reserve)", async () => {
     const created = await agent
-      .post("/api/admin/products")
+      .post("/api/admin/store-products")
       .send({ name: "p4prod web stock", categoryId: topCategoryId, variants: [variant("p4prod-web-001", 10_000, 10_000)] })
       .expect(201);
     const variantId = created.body.product.variants[0].id;
-    const [main, web] = await Promise.all(
-      ["MAIN", "WEB"].map((code) => prisma.location.findUniqueOrThrow({ where: { code }, select: { id: true } })),
-    );
-    for (const [locationId, delta] of [[web.id, 5], [main.id, 1]]) {
-      await agent.post("/api/admin/inventory/adjust").send({ locationId, variantId, delta, reason: "RECEIVE" }).expect(200);
-    }
+    const main = await prisma.location.findUniqueOrThrow({ where: { code: "MAIN" }, select: { id: true } });
+    await agent.post("/api/admin/inventory/adjust").send({ locationId: main.id, variantId, delta: 9, reason: "RECEIVE" }).expect(200);
     const list = await agent.get("/api/admin/products").query({ q: "p4prod-web" }).expect(200);
-    expect(list.body.items[0]).toMatchObject({ totalStock: 5 });
+    expect(list.body.items[0]).toMatchObject({ totalStock: 7, websiteReserve: 2, webLowStock: false });
     const low = await agent.get("/api/admin/products").query({ q: "p4prod-web", lowStock: "true" }).expect(200);
     expect(low.body.total).toBe(0);
   });

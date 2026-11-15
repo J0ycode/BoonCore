@@ -1,0 +1,22 @@
+                                   TAX INVOICE                              ORIGINAL FOR RECIPIENT
+SRI GANESH BABY TRADERS
+14/220 Market Road, Broadway
+Ernakulam, Kerala 682031
+GSTIN/UIN: 32AABCS1234F1Z0                         Invoice No.                Dated
+State Name : Kerala, Code : 32                     GBT/1045/26-27             12-Nov-2026
+Phone: 98470 12345   E-Mail: sales@sriganeshbaby.in
+Buyer (Bill to)
+Boon Baby
+Kaloor, Kochi
+Sl    Description of Goods                 HSN/SAC     Quantity     Rate     per    Disc %       Amount
+1     Cotton Jabla Set 0-3M (Pack of 3)    61112000      12 PCS    150.00    PCS                1,800.00
+2     Baby Romper Full Sleeve 3-6M         61112000       6 PCS    240.00    PCS     5          1,368.00
+3     Muslin Swaddle 100x100cm             63049190      10 PCS    185.00    PCS                1,850.00
+      Organic cotton, assorted prints
+                                                                                               5,018.00
+      CGST @ 2.5%                                                                                125.45
+      SGST @ 2.5%                                                                                125.45
+      Round Off                                                                                    0.10
+      Total                                                28 PCS                            ₹ 5,269.00
+Amount Chargeable (in words): Indian Rupees Five Thousand Two Hundred Sixty Nine Only
+E. & O.E

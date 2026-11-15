@@ -1,7 +1,13 @@
 import { request } from './api.ts'
 
 /** POS settings and per-shop quick items: GET/PUT /api/admin/pos/settings and /favourites. */
-export type PosSettings = { maxLineDiscountPct: number; maxBillDiscountPct: number; roundOff: boolean }
+export type PosSettings = {
+  maxLineDiscountPct: number
+  maxBillDiscountPct: number
+  roundOff: boolean
+  /** Kiosk attendance (marking a colleague) asks for that colleague's PIN. */
+  attendanceRequirePin: boolean
+}
 export type PosItem = { variantId: number; productName: string; label: string; sku: string; price: number; quantity: number }
 export type PosShop = { id: number; name: string; code: string }
 

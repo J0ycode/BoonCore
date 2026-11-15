@@ -7,7 +7,8 @@ import { RateLimiter } from "../../lib/rateLimit.js";
 import { nextNumber } from "../../lib/sequence.js";
 import { applyStockChange } from "../../lib/stock.js";
 import { HttpError } from "../../middleware/error.js";
-import type { Approval, Denominations, ExchangeBody, ReturnBody, SaleBody, SalesQuery, SettingsBody } from "./schema.js";
+import { dayCash, expectedCashFor, openingSuggestion } from "./cash.js";
+import type { Approval, Denominations, ExchangeBody, OpenBody, ReturnBody, SaleBody, SalesQuery, SettingsBody } from "./schema.js";
 
 type Tx = Prisma.TransactionClient;
 interface Staff {
@@ -39,14 +40,16 @@ const SETTING_KEYS = {
   maxLineDiscountPct: "posMaxLineDiscountPct",
   maxBillDiscountPct: "posMaxBillDiscountPct",
   roundOff: "posRoundOff",
+  attendanceRequirePin: "attendanceRequirePin",
 } as const satisfies Record<keyof SettingsBody, string>;
 
 /** Used until an owner saves the POS settings. */
-export const DEFAULT_POS_SETTINGS: SettingsBody = { maxLineDiscountPct: 5, maxBillDiscountPct: 5, roundOff: true };
+export const DEFAULT_POS_SETTINGS: SettingsBody = { maxLineDiscountPct: 5, maxBillDiscountPct: 5, roundOff: true, attendanceRequirePin: false };
 
 /**
  * Global till settings in the Setting table. STAFF may give at most maxLineDiscountPct off a line's list price and
  * maxBillDiscountPct off the bill; more needs OWNER/DEVELOPER approval. roundOff rounds totals to the nearest rupee.
+ * attendanceRequirePin makes kiosk attendance (marking for a colleague) ask for that colleague's PIN.
  */
 export async function posSettings(db: Tx = prisma): Promise<SettingsBody> {
   const rows = await db.setting.findMany({ where: { key: { in: Object.values(SETTING_KEYS) } } });
@@ -60,6 +63,7 @@ export async function posSettings(db: Tx = prisma): Promise<SettingsBody> {
     maxLineDiscountPct: pct(SETTING_KEYS.maxLineDiscountPct, DEFAULT_POS_SETTINGS.maxLineDiscountPct),
     maxBillDiscountPct: pct(SETTING_KEYS.maxBillDiscountPct, DEFAULT_POS_SETTINGS.maxBillDiscountPct),
     roundOff: (value(SETTING_KEYS.roundOff) ?? String(DEFAULT_POS_SETTINGS.roundOff)) === "true",
+    attendanceRequirePin: value(SETTING_KEYS.attendanceRequirePin) === "true",
   };
 }
 
@@ -670,7 +674,7 @@ export const countDenominations = (d: Denominations) =>
 
 export async function dayReport(locationId: number, day = istYmd()) {
   const shop = await requireShop(prisma, locationId);
-  const [report, closed, opened, extra] = await Promise.all([
+  const [report, closed, opened, extra, cash] = await Promise.all([
     buildReport(prisma, locationId, day),
     prisma.posDayClose.findUnique({ where: { locationId_day: { locationId, day } } }),
     prisma.posDayOpen.findUnique({ where: { locationId_day: { locationId, day } } }),
@@ -678,6 +682,7 @@ export async function dayReport(locationId: number, day = istYmd()) {
       where: { locationId, order: { createdAt: dayRange(day) } },
       _sum: { roundOff: true, exchangeCredit: true },
     }),
+    dayCash(prisma, locationId, day),
   ]);
   const openingFloat = opened?.openingFloat ?? 0;
   return {
@@ -688,25 +693,56 @@ export async function dayReport(locationId: number, day = istYmd()) {
       roundOff: extra._sum.roundOff ?? 0,
       exchangeCredit: extra._sum.exchangeCredit ?? 0,
       openingFloat,
-      expectedCash: openingFloat + report.cashInDrawer,
+      ...cash.totals,
+      expectedCash: expectedCashFor(openingFloat, report.cashInDrawer, cash.totals),
     },
+    cashEntries: cash.entries,
     opened,
     closed,
   };
 }
 
-/** Sets the day's opening float; it can be corrected until the day is closed. */
-export async function openDay(locationId: number, day: string | undefined, openingFloat: number, staff: Staff) {
+/** The suggested float for a day (carried from the last closed day) and whether it is already opened. */
+export async function openingState(locationId: number, day = istYmd()) {
+  await requireShop(prisma, locationId);
+  const [suggestion, opened] = await Promise.all([
+    openingSuggestion(prisma, locationId, day),
+    prisma.posDayOpen.findUnique({ where: { locationId_day: { locationId, day } } }),
+  ]);
+  return { day, suggestion, opened };
+}
+
+/**
+ * Sets the day's opening float; it can be corrected until the day is closed. A MANUAL amount equal to the carry-over
+ * is stored as CARRIED; a different one needs a reason. Without any closed day before, the float is MANUAL.
+ */
+export async function openDay(
+  locationId: number,
+  day: string | undefined,
+  { openingFloat, floatSource, overrideReason }: Pick<OpenBody, "openingFloat" | "floatSource" | "overrideReason">,
+  staff: Staff,
+) {
   const ymd = day ?? istYmd();
   if (ymd > istYmd()) throw new HttpError(400, "Cannot open a future day");
   await prisma.$transaction(async (tx) => {
     await requireShop(tx, locationId);
     const closed = await tx.posDayClose.findUnique({ where: { locationId_day: { locationId, day: ymd } }, select: { id: true } });
     if (closed) throw new HttpError(409, "This day is already closed for this shop");
+    const suggestion = await openingSuggestion(tx, locationId, ymd);
+    let float: { openingFloat: number; floatSource: "CARRIED" | "MANUAL"; carriedFromDay: string | null; overrideReason: string | null };
+    if (floatSource === "CARRIED" || (suggestion && openingFloat === suggestion.amount)) {
+      if (!suggestion) throw new HttpError(409, "There is no closed day to carry the float from. Enter it by hand.");
+      float = { openingFloat: suggestion.amount, floatSource: "CARRIED", carriedFromDay: suggestion.fromDay, overrideReason: null };
+    } else {
+      if (suggestion && !overrideReason) {
+        throw new HttpError(400, `Give a reason for changing the float carried from ${suggestion.fromDay}`, { overrideReasonRequired: true });
+      }
+      float = { openingFloat: openingFloat ?? 0, floatSource: "MANUAL", carriedFromDay: null, overrideReason: suggestion ? overrideReason! : null };
+    }
     await tx.posDayOpen.upsert({
       where: { locationId_day: { locationId, day: ymd } },
-      create: { locationId, day: ymd, openingFloat, openedById: staff.id, openedByName: staff.name },
-      update: { openingFloat, openedById: staff.id, openedByName: staff.name, openedAt: new Date() },
+      create: { locationId, day: ymd, ...float, openedById: staff.id, openedByName: staff.name },
+      update: { ...float, openedById: staff.id, openedByName: staff.name, openedAt: new Date() },
     });
   });
   return dayReport(locationId, ymd);
@@ -727,12 +763,14 @@ export async function closeDay(
       const report = await buildReport(tx, locationId, ymd);
       const opened = await tx.posDayOpen.findUnique({ where: { locationId_day: { locationId, day: ymd } } });
       const openingFloat = opened?.openingFloat ?? 0;
-      const expectedCash = openingFloat + report.cashInDrawer;
+      const { totals } = await dayCash(tx, locationId, ymd);
+      const expectedCash = expectedCashFor(openingFloat, report.cashInDrawer, totals);
       const countedCash = denominations ? countDenominations(denominations) : null;
       await tx.posDayClose.create({
         data: {
           ...report,
           openingFloat,
+          ...totals,
           expectedCash,
           countedCash,
           variance: countedCash === null ? null : countedCash - expectedCash,

@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { istDayStart } from "../../lib/istTime.js";
 import { prisma } from "../../lib/prisma.js";
-import { ONLINE_LOCATION_CODE } from "../../lib/stock.js";
+import { WEBSITE_LOW_STOCK } from "../admin-products/service.js";
 
 /** Mounted at /api/admin/dashboard behind requireStaff (see app.ts). Contract: docs/contracts/phase4-5.md. */
 export const adminDashboardRouter = Router();
@@ -17,9 +17,9 @@ adminDashboardRouter.get("/summary", async (_req, res) => {
       _sum: { total: true },
       _count: { _all: true },
     }),
-    prisma.inventoryLevel.count({
-      // The website admin dashboard counts website stock only; the store system handles the other locations.
-      where: { quantity: { lte: prisma.inventoryLevel.fields.lowStockThreshold }, location: { code: ONLINE_LOCATION_CODE } },
+    // Sizes of live products whose pooled website stock is low.
+    prisma.productVariant.count({
+      where: { isActive: true, stock: { lte: WEBSITE_LOW_STOCK }, product: { isActive: true, websiteStatus: "LIVE" } },
     }),
     prisma.otpRequest.count({ where: { expiresAt: { gt: now }, sentAt: null } }),
   ]);

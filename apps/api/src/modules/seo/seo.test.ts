@@ -53,6 +53,7 @@ beforeAll(async () => {
     data: {
       name: "Seo Muslin Swaddle",
       slug: `${PREFIX}swaddle`,
+      websiteStatus: "LIVE",
       description: "Breathable organic cotton muslin swaddle that keeps newborns snug and cool through the night.",
       price: 49_900,
       mrp: 59_900,
@@ -65,6 +66,7 @@ beforeAll(async () => {
     data: {
       name: 'Evil </script><script>alert("x")</script> Bib',
       slug: `${PREFIX}evil`,
+      websiteStatus: "LIVE",
       description: "<b>bold</b> & more",
       price: 10_000,
       mrp: 10_000,

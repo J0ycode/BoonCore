@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { useSearchParams } from 'react-router'
 import { Banner, Button, Dialog, LoadingState } from '@boon/ui'
 import { useShop, useSignOut } from '../../components/Layout.tsx'
 import { Receipt } from '../../components/Receipt.tsx'
@@ -38,7 +38,9 @@ import {
   type SaleInput,
 } from '../../lib/pos.ts'
 import { SHORTCUT_HELP, shortcutFor, type FocusContext, type TillAction } from '../../lib/shortcuts.ts'
+import { OpeningFloat } from '../day/OpeningFloat.tsx'
 import { BillGrid } from './BillGrid.tsx'
+import { CashDrawerDialog } from './CashDrawer.tsx'
 import { cleanPhone, CustomerBox, phoneValid } from './CustomerBox.tsx'
 import {
   ApprovalDialog,
@@ -57,7 +59,7 @@ import { ScanBar } from './ScanBar.tsx'
 import { StatusBar, useOnline } from './StatusBar.tsx'
 import { SummaryPanel } from './SummaryPanel.tsx'
 
-type DialogKind = null | 'help' | 'held' | 'line' | 'approval' | 'counter' | 'reprint' | 'confirmNew'
+type DialogKind = null | 'help' | 'held' | 'line' | 'approval' | 'counter' | 'reprint' | 'confirmNew' | 'cash'
 type Done = { orderNo: string; receipt: ReceiptData | null; change: number; refund: number; refundMethod: PaymentMethod | null }
 
 const discountToText = (d: BillDiscount | undefined) => (!d ? '' : d.type === 'FLAT' ? String(d.value / 100) : String(d.value))
@@ -385,6 +387,8 @@ export function TillPage() {
         return setQty(selectedIndex, (lines[selectedIndex]?.qty ?? 0) - 1)
       case 'removeLine':
         return removeLine(selectedIndex)
+      case 'cash':
+        return setDialog('cash')
     }
   }
 
@@ -428,18 +432,22 @@ export function TillPage() {
         onEditCounter={() => setDialog('counter')}
         onToggleReturn={toggleReturn}
         onReprint={() => setDialog('reprint')}
+        onCash={() => setDialog('cash')}
         onSignOut={() => signOut.mutate()}
       />
 
       <main id="main" className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(360px,400px)] gap-3 p-3 xl:grid-cols-[minmax(0,1fr)_460px]">
         <div className="flex min-h-0 flex-col gap-3">
           {showDayBanner && (
-            <Banner tone="warning">
-              Opening float not entered for today.{' '}
-              <Link to="/day" className="font-semibold underline">
-                Enter float
-              </Link>
-            </Banner>
+            <section aria-label="Opening float" className="rounded-lg border border-warning/30 bg-warning-bg px-3 py-2.5">
+              <OpeningFloat
+                shopId={shop.id}
+                day={today}
+                opened={null}
+                compact
+                onSaved={(d) => queryClient.setQueryData(['pos', 'day', shop.id, today], d)}
+              />
+            </section>
           )}
           {returnMode && (
             <ReturnPanel
@@ -625,6 +633,7 @@ export function TillPage() {
           </Button>
         </div>
       </Dialog>
+      <CashDrawerDialog open={dialog === 'cash'} onClose={() => { setDialog(null); focusScan() }} shop={shop} user={user} day={today} />
       <PrintCopy data={printData} />
     </div>
   )

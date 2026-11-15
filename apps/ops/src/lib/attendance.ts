@@ -11,6 +11,8 @@ export type ReportStaff = {
   active: boolean
   joinedOn: string
   cells: Record<string, AttendanceStatus>
+  /** Days marked from a kiosk: date to who marked it. */
+  kiosk: Record<string, string | null>
   summary: AttendanceTotals
 }
 

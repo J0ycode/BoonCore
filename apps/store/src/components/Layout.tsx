@@ -1,13 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Navigate, Outlet, useLocation } from 'react-router'
 import { AppShell, ErrorState, FullPageState, LoadingState, roleLabel, type IconName } from '@boon/ui'
-import { canManageStock, canMarkAttendance } from '../lib/access.ts'
+import { canManageStock } from '../lib/access.ts'
 import { fetchMe, logout, meQueryKey } from '../lib/api.ts'
+import { canManagePurchases } from '../lib/purchases.ts'
+import { ShiftCheckOut } from './ShiftCheckOut.tsx'
 
 /** `manage` entries are hidden from read-only (STAFF) users. */
 const nav: { to: string; label: string; icon: IconName; end?: boolean; manage: boolean }[] = [
   { to: '/', label: 'Stock', icon: 'stock', end: true, manage: false },
   { to: '/low-stock', label: 'Low stock', icon: 'lowStock', manage: false },
+  { to: '/products', label: 'Products', icon: 'products', manage: true },
   { to: '/transfers', label: 'Transfers', icon: 'transfer', manage: true },
   { to: '/movements', label: 'History', icon: 'history', manage: true },
   { to: '/locations', label: 'Locations', icon: 'location', manage: true },
@@ -53,13 +56,17 @@ export function Layout() {
           id: 'main',
           items: [
             ...nav.filter((item) => canManage || !item.manage),
-            ...(canMarkAttendance(me.data) ? [{ to: '/attendance', label: 'Attendance', icon: 'check' as const }] : []),
+            // Dealer bills are owner/developer only (the API returns 403 to everyone else).
+            ...(canManagePurchases(me.data) ? [{ to: '/purchase-bills', label: 'Purchase bills', icon: 'receipt' as const }] : []),
+            { to: '/attendance', label: 'Attendance', icon: 'check' as const },
           ],
         },
       ]}
       user={{ name: me.data.name, role: roleLabel(me.data.role) }}
       onLogout={() => signOut.mutate()}
       loggingOut={signOut.isPending}
+      notifications={me.data.role === 'DEVELOPER' ? 'developer' : me.data.role === 'OWNER' ? 'owner' : undefined}
+      topBarExtra={<ShiftCheckOut user={me.data} />}
     >
       <Outlet />
     </AppShell>

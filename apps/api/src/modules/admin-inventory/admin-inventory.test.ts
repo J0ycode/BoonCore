@@ -3,6 +3,7 @@ import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../../app.js";
 import { prisma } from "../../lib/prisma.js";
+import { syncWebsiteStock } from "../../lib/stock.js";
 import { loginIpLimiter } from "../admin/routes.js";
 
 // Integration tests against the dev database. Every row created here is prefixed p4inv- / P4INV- and removed again.
@@ -90,12 +91,13 @@ describe("admin inventory", () => {
     expect(res.status).toBe(409);
   });
 
-  it("does not let the website location be renamed or deactivated, and keeps its ONLINE type", async () => {
+  it("keeps the old website location out of use: no edits, adjustments or transfers", async () => {
     const web = { name: "Website", code: "WEB", type: "STORE" };
-    expect((await agent.put(`/api/admin/inventory/locations/${webId}`).send({ ...web, active: false })).status).toBe(409);
-    expect((await agent.put(`/api/admin/inventory/locations/${webId}`).send({ ...web, code: "WEB2" })).status).toBe(409);
-    const edited = await agent.put(`/api/admin/inventory/locations/${webId}`).send(web).expect(200);
-    expect(edited.body).toMatchObject({ code: "WEB", type: "ONLINE", active: true });
+    expect((await agent.put(`/api/admin/inventory/locations/${webId}`).send(web)).status).toBe(409);
+    const adjust = { locationId: webId, variantId: v.a, delta: 1, reason: "RECEIVE" };
+    expect((await agent.post("/api/admin/inventory/adjust").send(adjust)).status).toBe(409);
+    const transfer = { fromLocationId: mainId, toLocationId: webId, items: [{ variantId: v.a, qty: 1 }] };
+    expect((await agent.post("/api/admin/inventory/transfers").send(transfer)).status).toBe(400);
   });
 
   it("refuses to create an ONLINE location", async () => {
@@ -103,17 +105,17 @@ describe("admin inventory", () => {
     expect(res.status).toBe(400);
   });
 
-  it("adjusting WEB mirrors ProductVariant.stock and writes a movement", async () => {
+  it("adjusting MAIN updates the pooled website stock (minus the reserve) and writes a movement", async () => {
     await agent
       .post("/api/admin/inventory/adjust")
-      .send({ locationId: webId, variantId: v.a, delta: 10, reason: "RECEIVE", note: "p4inv delivery" })
+      .send({ locationId: mainId, variantId: v.a, delta: 10, reason: "RECEIVE", note: "p4inv delivery" })
       .expect(200);
     const set = await agent
       .post("/api/admin/inventory/adjust")
-      .send({ locationId: webId, variantId: v.a, setTo: 7, reason: "ADJUST" })
+      .send({ locationId: mainId, variantId: v.a, setTo: 7, reason: "ADJUST" })
       .expect(200);
     expect(set.body.quantity).toBe(7);
-    expect(await stockOf(v.a)).toBe(7);
+    expect(await stockOf(v.a)).toBe(5);
 
     const log = await agent.get(`/api/admin/inventory/movements?variantId=${v.a}`).expect(200);
     expect(log.body.items.map((m: { delta: number; reason: string }) => [m.delta, m.reason])).toEqual([
@@ -123,22 +125,29 @@ describe("admin inventory", () => {
     expect(log.body.items[1].user.name).toBe("P4 Inventory");
   });
 
-  it("adjusting MAIN does not change ProductVariant.stock", async () => {
-    await agent
-      .post("/api/admin/inventory/adjust")
-      .send({ locationId: mainId, variantId: v.a, delta: 10, reason: "RECEIVE" })
-      .expect(200);
+  it("keeps the reserve back for the shops, and a reserve of 0 sells everything online", async () => {
+    await agent.post("/api/admin/inventory/adjust").send({ locationId: mainId, variantId: v.a, delta: 3, reason: "RECEIVE" }).expect(200);
     expect(await levelOf(v.a, mainId)).toBe(10);
-    expect(await stockOf(v.a)).toBe(7);
+    expect(await stockOf(v.a)).toBe(8);
+    await prisma.$transaction(async (tx) => {
+      await tx.product.update({ where: { slug: SLUG }, data: { websiteReserve: 0 } });
+      await syncWebsiteStock(tx, [v.a]);
+    });
+    expect(await stockOf(v.a)).toBe(10);
+    await prisma.$transaction(async (tx) => {
+      await tx.product.update({ where: { slug: SLUG }, data: { websiteReserve: 2 } });
+      await syncWebsiteStock(tx, [v.a]);
+    });
+    expect(await stockOf(v.a)).toBe(8);
   });
 
   it("rejects an adjustment below zero with 409 and leaves stock unchanged", async () => {
     const res = await agent
       .post("/api/admin/inventory/adjust")
-      .send({ locationId: webId, variantId: v.a, delta: -8, reason: "ADJUST" });
+      .send({ locationId: mainId, variantId: v.a, delta: -11, reason: "ADJUST" });
     expect(res.status).toBe(409);
-    expect(await levelOf(v.a, webId)).toBe(7);
-    expect(await stockOf(v.a)).toBe(7);
+    expect(await levelOf(v.a, mainId)).toBe(10);
+    expect(await stockOf(v.a)).toBe(8);
   });
 
   it("validates the adjust body", async () => {
@@ -159,13 +168,14 @@ describe("admin inventory", () => {
 
     await agent.post(`/api/admin/inventory/transfers/${id}/send`).expect(200);
     expect(await levelOf(v.a, mainId)).toBe(6);
-    expect(await stockOf(v.a)).toBe(7);
+    // Stock in transit is at no location, so the website cannot sell it.
+    expect(await stockOf(v.a)).toBe(4);
     expect((await agent.post(`/api/admin/inventory/transfers/${id}/send`)).status).toBe(409);
 
     const received = await agent.post(`/api/admin/inventory/transfers/${id}/receive`).expect(200);
     expect(received.body.status).toBe("RECEIVED");
     expect(await levelOf(v.a, storeId)).toBe(4);
-    expect(await stockOf(v.a)).toBe(7);
+    expect(await stockOf(v.a)).toBe(8);
     expect((await agent.post(`/api/admin/inventory/transfers/${id}/cancel`)).status).toBe(409);
 
     const moves = await prisma.stockMovement.findMany({ where: { refType: "transfer", refId: id }, orderBy: { id: "asc" } });
@@ -201,18 +211,11 @@ describe("admin inventory", () => {
     expect(await levelOf(v.a, mainId)).toBe(6);
   });
 
-  it("a transfer from MAIN to WEB adds to ProductVariant.stock when received", async () => {
-    const created = await agent
-      .post("/api/admin/inventory/transfers")
-      .send({ fromLocationId: mainId, toLocationId: webId, items: [{ variantId: v.a, qty: 5 }] })
-      .expect(201);
-    const id = created.body.id;
-    await agent.post(`/api/admin/inventory/transfers/${id}/send`).expect(200);
+  it("a shop's stock counts towards the website once received", async () => {
+    await agent.post("/api/admin/inventory/adjust").send({ locationId: mainId, variantId: v.a, delta: -5, reason: "ADJUST" }).expect(200);
     expect(await levelOf(v.a, mainId)).toBe(1);
-    expect(await stockOf(v.a)).toBe(7);
-    await agent.post(`/api/admin/inventory/transfers/${id}/receive`).expect(200);
-    expect(await levelOf(v.a, webId)).toBe(12);
-    expect(await stockOf(v.a)).toBe(12);
+    expect(await levelOf(v.a, storeId)).toBe(4);
+    expect(await stockOf(v.a)).toBe(3);
   });
 
   it("lists low-stock rows and edits the threshold", async () => {

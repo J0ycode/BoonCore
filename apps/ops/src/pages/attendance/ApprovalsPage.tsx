@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { Banner, Button, ButtonLink, Card, EmptyState, ErrorState, Field, Input, LoadingState, Page, Select, TableScroll, dayLabel, formatHours, istTime } from '@boon/ui'
+import { Banner, Button, ButtonLink, Card, EmptyState, ErrorState, Field, Input, LoadingState, Page, Select, TableScroll, dayLabel, formatHours, istTime, markedByText } from '@boon/ui'
 import { errorMessage, nextParams } from '../../components/shared.tsx'
 import { attendanceQueryKey, fetchPending, reviewAttendance } from '../../lib/attendance.ts'
 import { fetchLocations, locationsQueryKey, roleLabel } from '../../lib/ops.ts'
@@ -122,6 +122,7 @@ export function ApprovalsPage() {
                     <th scope="col" className="px-4 py-2 font-medium">Staff</th>
                     <th scope="col" className="px-4 py-2 font-medium">Location</th>
                     <th scope="col" className="px-4 py-2 font-medium">In / out</th>
+                    <th scope="col" className="px-4 py-2 font-medium">Marked</th>
                     <th scope="col" className="px-4 py-2 font-medium">Note</th>
                     <th scope="col" className="px-4 py-2 font-medium"><span className="sr-only">Actions</span></th>
                   </tr>
@@ -148,6 +149,7 @@ export function ApprovalsPage() {
                       <td className="whitespace-nowrap px-4 py-2">
                         {istTime(i.checkInAt)} – {i.checkOutAt ? `${istTime(i.checkOutAt)} (${formatHours(i.hours)})` : 'not checked out'}
                       </td>
+                      <td className="px-4 py-2 text-ink/70">{markedByText(i)}</td>
                       <td className="px-4 py-2 text-ink/70">{i.note ?? ''}</td>
                       <td className="whitespace-nowrap px-4 py-2">
                         <Button size="sm" disabled={review.isPending} onClick={() => review.mutate({ ids: [i.id], status: 'APPROVED' })}>

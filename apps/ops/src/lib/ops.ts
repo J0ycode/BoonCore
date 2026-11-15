@@ -24,6 +24,8 @@ export type Staff = {
   /** App the last login came from: shop, admin, store, pos, ops or other. */
   lastLoginApp: string | null
   lastSeenAt: string | null
+  /** Whether an attendance kiosk PIN is set. The PIN itself is never returned. */
+  hasAttendancePin: boolean
   locations: LocationRef[]
 }
 

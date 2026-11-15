@@ -18,7 +18,7 @@ const percent = z.number().int().min(0).max(100);
 const count = z.number().int().min(0).max(100_000);
 
 /** OWNER/DEVELOPER credentials typed at the till to approve a discount beyond the staff cap. Verified server-side. */
-const approval = z.object({ username: z.string().trim().toLowerCase().min(3).max(64), password: z.string().min(1).max(200) });
+export const approval = z.object({ username: z.string().trim().toLowerCase().min(3).max(64), password: z.string().min(1).max(200) });
 
 export const orderNoParam = z.object({ orderNo: z.string().trim().min(1).max(40) });
 
@@ -87,6 +87,8 @@ export const settingsBody = z.object({
   maxLineDiscountPct: percent,
   maxBillDiscountPct: percent,
   roundOff: z.boolean(),
+  /** Kiosk attendance needs the person's own PIN. Left out by older clients: saved as off. */
+  attendanceRequirePin: z.boolean().default(false),
 });
 
 export const locationQuery = z.object({ locationId: queryId });
@@ -101,7 +103,22 @@ export const favouritesBody = z.object({
 
 export const dayQuery = z.object({ locationId: queryId, day: ymd.optional() });
 
-export const openBody = z.object({ locationId: positiveId, day: ymd.optional(), openingFloat: paise });
+/**
+ * CARRIED takes the float from the last closed day's counted cash (the client's amount is ignored). MANUAL needs
+ * openingFloat, and an overrideReason when it differs from an available carry-over.
+ */
+export const openBody = z
+  .object({
+    locationId: positiveId,
+    day: ymd.optional(),
+    openingFloat: paise.optional(),
+    floatSource: z.enum(["CARRIED", "MANUAL"]).default("MANUAL"),
+    overrideReason: optionalText(300),
+  })
+  .refine((b) => b.floatSource === "CARRIED" || b.openingFloat !== undefined, {
+    message: "Enter the opening float",
+    path: ["openingFloat"],
+  });
 
 /** Counted notes by face value in rupees, plus the coin total in paise. */
 export const denominations = z.object({
@@ -128,3 +145,4 @@ export type ExchangeBody = z.infer<typeof exchangeBody>;
 export type SettingsBody = z.infer<typeof settingsBody>;
 export type Denominations = z.infer<typeof denominations>;
 export type Approval = z.infer<typeof approval>;
+export type OpenBody = z.infer<typeof openBody>;

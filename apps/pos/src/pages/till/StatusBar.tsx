@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router'
 import { Icon, roleLabel } from '@boon/ui'
+import { ShiftCheckOut } from '../../components/ShiftCheckOut.tsx'
 import type { StaffUser } from '../../lib/api.ts'
 import { setShopId } from '../../lib/shop.ts'
 import type { Shop } from '../../lib/pos.ts'
@@ -49,6 +50,7 @@ export function StatusBar({
   onEditCounter,
   onToggleReturn,
   onReprint,
+  onCash,
   onSignOut,
 }: {
   shop: Shop
@@ -59,6 +61,7 @@ export function StatusBar({
   onEditCounter: () => void
   onToggleReturn: () => void
   onReprint: () => void
+  onCash: () => void
   onSignOut: () => void
 }) {
   const online = useOnline()
@@ -106,7 +109,10 @@ export function StatusBar({
           </div>
         )}
       </dl>
-      <nav aria-label="Till" className="ml-auto flex flex-wrap items-center gap-1">
+      <div className="ml-auto">
+        <ShiftCheckOut user={user} tone="dark" />
+      </div>
+      <nav aria-label="Till" className="flex flex-wrap items-center gap-1">
         <Link to="/sales" className={linkClass}>
           <Icon name="receipt" className="size-4" /> Sales
         </Link>
@@ -116,11 +122,12 @@ export function StatusBar({
         <Link to="/day" className={linkClass}>
           <Icon name="dayClose" className="size-4" /> Day close
         </Link>
-        {user.role === 'STAFF' && (
-          <Link to="/attendance" className={linkClass}>
-            <Icon name="check" className="size-4" /> Attendance
-          </Link>
-        )}
+        <Link to="/attendance" className={linkClass}>
+          <Icon name="check" className="size-4" /> Attendance
+        </Link>
+        <button type="button" onClick={onCash} aria-keyshortcuts="Shift+F3" className={linkClass}>
+          <Icon name="till" className="size-4" /> Cash
+        </button>
         <button type="button" onClick={onReprint} className={linkClass}>
           <Icon name="download" className="size-4" /> Reprint last
         </button>

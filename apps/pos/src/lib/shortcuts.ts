@@ -16,6 +16,7 @@ export type TillAction =
   | 'qtyUp'
   | 'qtyDown'
   | 'removeLine'
+  | 'cash'
 
 /**
  * Where focus is: 'typing' in any text field, 'scanEmpty' in the empty scan box (nothing typed yet), or 'none'.
@@ -47,10 +48,12 @@ const LINE_KEYS: Record<string, TillAction> = {
   Delete: 'removeLine',
 }
 
-export type KeyLike = { key: string; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean }
+export type KeyLike = { key: string; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; shiftKey?: boolean }
 
 export function shortcutFor(e: KeyLike, focus: FocusContext): TillAction | null {
   if (e.ctrlKey || e.metaKey || e.altKey) return null
+  // Plain F3 stays with the browser (find next); Shift+F3 opens the cash drawer.
+  if (e.key === 'F3') return e.shiftKey ? 'cash' : null
   const fn = FUNCTION_KEYS[e.key]
   if (fn) return fn
   if (focus === 'typing') return null
@@ -61,6 +64,7 @@ export function shortcutFor(e: KeyLike, focus: FocusContext): TillAction | null 
 export const SHORTCUT_HELP: { key: string; label: string; action: TillAction }[] = [
   { key: 'F1', label: 'Help', action: 'help' },
   { key: 'F2', label: 'Search', action: 'search' },
+  { key: 'Shift+F3', label: 'Cash', action: 'cash' },
   { key: 'F4', label: 'Qty', action: 'qty' },
   { key: 'F5', label: 'Price', action: 'price' },
   { key: 'F6', label: 'Discount', action: 'discount' },

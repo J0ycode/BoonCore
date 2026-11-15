@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import {
   dayLabel,
+  elapsedHours,
   formatHours,
   istTime,
   monthLabel,
@@ -11,6 +12,7 @@ import {
   type DayStatus,
   type MyAttendance,
 } from './attendance.ts'
+import { CheckOutConfirm, useNow } from './AttendanceCheckOut.tsx'
 import { Badge, type BadgeTone } from './Badge.tsx'
 import { Button } from './Button.tsx'
 import { Card } from './Card.tsx'
@@ -44,13 +46,17 @@ type AttendancePortalProps = {
   busy: boolean
   /** Message from a failed check-in or check-out. */
   actionError: string | null
+  /** The signed-in person's name, for the check-out confirm ("Check out Priya at 6:03 pm?"). */
+  name?: string
 }
 
 /** The staff member's own attendance: today's check-in/out and a month of days with totals. Used by the POS and store app. */
 export function AttendancePortal(props: AttendancePortalProps) {
-  const { month, onMonthChange, data, loading, loadError, onRetry, busy, actionError } = props
+  const { month, onMonthChange, data, loading, loadError, onRetry, busy, actionError, name } = props
   const [locationChoice, setLocationChoice] = useState<number | null>(null)
   const [note, setNote] = useState('')
+  const [confirming, setConfirming] = useState(false)
+  const now = useNow()
 
   if (loading) return <LoadingState label="Loading attendance…" />
   if (loadError || !data) return <ErrorState onRetry={onRetry} />
@@ -100,16 +106,41 @@ export function AttendancePortal(props: AttendancePortalProps) {
               </form>
             )
           ) : (
-            <div className="flex flex-wrap items-center gap-3 text-sm">
-              <AttendanceBadge status={today.status} />
-              <span>
-                In {istTime(today.checkInAt)} at {today.location.name}
-                {today.checkOutAt && ` · Out ${istTime(today.checkOutAt)} · ${formatHours(today.hours)}`}
-              </span>
+            <div className="space-y-3">
+              {today.checkOutAt && (
+                <Banner tone="success">
+                  Checked out at {istTime(today.checkOutAt)} · {formatHours(today.hours)} worked. The owner approves the day.
+                </Banner>
+              )}
+              <div className="flex flex-wrap items-center gap-3 text-sm">
+                <AttendanceBadge status={today.status} />
+                <span>
+                  In {istTime(today.checkInAt)} at {today.location.name}
+                  {today.checkOutAt && ` · Out ${istTime(today.checkOutAt)} · ${formatHours(today.hours)}`}
+                  {!today.checkOutAt && ` · ${formatHours(elapsedHours(today.checkInAt, now))} so far`}
+                </span>
+              </div>
               {!today.checkOutAt && today.status === 'PENDING' && (
-                <Button variant="primary" loading={busy} loadingLabel="Checking out…" onClick={() => props.onCheckOut(note)}>
-                  Check out
-                </Button>
+                <>
+                  <Field label="Note (optional)">
+                    <Input value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} />
+                  </Field>
+                  <Button size="lg" variant="primary" icon="check" className="w-full sm:w-auto" loading={busy} loadingLabel="Checking out…" onClick={() => setConfirming(true)}>
+                    Check out now
+                  </Button>
+                  <CheckOutConfirm
+                    open={confirming}
+                    name={name ?? 'yourself'}
+                    checkInAt={today.checkInAt}
+                    busy={busy}
+                    error={null}
+                    onConfirm={() => {
+                      setConfirming(false)
+                      props.onCheckOut(note)
+                    }}
+                    onCancel={() => setConfirming(false)}
+                  />
+                </>
               )}
             </div>
           )}

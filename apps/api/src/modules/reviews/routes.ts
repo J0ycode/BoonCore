@@ -35,7 +35,7 @@ export async function ratingSummary(productId: number) {
 }
 
 const activeProduct = async (slug: string) => {
-  const product = await prisma.product.findFirst({ where: { slug, isActive: true }, select: { id: true } });
+  const product = await prisma.product.findFirst({ where: { slug, isActive: true, websiteStatus: "LIVE" }, select: { id: true } });
   if (!product) throw new HttpError(404, "Product not found");
   return product;
 };

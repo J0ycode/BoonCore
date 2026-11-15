@@ -203,7 +203,7 @@ async function homeMeta(): Promise<PageMeta> {
 
 async function productMeta(slug: string): Promise<PageMeta> {
   const p = await prisma.product.findFirst({
-    where: { slug, isActive: true },
+    where: { slug, isActive: true, websiteStatus: "LIVE" },
     select: {
       id: true,
       name: true,
@@ -459,12 +459,12 @@ export async function sitemapXml(now = new Date()): Promise<string> {
   const [categories, collections, products, pages, posts] = await Promise.all([
     // Top-level categories always; subcategories only once they have something to sell (as in the shop menu).
     prisma.category.findMany({
-      where: { OR: [{ parentId: null }, { products: { some: { isActive: true } } }] },
+      where: { OR: [{ parentId: null }, { products: { some: { isActive: true, websiteStatus: "LIVE" } } }] },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
       select: { slug: true },
     }),
     prisma.collection.findMany({ orderBy: { sortOrder: "asc" }, select: { slug: true } }),
-    prisma.product.findMany({ where: { isActive: true }, orderBy: { id: "asc" }, select: { slug: true, updatedAt: true } }),
+    prisma.product.findMany({ where: { isActive: true, websiteStatus: "LIVE" }, orderBy: { id: "asc" }, select: { slug: true, updatedAt: true } }),
     prisma.cmsPage.findMany({ where: { isPublished: true }, orderBy: { slug: "asc" }, select: { slug: true, updatedAt: true } }),
     prisma.cmsPost.findMany({
       where: { isPublished: true, publishedAt: { lte: now } },

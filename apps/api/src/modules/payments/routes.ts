@@ -7,6 +7,7 @@ import { prisma } from "../../lib/prisma.js";
 import { HttpError } from "../../middleware/error.js";
 import { markOrderPaid, sendOrderConfirmation } from "../orders/service.js";
 import { logSystemActivity } from "../activity/log.js";
+import { notifyInBackground, notifyOrderPaid } from "../security/notify.js";
 import { verifyWebhookSignature } from "./cashfree.js";
 
 const paymentEvent = z.object({
@@ -74,6 +75,10 @@ paymentsRouter.post("/cashfree/webhook", express.raw({ type: "*/*", limit: "1mb"
         : `Cashfree reported a failed or dropped payment for ${orderNo}`,
     });
   }
-  if (result === "paid" && parsed.success) await sendOrderConfirmation(parsed.data.data.order.order_id);
+  if (result === "paid" && parsed.success) {
+    const orderNo = parsed.data.data.order.order_id;
+    notifyInBackground(() => notifyOrderPaid(orderNo));
+    await sendOrderConfirmation(orderNo);
+  }
   res.json({ ok: true });
 });

@@ -7,6 +7,7 @@ import { idParam } from "../../lib/validators.js";
 import { HttpError } from "../../middleware/error.js";
 import { assertCurrentPassword } from "../credentials/reauth.js";
 import { auditRouter, serviceSettingsRouter, vaultRouter } from "../credentials/routes.js";
+import { cashReport, cashReportQuery } from "./cashReport.js";
 import { toCsv } from "./csv.js";
 import {
   addNote,
@@ -72,7 +73,9 @@ staff.patch("/:id", async (req, res) => {
   const { id } = idParam.parse(req.params);
   const { currentPassword, ...input } = staffUpdateBody.parse(req.body);
   const { staff: updated, fields, tokenVersion } = await updateStaff(req.staff!, id, input, async () => {
-    if (!currentPassword) throw new HttpError(400, "Enter your password to change the login ID, role or password, or to deactivate");
+    if (!currentPassword) {
+      throw new HttpError(400, "Enter your password to change the login ID, role, password or attendance PIN, or to deactivate");
+    }
     await assertCurrentPassword(req.staff!.id, currentPassword);
   });
   if (fields.length > 0) await audit(req, { action: "staff.update", targetType: "User", targetId: id, fields });
@@ -187,6 +190,34 @@ opsRouter.get("/reports/categories", async (req, res) => {
 
 opsRouter.get("/reports/discounts", async (req, res) => {
   res.json(await discountsReport(rangeQuery.parse(req.query)));
+});
+
+opsRouter.get("/reports/cash", async (req, res) => {
+  res.json(await cashReport(cashReportQuery.parse(req.query)));
+});
+
+opsRouter.get("/reports/cash/export.csv", async (req, res) => {
+  const q = cashReportQuery.parse(req.query);
+  const { entries } = await cashReport(q);
+  const istTime = (d: Date) => d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", hour12: false });
+  const csv = toCsv([
+    ["Day", "Recorded at (IST)", "Shop", "Type", "Category", "Amount (INR)", "Note", "By", "Approved by", "Voided at (IST)", "Voided by", "Void reason"],
+    ...entries.map((e) => [
+      e.day,
+      istTime(e.createdAt),
+      e.shop,
+      e.type,
+      e.categoryLabel,
+      (e.amount / 100).toFixed(2),
+      e.note,
+      e.createdByName,
+      e.approverName,
+      e.voidedAt ? istTime(e.voidedAt) : "",
+      e.voidedByName,
+      e.voidReason,
+    ]),
+  ]);
+  res.type("text/csv").attachment(`cash-${q.from}-to-${q.to}.csv`).send(csv);
 });
 
 opsRouter.get("/reports/stock-value", async (_req, res) => {

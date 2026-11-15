@@ -65,7 +65,9 @@ const safeJson = (value: unknown) =>
 /** Absolute URL on the shop origin for a site path or an already absolute URL. */
 export const absoluteUrl = (pathOrUrl: string) => (/^https?:\/\//i.test(pathOrUrl) ? pathOrUrl : `${publicShopUrl()}${pathOrUrl.startsWith("/") ? "" : "/"}${pathOrUrl}`);
 
-export const defaultImage = () => absoluteUrl("/brand/logo-full.png");
+/** 1200x630 share card (logo on the brand night colour) used for link previews when a page has no image of its own. */
+export const defaultImage = () => absoluteUrl("/brand/og-default.jpg");
+const DEFAULT_IMAGE_SIZE = { width: "1200", height: "630", type: "image/jpeg" } as const;
 /** Square brand logo (512x512) for Organization and Store structured data. */
 export const logoUrl = () => absoluteUrl("/brand/logo-square.png");
 
@@ -116,6 +118,11 @@ function headTags(meta: PageMeta, template: string): string {
     ["og:description", meta.description],
     ["og:image", meta.image],
   ];
+  // Known dimensions let WhatsApp and Facebook render the large preview on the first share.
+  if (meta.image === defaultImage()) {
+    og.push(["og:image:type", DEFAULT_IMAGE_SIZE.type], ["og:image:width", DEFAULT_IMAGE_SIZE.width], ["og:image:height", DEFAULT_IMAGE_SIZE.height]);
+  }
+  og.push(["og:image:alt", meta.title]);
   if (meta.canonical) og.push(["og:url", meta.canonical]);
   for (const [property, content] of og) tags.push(`<meta property="${property}" content="${escapeHtml(content)}" />`);
   for (const [name, content] of [
@@ -123,6 +130,7 @@ function headTags(meta: PageMeta, template: string): string {
     ["twitter:title", meta.title],
     ["twitter:description", meta.description],
     ["twitter:image", meta.image],
+    ["twitter:image:alt", meta.title],
   ]) {
     tags.push(`<meta name="${name}" content="${escapeHtml(content)}" />`);
   }

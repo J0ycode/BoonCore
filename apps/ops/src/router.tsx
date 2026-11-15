@@ -12,6 +12,7 @@ import { StaffAttendancePage } from './pages/attendance/StaffAttendancePage.tsx'
 import { CustomerDetailPage } from './pages/customers/CustomerDetailPage.tsx'
 import { CustomersPage } from './pages/customers/CustomersPage.tsx'
 import { OpsDashboardPage } from './pages/dashboard/OpsDashboardPage.tsx'
+import { CashReportPage } from './pages/reports/CashReportPage.tsx'
 import { ReportsPage } from './pages/reports/ReportsPage.tsx'
 import { RolesPage } from './pages/roles/RolesPage.tsx'
 import { AuditLogPage } from './pages/settings/AuditLogPage.tsx'
@@ -29,6 +30,7 @@ export const router = createBrowserRouter([
       { path: 'customers', element: <CustomersPage /> },
       { path: 'customers/:id', element: <CustomerDetailPage /> },
       { path: 'reports', element: <ReportsPage /> },
+      { path: 'reports/cash', element: <CashReportPage /> },
       { path: 'staff', element: <Navigate to="/roles" replace /> },
       { path: 'attendance', element: <ApprovalsPage /> },
       { path: 'attendance/report', element: <AttendanceReportPage /> },

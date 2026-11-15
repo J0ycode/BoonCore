@@ -1,6 +1,6 @@
 import type { OrderStatus } from "../../generated/prisma/enums.js";
 import { prisma } from "../../lib/prisma.js";
-import { applyStockChange, onlineLocationId } from "../../lib/stock.js";
+import { applyStockChange, returnOnlineStock } from "../../lib/stock.js";
 import { HttpError } from "../../middleware/error.js";
 import { auditDelete, TX_OPTIONS, type Actor, type Tx } from "./common.js";
 
@@ -114,19 +114,15 @@ export async function deleteOrderTx(
 
   if (restock) {
     const pos = order.posSale;
-    const locationId = pos ? pos.locationId : await takenFrom(tx, order.id);
     for (const item of order.items) {
       if (item.variantId === null) continue;
-      await applyStockChange(tx, {
-        variantId: item.variantId,
-        locationId,
-        delta: item.qty,
-        reason: pos ? "POS_SALE_DELETED" : "ORDER_DELETED",
-        refType: "ORDER",
-        refId: order.id,
-        note: `Deleted ${order.orderNo}`,
-        userId: actor.id,
-      });
+      const change = { refType: "ORDER", note: `Deleted ${order.orderNo}`, userId: actor.id };
+      if (pos) {
+        await applyStockChange(tx, { ...change, variantId: item.variantId, locationId: pos.locationId, delta: item.qty, reason: "POS_SALE_DELETED", refId: order.id });
+      } else {
+        // Online orders go back to the locations checkout picked them from.
+        await returnOnlineStock(tx, { ...change, variantId: item.variantId, qty: item.qty, orderId: order.id, reason: "ORDER_DELETED" });
+      }
     }
   }
   // Expiry already gave the coupon use back; every other status still holds it.
@@ -158,15 +154,6 @@ export async function deleteOrderTx(
     },
   });
   return { orderNo: order.orderNo, restocked: restock, unrefundedOnline: info.unrefundedOnline, dayClosed: info.dayClosed, warnings: info.warnings };
-}
-
-/** Online checkout takes stock from WEB and records it against the order; fall back to WEB for older orders. */
-async function takenFrom(tx: Tx, orderId: number) {
-  const taken = await tx.stockMovement.findFirst({
-    where: { refType: "order", refId: orderId, reason: "ONLINE_ORDER" },
-    select: { locationId: true },
-  });
-  return taken?.locationId ?? (await onlineLocationId(tx));
 }
 
 export async function deleteOrder(

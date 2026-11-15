@@ -9,7 +9,9 @@ type Template = { category: ActivityCategory; summary: string; severity?: Activi
 
 /**
  * "METHOD /route/pattern" to category and summary. Placeholders: {actor} {app} {orderNo} {id} {status} {service}
- * {key} {location} {target}. Values only ever come from route params, safe enums or ids, never free text from bodies.
+ * {key} {location} {target} {subject}. Values only ever come from route params, safe enums or ids, never free text from
+ * bodies; {subject} is a staff display name a route loaded from the database (res.locals.activitySubject); {detail} is a
+ * phrase a route built from validated amounts, fixed labels and database names (res.locals.activityDetail).
  */
 export const TEMPLATES: Record<string, Template> = {
   "POST /api/admin/auth/login": {
@@ -47,8 +49,20 @@ export const TEMPLATES: Record<string, Template> = {
     category: "orders",
     summary: "{actor} sent the {key} message for {orderNo}",
   },
-  "POST /api/admin/products": { category: "products", summary: "{actor} created product {id}" },
-  "PUT /api/admin/products/:id": { category: "products", summary: "{actor} edited product {id}" },
+  "POST /api/admin/store-products": { category: "products", summary: "{actor} created product {id} in the store system" },
+  "PUT /api/admin/store-products/:id": { category: "products", summary: "{actor} edited sizes and prices of product {id}" },
+  "POST /api/admin/store-products/send-to-website": { category: "products", summary: "{actor} sent products to the website" },
+  "PUT /api/admin/products/:id": { category: "products", summary: "{actor} edited website content of product {id}" },
+  "PATCH /api/admin/products/:id/status": { category: "products", summary: "{actor} changed website status of product {id}" },
+  "POST /api/admin/products/from-store/:id/accept": {
+    category: "products",
+    summary: "{actor} accepted store submission {id} into the website",
+  },
+  "POST /api/admin/products/from-store/:id/reject": {
+    category: "products",
+    summary: "{actor} rejected store submission {id}",
+    severity: "WARNING",
+  },
   "POST /api/admin/products/:id/images": { category: "products", summary: "{actor} added images to product {id}" },
   "PATCH /api/admin/products/:id/images/order": { category: "products", summary: "{actor} reordered images of product {id}" },
   "DELETE /api/admin/products/:id/images/:imageId": {
@@ -67,8 +81,12 @@ export const TEMPLATES: Record<string, Template> = {
   "POST /api/admin/pos/sales/:orderNo/exchange": { category: "pos", summary: "{actor} processed an exchange on {orderNo}" },
   "POST /api/admin/pos/day/open": { category: "pos", summary: "{actor} opened the POS day" },
   "POST /api/admin/pos/day/close": { category: "pos", summary: "{actor} closed the POS day" },
+  "POST /api/admin/pos/cash": { category: "pos", summary: "{actor} recorded {detail}" },
+  "POST /api/admin/pos/cash/:id/void": { category: "pos", summary: "{actor} voided {detail}", severity: "WARNING" },
   "PUT /api/admin/pos/favourites": { category: "pos", summary: "{actor} edited POS favourites" },
   "PUT /api/admin/pos/settings": { category: "settings", summary: "{actor} saved POS settings" },
+  "POST /api/admin/attendance/kiosk/check-in": { category: "attendance", summary: "{actor} marked {subject} checked in at {location}" },
+  "POST /api/admin/attendance/kiosk/check-out": { category: "attendance", summary: "{actor} marked {subject} checked out at {location}" },
   "POST /api/admin/ops/staff": { category: "staff", summary: "{actor} added staff member {id}", severity: "SECURITY" },
   "PATCH /api/admin/ops/staff/:id": { category: "staff", summary: "{actor} edited staff member {id}", severity: "SECURITY" },
   "POST /api/admin/ops/staff/:id/password": {
@@ -315,6 +333,12 @@ export function buildEntry(req: Request, res: Response, path: string, app: strin
   if (!target && sniffed.productId) target = { type: "Product", id: sniffed.productId };
   const body = req.body as { status?: unknown; locationId?: unknown } | undefined;
   if (!target && Number.isInteger(body?.locationId)) target = { type: "Location", id: String(body!.locationId) };
+  const routeTarget = res.locals.activityTarget as { type?: unknown; id?: unknown } | undefined;
+  if (!target && typeof routeTarget?.type === "string" && typeof routeTarget.id === "string") {
+    target = { type: routeTarget.type, id: routeTarget.id };
+  }
+  const subject = typeof res.locals.activitySubject === "string" ? res.locals.activitySubject : "a colleague";
+  const detail = typeof res.locals.activityDetail === "string" ? res.locals.activityDetail : "a cash drawer entry";
 
   const orderNo = params.orderNo ?? sniffed.orderNo ?? "";
   const bodyStatus = typeof body?.status === "string" && body.status in OrderStatus ? titleCase(body.status) : "a new status";
@@ -326,6 +350,8 @@ export function buildEntry(req: Request, res: Response, path: string, app: strin
       .replace("{status}", bodyStatus)
       .replace("{service}", params.service ?? "")
       .replace("{key}", params.key ?? "")
+      .replace("{subject}", subject)
+      .replace("{detail}", detail)
       .replace("{target}", target ? `${target.type} ${target.id}` : "");
 
   let summary: string;

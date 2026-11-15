@@ -31,8 +31,11 @@ import { ordersRouter } from "./modules/orders/routes.js";
 import { opsRouter } from "./modules/ops/routes.js";
 import { paymentsRouter } from "./modules/payments/routes.js";
 import { posRouter } from "./modules/pos/routes.js";
+import { purchaseBillsRouter } from "./modules/purchase-bills/routes.js";
 import { reviewsRouter } from "./modules/reviews/routes.js";
+import { notificationsRouter, securityRouter } from "./modules/security/routes.js";
 import { seoRouter } from "./modules/seo/routes.js";
+import { storeProductsRouter } from "./modules/store-products/routes.js";
 
 export function createApp() {
   const app = express();
@@ -54,6 +57,9 @@ export function createApp() {
   app.use(express.json({ limit: "1mb" }));
   app.use(cookieParser());
 
+  // Purchase bills and the OCR model cache live in dot-directories of the uploads volume and are never public
+  // (the static handler below also denies dotfiles); bills are served by /api/admin/purchase-bills only.
+  app.use(["/uploads/.bills", "/uploads/.ocr-cache"], notFound);
   // Uploaded product images. Cross-origin so the shop and admin origins can embed them; nosniff stays on via helmet.
   app.use(
     "/uploads",
@@ -83,6 +89,7 @@ export function createApp() {
   // Owner/developer deletes; each route guards itself, so it can sit in front of the module routers.
   app.use("/api/admin", deletesRouter);
   app.use("/api/admin/products", requireStaff, requireRole(...access.catalog), adminProductsRouter);
+  app.use("/api/admin/store-products", requireStaff, requireRole(...access.catalog), storeProductsRouter);
   app.use("/api/admin/inventory", requireStaff, requireRole(...access.stockView), adminInventoryRouter);
   app.use("/api/admin/orders", requireStaff, requireRole(...access.full), adminOrdersRouter);
   app.use("/api/admin/settings", requireStaff, requireRole(...access.full), adminSettingsRouter);
@@ -93,7 +100,11 @@ export function createApp() {
   app.use("/api/admin/activity", requireStaff, requireRole(...access.full), activityRouter);
   app.use("/api/admin/dev", requireStaff, requireRole(...access.dev), adminDevRouter);
   app.use("/api/admin/pos", requireStaff, requireRole(...access.pos), posRouter);
+  // Dealer bills, OCR drafts and stock-in from bills: owner and developer only (store staff never see bills).
+  app.use("/api/admin/purchase-bills", requireStaff, requireRole(...access.full), purchaseBillsRouter);
   app.use("/api/admin/attendance", requireStaff, attendanceRouter);
+  app.use("/api/admin/security", requireStaff, requireRole(...access.admin), securityRouter);
+  app.use("/api/admin/notifications", requireStaff, requireRole(...access.full), notificationsRouter);
   app.use("/api/admin", adminRouter);
   app.use("/api", accountRouter);
   app.use("/api", newsletterRouter);

@@ -28,11 +28,17 @@ const staffSelect = {
   lastLoginAt: true,
   lastLoginApp: true,
   lastSeenAt: true,
+  attendancePinHash: true,
   locations: { select: { location: { select: { id: true, name: true, code: true } } } },
 } satisfies Prisma.UserSelect;
 
 type StaffRow = Prisma.UserGetPayload<{ select: typeof staffSelect }>;
-const toStaff = ({ locations, ...u }: StaffRow) => ({ ...u, locations: locations.map((l) => l.location) });
+/** The PIN hash never leaves the API; callers only learn whether one is set. */
+const toStaff = ({ locations, attendancePinHash, ...u }: StaffRow) => ({
+  ...u,
+  hasAttendancePin: attendancePinHash !== null,
+  locations: locations.map((l) => l.location),
+});
 
 export async function listStaff() {
   const rows = await prisma.user.findMany({ select: staffSelect, orderBy: [{ active: "desc" }, { name: "asc" }] });
@@ -97,7 +103,8 @@ const SENSITIVE = ["username", "role", "password", "active"] as const;
 
 /**
  * Applies only the fields that differ from the stored account. Changing the login ID, role or password, or
- * deactivating, ends every session of that user and first calls `confirm` (the actor's password check).
+ * deactivating, ends every session of that user and first calls `confirm` (the actor's password check). Setting,
+ * changing or clearing the attendance PIN is a credential change too: it calls `confirm` but keeps sessions.
  * Returns the changed field names and, when sessions ended, the new token version.
  */
 export async function updateStaff(
@@ -108,10 +115,18 @@ export async function updateStaff(
 ) {
   const before = await prisma.user.findUnique({
     where: { id },
-    select: { name: true, username: true, email: true, role: true, active: true, locations: { select: { locationId: true } } },
+    select: {
+      name: true,
+      username: true,
+      email: true,
+      role: true,
+      active: true,
+      attendancePinHash: true,
+      locations: { select: { locationId: true } },
+    },
   });
   if (!before) throw new HttpError(404, "Staff member not found");
-  const { locationIds, password, ...rest } = input;
+  const { locationIds, password, attendancePin, ...rest } = input;
   const data = Object.fromEntries(
     Object.entries(rest).filter(([key, value]) => value !== undefined && value !== before[key as keyof typeof rest]),
   ) as typeof rest;
@@ -121,10 +136,19 @@ export async function updateStaff(
   const shopsChanged = !!shops && (shops.length !== current.size || shops.some((l) => !current.has(l)));
   if (shopsChanged) fields.push("locationIds");
   if (password) fields.push("password");
+  // Clearing a PIN that is not set is not a change.
+  const pinChanged = attendancePin !== undefined && (attendancePin !== null || before.attendancePinHash !== null);
+  if (pinChanged) {
+    if (!["STAFF", "STORE_STAFF"].includes(data.role ?? before.role)) {
+      throw new HttpError(400, "Only staff and store staff have an attendance PIN");
+    }
+    fields.push("attendancePin");
+  }
   const endSessions = fields.some((f) => f !== "active" && (SENSITIVE as readonly string[]).includes(f)) || data.active === false;
   if (fields.length === 0) return { staff: await getStaff(id), fields, tokenVersion: null };
-  if (endSessions) await confirm();
+  if (endSessions || pinChanged) await confirm();
   const passwordHash = password ? await argon2.hash(password) : undefined;
+  const pinData = pinChanged ? { attendancePinHash: attendancePin ? await argon2.hash(attendancePin) : null } : {};
 
   let tokenVersion: number | null = null;
   try {
@@ -150,7 +174,12 @@ export async function updateStaff(
       }
       const updated = await tx.user.update({
         where: { id },
-        data: { ...data, ...(passwordHash && { passwordHash }), ...(endSessions && { tokenVersion: { increment: 1 } }) },
+        data: {
+          ...data,
+          ...pinData,
+          ...(passwordHash && { passwordHash }),
+          ...(endSessions && { tokenVersion: { increment: 1 } }),
+        },
         select: { tokenVersion: true },
       });
       if (endSessions) tokenVersion = updated.tokenVersion;

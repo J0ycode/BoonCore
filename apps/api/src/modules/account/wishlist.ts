@@ -28,7 +28,7 @@ export async function getWishlist(customerId: number) {
 }
 
 export async function addToWishlist(customerId: number, productId: number) {
-  const product = await prisma.product.findFirst({ where: { id: productId, isActive: true }, select: { id: true } });
+  const product = await prisma.product.findFirst({ where: { id: productId, isActive: true, websiteStatus: "LIVE" }, select: { id: true } });
   if (!product) throw new HttpError(404, "Product not found");
   await prisma.wishlistItem.upsert({
     where: { customerId_productId: { customerId, productId } },

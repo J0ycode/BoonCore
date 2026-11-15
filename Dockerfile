@@ -28,7 +28,10 @@ RUN DATABASE_URL=postgresql://build:build@localhost:5432/build npm run build -w 
 FROM node:24-slim AS api
 ENV NODE_ENV=production
 # The Prisma CLI (migrate deploy) needs libssl to pick its engine; slim images ship without it.
-RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
+# Purchase bills are read on this server, free and offline: tesseract-ocr (+ English model) for photos, poppler-utils
+# (pdftoppm) to rasterise scanned PDFs, libheif-examples (heif-dec / heif-convert) for iPhone HEIC photos.
+RUN apt-get update && apt-get install -y --no-install-recommends openssl tesseract-ocr tesseract-ocr-eng poppler-utils libheif-examples \
+ && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 # Full node_modules on purpose: the prisma CLI and tsx run migrations, the seed and create-admin from this image.
 COPY --from=build /app/node_modules ./node_modules

@@ -1,8 +1,10 @@
 import { Router } from "express";
 import { access, allowedLocationIds, assertLocationAllowed } from "../../lib/access.js";
 import { audit } from "../../lib/audit.js";
+import { prisma } from "../../lib/prisma.js";
 import { requireRole } from "../../lib/auth.js";
 import { HttpError } from "../../middleware/error.js";
+import * as cash from "./cash.js";
 import {
   closeBody,
   customerQuery,
@@ -19,6 +21,7 @@ import {
   settingsBody,
 } from "./schema.js";
 import * as pos from "./service.js";
+import { notifyInBackground, notifyPosSale } from "../security/notify.js";
 
 /**
  * Mounted at /api/admin/pos behind requireStaff and the pos roles (see app.ts). The shop till: sales, returns,
@@ -76,7 +79,9 @@ posRouter.get("/customers", async (req, res) => {
 posRouter.post("/sales", async (req, res) => {
   const body = saleBody.parse(req.body);
   await assertLocationAllowed(req.staff!, body.locationId);
-  res.status(201).json(await pos.createSale(body, req.staff!, req.ip ?? null));
+  const sale = await pos.createSale(body, req.staff!, req.ip ?? null);
+  notifyInBackground(() => notifyPosSale(sale.orderNo));
+  res.status(201).json(sale);
 });
 
 posRouter.get("/sales", async (req, res) => {
@@ -111,14 +116,54 @@ posRouter.get("/day", async (req, res) => {
   res.json(await pos.dayReport(locationId, day));
 });
 
-posRouter.post("/day/open", async (req, res) => {
-  const { locationId, day, openingFloat } = openBody.parse(req.body);
+posRouter.get("/day/opening-suggestion", async (req, res) => {
+  const { locationId, day } = dayQuery.parse(req.query);
   await assertLocationAllowed(req.staff!, locationId);
-  res.status(201).json(await pos.openDay(locationId, day, openingFloat, req.staff!));
+  res.json(await pos.openingState(locationId, day));
+});
+
+posRouter.post("/day/open", async (req, res) => {
+  const { locationId, day, ...float } = openBody.parse(req.body);
+  await assertLocationAllowed(req.staff!, locationId);
+  const result = await pos.openDay(locationId, day, float, req.staff!);
+  if (result.opened?.overrideReason) {
+    await audit(req, { action: "pos.float_overridden", targetType: "Location", targetId: locationId, fields: ["openingFloat", "overrideReason"] });
+  }
+  res.status(201).json(result);
 });
 
 posRouter.post("/day/close", async (req, res) => {
   const { locationId, day, note, denominations } = closeBody.parse(req.body);
   await assertLocationAllowed(req.staff!, locationId);
   res.status(201).json(await pos.closeDay(locationId, day, note, denominations, req.staff!));
+});
+
+// ---- Cash drawer: expenses, withdrawals, cash in ----
+
+posRouter.get("/cash", async (req, res) => {
+  const { locationId, day } = cash.cashDayQuery.parse(req.query);
+  await assertLocationAllowed(req.staff!, locationId);
+  res.json(await cash.dayCash(prisma, locationId, day ?? cash.todayYmd()));
+});
+
+posRouter.post("/cash", async (req, res) => {
+  const body = cash.cashEntryBody.parse(req.body);
+  await assertLocationAllowed(req.staff!, body.locationId);
+  // argon2 runs before the transaction; only STAFF withdrawals use an approval.
+  const approver =
+    body.approval && cash.withdrawalNeedsApproval(body.type, req.staff!.role) ? await pos.verifyApprover(body.approval) : null;
+  const { entry, phrase } = await cash.addCashEntry(body, req.staff!, approver, req.ip ?? null);
+  await audit(req, { action: `pos.cash_${body.type.toLowerCase()}`, targetType: "PosCashEntry", targetId: entry.id, fields: ["amount", "category"] });
+  res.locals.activityDetail = phrase;
+  res.status(201).json({ entry });
+});
+
+posRouter.post("/cash/:id/void", async (req, res) => {
+  const { id } = cash.cashIdParam.parse(req.params);
+  const { reason } = cash.voidBody.parse(req.body);
+  await assertLocationAllowed(req.staff!, await cash.cashEntryLocationId(id));
+  const { entry, phrase } = await cash.voidCashEntry(id, reason, req.staff!);
+  await audit(req, { action: "pos.cash_voided", targetType: "PosCashEntry", targetId: id, fields: ["voidReason"] });
+  res.locals.activityDetail = phrase;
+  res.json({ entry });
 });

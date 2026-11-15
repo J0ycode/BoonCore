@@ -50,7 +50,7 @@ const cartIdFor = async (customerId: number) =>
 
 export async function setCartItem(customerId: number, variantId: number, qty: number) {
   const variant = await prisma.productVariant.findFirst({
-    where: { id: variantId, product: { isActive: true } },
+    where: { id: variantId, product: { isActive: true, websiteStatus: "LIVE" } },
     select: { stock: true },
   });
   if (!variant) throw new HttpError(404, "Product not available");
@@ -89,7 +89,7 @@ export async function addItemsToCart(
   const { id: cartId } = await tx.cart.upsert({ where: { customerId }, create: { customerId }, update: {}, select: { id: true } });
   const [variants, existing] = await Promise.all([
     tx.productVariant.findMany({
-      where: { id: { in: [...incoming.keys()] }, product: { isActive: true } },
+      where: { id: { in: [...incoming.keys()] }, product: { isActive: true, websiteStatus: "LIVE" } },
       select: { id: true, stock: true },
     }),
     tx.cartItem.findMany({ where: { cartId }, select: { variantId: true, qty: true } }),
