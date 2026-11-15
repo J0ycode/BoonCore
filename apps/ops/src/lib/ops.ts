@@ -1,0 +1,162 @@
+import { request, type StaffRole } from './api.ts'
+
+export const STAFF_ROLES: { value: StaffRole; label: string; hint: string }[] = [
+  { value: 'DEVELOPER', label: 'Developer', hint: 'Full access, including developer accounts.' },
+  { value: 'OWNER', label: 'Owner', hint: 'Full access to every app.' },
+  { value: 'STORE_STAFF', label: 'Store staff', hint: 'Products, website stock and the store system.' },
+  { value: 'STAFF', label: 'Staff', hint: 'The till and a read-only stock view of their shops.' },
+]
+export const roleLabel = (role: StaffRole) => STAFF_ROLES.find((r) => r.value === role)?.label ?? role
+
+export type LocationRef = { id: number; name: string; code: string }
+export type ShopLocation = LocationRef & { type: 'WAREHOUSE' | 'STORE' | 'ONLINE' }
+
+export type Staff = {
+  id: number
+  name: string
+  username: string
+  email: string | null
+  role: StaffRole
+  active: boolean
+  createdAt: string
+  lastLoginAt: string | null
+  /** App the last login came from: shop, admin, store, pos, ops or other. */
+  lastLoginApp: string | null
+  lastSeenAt: string | null
+  locations: LocationRef[]
+}
+
+export type StaffInput = {
+  name: string
+  username: string
+  email: string
+  role: StaffRole
+  active: boolean
+  locationIds: number[]
+}
+
+export const locationsQueryKey = ['ops', 'locations'] as const
+export const staffQueryKey = ['ops', 'staff'] as const
+
+export const fetchLocations = async () =>
+  (await request<{ locations: ShopLocation[] }>('GET', '/ops/locations')).locations
+export const fetchStaff = async () => (await request<{ staff: Staff[] }>('GET', '/ops/staff')).staff
+export const createStaff = async (input: StaffInput & { password: string }) =>
+  (await request<{ staff: Staff }>('POST', '/ops/staff', input)).staff
+export const updateStaff = async (id: number, input: Partial<StaffInput>) =>
+  (await request<{ staff: Staff }>('PATCH', `/ops/staff/${id}`, input)).staff
+export const resetStaffPassword = (id: number, password: string) =>
+  request<void>('POST', `/ops/staff/${id}/password`, { password })
+
+export type Channel = 'ONLINE' | 'POS'
+export const channelLabel = (c: Channel) => (c === 'POS' ? 'Shop (POS)' : 'Website')
+
+export type CustomerRow = {
+  id: number
+  name: string
+  phone: string
+  email: string | null
+  createdAt: string
+  tags: string[]
+  orderCount: number
+  lifetimeValue: number
+  lastOrderAt: string | null
+}
+
+export type CustomerFilters = {
+  q?: string
+  hasOrders?: string
+  channel?: string
+  lastOrderFrom?: string
+  lastOrderTo?: string
+  tag?: string
+}
+
+export type CustomerNote = { id: number; text: string; createdAt: string; user: { id: number; name: string } | null }
+
+export type CustomerDetail = {
+  customer: CustomerRow
+  addresses: {
+    id: number
+    name: string
+    phone: string
+    line1: string
+    line2: string | null
+    landmark: string | null
+    city: string
+    state: string
+    pincode: string
+    isDefault: boolean
+  }[]
+  notes: CustomerNote[]
+  channelTotals: { channel: Channel; orders: number; revenue: number }[]
+  orders: {
+    id: number
+    orderNo: string
+    channel: Channel
+    status: string
+    subtotal: number
+    discount: number
+    total: number
+    createdAt: string
+    itemCount: number
+  }[]
+}
+
+const query = (params: Record<string, string | number | undefined>) => {
+  const q = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') q.set(k, String(v))
+  return q.toString()
+}
+
+/** Download link for the CSV of every customer matching the filters (cookie-authenticated GET). */
+export const customersCsvUrl = (filters: CustomerFilters) => `/api/admin/ops/customers/export.csv?${query(filters)}`
+export const fetchCustomers = (filters: CustomerFilters & { page: number }) =>
+  request<{ customers: CustomerRow[]; total: number; page: number; pageSize: number }>(
+    'GET',
+    `/ops/customers?${query(filters)}`,
+  )
+export const fetchCustomerTags = async () =>
+  (await request<{ tags: { tag: string; count: number }[] }>('GET', '/ops/customers/tags')).tags
+export const fetchCustomer = (id: number) => request<CustomerDetail>('GET', `/ops/customers/${id}`)
+export const addCustomerNote = async (id: number, text: string) =>
+  (await request<{ note: CustomerNote }>('POST', `/ops/customers/${id}/notes`, { text })).note
+export const setCustomerTags = async (id: number, tags: string[]) =>
+  (await request<{ tags: string[] }>('PUT', `/ops/customers/${id}/tags`, { tags })).tags
+
+export type Range = { from: string; to: string; groupBy: 'day' | 'month' }
+
+export type SalesReport = {
+  series: { period: string; online: number; pos: number; revenue: number; orders: number; discount: number }[]
+  byChannel: Record<Channel, { orders: number; revenue: number }>
+  totals: { orders: number; revenue: number; discount: number }
+  byLocation: { locationId: number | null; name: string; orders: number; revenue: number }[]
+}
+export type ProductRow = { productId: number | null; name: string; qty: number; revenue: number }
+export type TopProducts = { byRevenue: ProductRow[]; byQty: ProductRow[] }
+export type CategoryRow = { categoryId: number | null; name: string; qty: number; revenue: number }
+export type DiscountsReport = {
+  totalDiscount: number
+  discountedOrders: number
+  byCode: { code: string | null; orders: number; discount: number }[]
+}
+export type StockValueRow = { locationId: number; name: string; code: string; units: number; value: number; mrpValue: number }
+export type LowStockRow = {
+  location: LocationRef
+  variantId: number
+  sku: string
+  productName: string
+  variantLabel: string
+  quantity: number
+  lowStockThreshold: number
+}
+
+export const fetchSales = (r: Range) => request<SalesReport>('GET', `/ops/reports/sales?${query(r)}`)
+export const fetchTopProducts = (r: Range) => request<TopProducts>('GET', `/ops/reports/top-products?${query(r)}`)
+export const fetchCategories = async (r: Range) =>
+  (await request<{ categories: CategoryRow[] }>('GET', `/ops/reports/categories?${query(r)}`)).categories
+export const fetchDiscounts = (r: Range) => request<DiscountsReport>('GET', `/ops/reports/discounts?${query(r)}`)
+export const fetchStockValue = async () =>
+  (await request<{ locations: StockValueRow[] }>('GET', '/ops/reports/stock-value')).locations
+export const fetchLowStock = async (locationId?: number) =>
+  (await request<{ items: LowStockRow[] }>('GET', `/ops/reports/low-stock?${query({ locationId })}`)).items

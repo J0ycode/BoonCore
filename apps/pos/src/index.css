@@ -1,0 +1,42 @@
+@import "tailwindcss";
+@import "@boon/ui/styles.css";
+
+/* Scan the shared component package for class names. */
+@source "../../../packages/ui/src";
+
+/* The till keeps its printable receipt copy outside the workspace; it only shows on paper. */
+.print-only {
+  display: none;
+}
+
+/* Receipts and the Z report print on 80 mm thermal paper: only the .print-area is printed, at the roll width. */
+@media print {
+  @page {
+    size: 80mm auto;
+    margin: 0;
+  }
+  body {
+    background: #fff;
+  }
+  body * {
+    visibility: hidden;
+  }
+  .print-only {
+    display: block;
+  }
+  .print-area,
+  .print-area * {
+    visibility: visible;
+  }
+  .print-area {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 80mm;
+    padding: 3mm 4mm;
+    box-shadow: none;
+    font-size: 11px;
+    line-height: 1.35;
+    color: #000;
+  }
+}

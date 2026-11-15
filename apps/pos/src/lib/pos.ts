@@ -1,0 +1,207 @@
+import { request } from './api.ts'
+
+export type PaymentMethod = 'CASH' | 'CARD' | 'UPI'
+export const paymentMethods: { value: PaymentMethod; label: string }[] = [
+  { value: 'CASH', label: 'Cash' },
+  { value: 'CARD', label: 'Card' },
+  { value: 'UPI', label: 'UPI' },
+]
+export const methodLabel = (m: PaymentMethod | null) => paymentMethods.find((x) => x.value === m)?.label ?? '—'
+
+export type Shop = { id: number; name: string; code: string; address: string | null; phone: string | null }
+
+export type ProductHit = {
+  variantId: number
+  productName: string
+  category: string
+  label: string
+  sku: string
+  barcode: string | null
+  price: number
+  mrp: number
+  imageUrl: string | null
+  quantity: number
+}
+
+export type Customer = {
+  id: number
+  name: string
+  phone: string
+  billCount: number
+  totalSpend: number
+  recent: { orderNo: string; createdAt: string; total: number; channel: string }[]
+}
+
+export type Approval = { username: string; password: string }
+
+export type SaleInput = {
+  locationId: number
+  lines: { variantId: number; qty: number; unitPrice?: number }[]
+  discount?: { type: 'FLAT' | 'PERCENT'; value: number }
+  customer?: { phone: string; name?: string }
+  payments: { method: PaymentMethod; amount: number; reference?: string }[]
+  cashTendered?: number
+  approval?: Approval
+}
+
+export type ReturnCondition = 'RESTOCK' | 'DAMAGED'
+export type ReturnInput = {
+  lines: { orderItemId: number; qty: number; condition: ReturnCondition }[]
+  refundMethod: PaymentMethod
+  refundReference?: string
+  reason?: string
+}
+
+export type PosSettings = { maxLineDiscountPct: number; maxBillDiscountPct: number; roundOff: boolean }
+
+export type Receipt = {
+  brand: string
+  orderNo: string
+  createdAt: string
+  shop: Shop
+  cashierName: string
+  approverName: string | null
+  customer: { name: string; phone: string } | null
+  items: { id: number; productName: string; variantLabel: string; sku: string; price: number; mrp: number; qty: number; returnedQty: number }[]
+  subtotal: number
+  discount: number
+  roundOff: number
+  total: number
+  exchangeCredit: number
+  exchangedFrom: string | null
+  payments: { method: PaymentMethod | null; amount: number; reference: string | null }[]
+  cashTendered: number
+  changeGiven: number
+  returns: {
+    number: string
+    createdAt: string
+    refundMethod: PaymentMethod
+    refundAmount: number
+    exchangeAmount: number
+    refundReference: string | null
+    reason: string | null
+    items: { orderItemId: number; qty: number; amount: number; condition: ReturnCondition }[]
+  }[]
+}
+
+export type SaleRow = {
+  orderNo: string
+  createdAt: string
+  total: number
+  itemCount: number
+  customer: { name: string; phone: string } | null
+  methods: PaymentMethod[]
+  refunded: number
+}
+
+export type DayTotals = {
+  locationId: number
+  day: string
+  saleCount: number
+  grossSales: number
+  discounts: number
+  netSales: number
+  cashSales: number
+  cardSales: number
+  upiSales: number
+  returnCount: number
+  refunds: number
+  cashRefunds: number
+  cardRefunds: number
+  upiRefunds: number
+  cashInDrawer: number
+  openingFloat: number
+  expectedCash: number
+}
+
+/** Note counts by face value in rupees, plus the coin total in paise. */
+export type Denominations = Record<'500' | '200' | '100' | '50' | '20' | '10', number> & { coins: number }
+export const NOTE_VALUES = ['500', '200', '100', '50', '20', '10'] as const
+
+/** Counted cash in paise. */
+export const countDenominations = (d: Denominations) =>
+  NOTE_VALUES.reduce((sum, note) => sum + Number(note) * 100 * d[note], 0) + d.coins
+
+export type DayClose = DayTotals & {
+  id: number
+  note: string | null
+  closedByName: string
+  closedAt: string
+  countedCash: number | null
+  variance: number | null
+  denominations: Denominations | null
+}
+export type DayOpen = { openingFloat: number; openedByName: string; openedAt: string }
+export type DayReport = {
+  shop: Shop
+  brand: string
+  report: DayTotals & { roundOff: number; exchangeCredit: number }
+  opened: DayOpen | null
+  closed: DayClose | null
+}
+
+export type SaleResult = { orderNo: string; total: number; roundOff: number; changeGiven: number; approverName: string | null }
+export type ExchangeResult = {
+  returnNumber: string
+  orderNo: string
+  returnedValue: number
+  total: number
+  netPayable: number
+  netRefund: number
+  changeGiven: number
+  receipt: Receipt
+}
+
+const qs = (params: Record<string, string | number | undefined>) => {
+  const search = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') search.set(k, String(v))
+  return search.toString()
+}
+
+export const fetchShops = async () => (await request<{ items: Shop[] }>('GET', '/pos/shops')).items
+
+export const searchProducts = (locationId: number, q: string) =>
+  request<{ items: ProductHit[]; exactVariantId: number | null }>('GET', `/pos/products?${qs({ locationId, q })}`)
+
+export const findCustomer = async (phone: string) =>
+  (await request<{ customer: Customer | null }>('GET', `/pos/customers?${qs({ phone })}`)).customer
+
+export const createSale = (input: SaleInput) => request<SaleResult>('POST', '/pos/sales', input)
+
+export type SalesFilter = { day?: string; q?: string; method?: PaymentMethod; returned?: boolean }
+export const fetchSales = async (locationId: number, { day, q, method, returned }: SalesFilter = {}) =>
+  (await request<{ items: SaleRow[] }>('GET', `/pos/sales?${qs({ locationId, day, q, method, returned: returned ? '1' : undefined })}`)).items
+
+export const fetchReceipt = (orderNo: string) =>
+  request<Receipt>('GET', `/pos/sales/${encodeURIComponent(orderNo)}/receipt`)
+
+export const createReturn = (orderNo: string, input: ReturnInput) =>
+  request<{ number: string; receipt: Receipt }>('POST', `/pos/sales/${encodeURIComponent(orderNo)}/returns`, input)
+
+export const createExchange = (orderNo: string, input: ReturnInput & { sale: SaleInput }) =>
+  request<ExchangeResult>('POST', `/pos/sales/${encodeURIComponent(orderNo)}/exchange`, input)
+
+export const fetchDay = (locationId: number, day?: string) => request<DayReport>('GET', `/pos/day?${qs({ locationId, day })}`)
+
+export const openDay = (locationId: number, day: string, openingFloat: number) =>
+  request<DayReport>('POST', '/pos/day/open', { locationId, day, openingFloat })
+
+export const closeDay = (locationId: number, day: string, note?: string, denominations?: Denominations) =>
+  request<DayReport>('POST', '/pos/day/close', { locationId, day, note, denominations })
+
+export const fetchSettings = () => request<{ settings: PosSettings; nextBillNo: string }>('GET', '/pos/settings')
+
+export const fetchFavourites = async (locationId: number) =>
+  (await request<{ items: ProductHit[] }>('GET', `/pos/favourites?${qs({ locationId })}`)).items
+
+export const shopsQueryKey = ['pos', 'shops'] as const
+export const settingsQueryKey = ['pos', 'settings'] as const
+
+const istDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' })
+/** Today's date in India as YYYY-MM-DD. */
+export const todayIst = () => istDay.format(new Date())
+
+const istDateTime = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })
+export const formatIst = (iso: string) => istDateTime.format(new Date(iso))
+const istTime = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', timeStyle: 'short' })
+export const formatIstTime = (iso: string) => istTime.format(new Date(iso))

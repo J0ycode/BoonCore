@@ -1,0 +1,53 @@
+# One build for the whole monorepo. Targets: `api` (Node server) and `web` (Caddy serving shop, admin, store, pos and ops).
+FROM node:24-slim AS build
+# openssl here too: Prisma picks its engine binaries during `npm ci` by detecting libssl, and must pick the
+# same OpenSSL 3 build the api stage runs with (otherwise `migrate deploy` tries to download one at runtime).
+RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY apps/api/package.json apps/api/
+COPY apps/shop/package.json apps/shop/
+COPY apps/admin/package.json apps/admin/
+COPY apps/store/package.json apps/store/
+COPY apps/pos/package.json apps/pos/
+COPY apps/ops/package.json apps/ops/
+COPY packages/ui/package.json packages/ui/
+COPY packages/dev-dashboard/package.json packages/dev-dashboard/
+RUN npm ci
+COPY tsconfig.base.json ./
+COPY apps ./apps
+COPY packages ./packages
+# prisma generate reads DATABASE_URL from prisma.config.ts but never connects during the build.
+RUN DATABASE_URL=postgresql://build:build@localhost:5432/build npm run build -w @boon/api \
+ && npm run build -w @boon/shop \
+ && npm run build -w @boon/admin \
+ && npm run build -w @boon/store \
+ && npm run build -w @boon/pos \
+ && npm run build -w @boon/ops
+
+FROM node:24-slim AS api
+ENV NODE_ENV=production
+# The Prisma CLI (migrate deploy) needs libssl to pick its engine; slim images ship without it.
+RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+# Full node_modules on purpose: the prisma CLI and tsx run migrations, the seed and create-admin from this image.
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/package.json ./
+COPY --from=build /app/apps/api ./apps/api
+# The SEO renderer serves this shell with per-page head tags for every shop navigation.
+COPY --from=build /app/apps/shop/dist/index.html /app/shop-index.html
+ENV SHOP_INDEX_HTML=/app/shop-index.html
+WORKDIR /app/apps/api
+RUN mkdir -p /data/uploads && chown -R node:node /data
+USER node
+ENV UPLOAD_DIR=/data/uploads
+EXPOSE 4000
+CMD ["node", "dist/server.js"]
+
+FROM caddy:2.10-alpine AS web
+COPY deploy/Caddyfile /etc/caddy/Caddyfile
+COPY --from=build /app/apps/shop/dist /srv/shop
+COPY --from=build /app/apps/admin/dist /srv/admin
+COPY --from=build /app/apps/store/dist /srv/store
+COPY --from=build /app/apps/pos/dist /srv/pos
+COPY --from=build /app/apps/ops/dist /srv/ops

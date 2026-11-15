@@ -1,0 +1,753 @@
+import argon2 from "argon2";
+import { Prisma, type PaymentMethod, type StaffRole } from "../../generated/prisma/client.js";
+import { hasFullAccess } from "../../lib/access.js";
+import { istDateStart, istDayStart } from "../../lib/istTime.js";
+import { prisma } from "../../lib/prisma.js";
+import { RateLimiter } from "../../lib/rateLimit.js";
+import { nextNumber } from "../../lib/sequence.js";
+import { applyStockChange } from "../../lib/stock.js";
+import { HttpError } from "../../middleware/error.js";
+import type { Approval, Denominations, ExchangeBody, ReturnBody, SaleBody, SalesQuery, SettingsBody } from "./schema.js";
+
+type Tx = Prisma.TransactionClient;
+interface Staff {
+  id: number;
+  name: string;
+  role: StaffRole;
+}
+type Approver = { id: number; name: string };
+
+/** Shared customer for sales without a phone number. Not a valid mobile, so nobody can sign in as it. */
+export const WALK_IN_PHONE = "+910000000000";
+const WALK_IN_NAME = "Walk-in customer";
+const DAY_MS = 24 * 3600_000;
+const IST_OFFSET_MS = 330 * 60_000;
+const METHODS: PaymentMethod[] = ["CASH", "CARD", "UPI"];
+
+const pad = (n: number) => String(n).padStart(6, "0");
+const istYmd = (at = new Date()) => new Date(istDayStart(at).getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
+const dayRange = (day: string) => {
+  const start = istDateStart(day);
+  return { gte: start, lt: new Date(start.getTime() + DAY_MS) };
+};
+
+const shopSelect = { id: true, name: true, code: true, address: true, phone: true } as const;
+
+// ---- Settings ----
+
+const SETTING_KEYS = {
+  maxLineDiscountPct: "posMaxLineDiscountPct",
+  maxBillDiscountPct: "posMaxBillDiscountPct",
+  roundOff: "posRoundOff",
+} as const satisfies Record<keyof SettingsBody, string>;
+
+/** Used until an owner saves the POS settings. */
+export const DEFAULT_POS_SETTINGS: SettingsBody = { maxLineDiscountPct: 20, maxBillDiscountPct: 10, roundOff: true };
+
+/**
+ * Global till settings in the Setting table. STAFF may give at most maxLineDiscountPct off a line's list price and
+ * maxBillDiscountPct off the bill; more needs OWNER/DEVELOPER approval. roundOff rounds totals to the nearest rupee.
+ */
+export async function posSettings(db: Tx = prisma): Promise<SettingsBody> {
+  const rows = await db.setting.findMany({ where: { key: { in: Object.values(SETTING_KEYS) } } });
+  const value = (key: string) => rows.find((r) => r.key === key)?.value;
+  const pct = (key: string, fallback: number) => {
+    const raw = value(key);
+    const n = Number(raw);
+    return raw !== undefined && Number.isInteger(n) && n >= 0 && n <= 100 ? n : fallback;
+  };
+  return {
+    maxLineDiscountPct: pct(SETTING_KEYS.maxLineDiscountPct, DEFAULT_POS_SETTINGS.maxLineDiscountPct),
+    maxBillDiscountPct: pct(SETTING_KEYS.maxBillDiscountPct, DEFAULT_POS_SETTINGS.maxBillDiscountPct),
+    roundOff: (value(SETTING_KEYS.roundOff) ?? String(DEFAULT_POS_SETTINGS.roundOff)) === "true",
+  };
+}
+
+export async function updatePosSettings(body: SettingsBody) {
+  await prisma.$transaction(
+    (Object.keys(SETTING_KEYS) as (keyof SettingsBody)[]).map((field) =>
+      prisma.setting.upsert({
+        where: { key: SETTING_KEYS[field] },
+        create: { key: SETTING_KEYS[field], value: String(body[field]) },
+        update: { value: String(body[field]) },
+      }),
+    ),
+  );
+  return posSettings();
+}
+
+/** The number the next bill will most likely get. A preview only: another till may take it first. */
+export async function nextBillNo() {
+  const seq = await prisma.numberSequence.findUnique({ where: { key: "pos" } });
+  return `POS-${pad((seq?.value ?? 0) + 1)}`;
+}
+
+/** Paise to add so the total lands on a whole rupee (50 paise rounds up). Zero when round-off is off. */
+export const roundOffFor = (payable: number, enabled: boolean) => (enabled ? Math.round(payable / 100) * 100 - payable : 0);
+
+// ---- Discount approval ----
+
+/** Per login ID, like the staff login, so approval cannot be used to guess an owner's password. */
+export const approvalLimiter = new RateLimiter(5, 15 * 60_000);
+let dummyHash: Promise<string> | undefined;
+const getDummyHash = () => (dummyHash ??= argon2.hash("boon-baby-approval-equaliser"));
+
+/** Checks an OWNER/DEVELOPER login typed at the till. Any failure is the same 403 so it reveals nothing. */
+export async function verifyApprover({ username, password }: Approval): Promise<Approver> {
+  approvalLimiter.consume(username);
+  const user = await prisma.user.findUnique({
+    where: { username },
+    select: { id: true, name: true, role: true, active: true, passwordHash: true },
+  });
+  const ok = await argon2.verify(user?.passwordHash ?? (await getDummyHash()), password);
+  if (!user || !ok || !user.active || !hasFullAccess(user.role)) {
+    throw new HttpError(403, "Approval failed. An owner must enter their own login ID and password.", { approvalFailed: true });
+  }
+  return { id: user.id, name: user.name };
+}
+
+// ---- Shops, products, customers ----
+
+/** `ids` limits the list to those shops; null lists every active shop. */
+export async function listShops(ids: number[] | null = null) {
+  return prisma.location.findMany({
+    where: { type: "STORE", active: true, ...(ids && { id: { in: ids } }) },
+    select: shopSelect,
+    orderBy: { name: "asc" },
+  });
+}
+
+async function requireShop(tx: Tx, id: number) {
+  const shop = await tx.location.findUnique({ where: { id }, select: { ...shopSelect, type: true, active: true } });
+  if (!shop || shop.type !== "STORE") throw new HttpError(404, "Shop not found");
+  if (!shop.active) throw new HttpError(409, "This shop is not active");
+  return shop;
+}
+
+const hitInclude = (locationId: number) =>
+  ({
+    product: {
+      select: {
+        name: true,
+        category: { select: { name: true } },
+        images: { select: { url: true }, orderBy: { sortOrder: "asc" }, take: 1 },
+      },
+    },
+    inventory: { where: { locationId }, select: { quantity: true } },
+  }) satisfies Prisma.ProductVariantInclude;
+
+type HitVariant = Prisma.ProductVariantGetPayload<{ include: ReturnType<typeof hitInclude> }>;
+
+const toHit = (v: HitVariant) => ({
+  variantId: v.id,
+  productName: v.product.name,
+  category: v.product.category.name,
+  label: v.label,
+  sku: v.sku,
+  barcode: v.barcode,
+  price: v.price,
+  mrp: v.mrp,
+  imageUrl: v.product.images[0]?.url ?? null,
+  quantity: v.inventory[0]?.quantity ?? 0,
+});
+
+export async function searchProducts(locationId: number, q: string) {
+  await requireShop(prisma, locationId);
+  const variants = await prisma.productVariant.findMany({
+    where: {
+      isActive: true,
+      product: { isActive: true },
+      OR: [
+        { barcode: q },
+        { sku: { contains: q, mode: "insensitive" } },
+        { product: { name: { contains: q, mode: "insensitive" } } },
+      ],
+    },
+    include: hitInclude(locationId),
+    orderBy: [{ product: { name: "asc" } }, { sortOrder: "asc" }],
+    take: 30,
+  });
+  const items = variants.map(toHit);
+  const exact = items.find((i) => i.barcode === q || i.sku.toLowerCase() === q.toLowerCase());
+  return { items, exactVariantId: exact?.variantId ?? null };
+}
+
+export async function listFavourites(locationId: number) {
+  await requireShop(prisma, locationId);
+  const rows = await prisma.posFavourite.findMany({
+    where: { locationId, variant: { isActive: true, product: { isActive: true } } },
+    orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+    include: { variant: { include: hitInclude(locationId) } },
+  });
+  return { items: rows.map((r) => toHit(r.variant)) };
+}
+
+/** Replaces the shop's quick items with `variantIds`, in that order. */
+export async function setFavourites(locationId: number, variantIds: number[]) {
+  await prisma.$transaction(async (tx) => {
+    await requireShop(tx, locationId);
+    const found = await tx.productVariant.count({ where: { id: { in: variantIds } } });
+    if (found !== variantIds.length) throw new HttpError(400, "A quick item is not a known product");
+    await tx.posFavourite.deleteMany({ where: { locationId } });
+    await tx.posFavourite.createMany({ data: variantIds.map((variantId, sortOrder) => ({ locationId, variantId, sortOrder })) });
+  });
+  return listFavourites(locationId);
+}
+
+/** The customer with their last 3 paid bills (any channel) and spend after POS refunds. */
+export async function findCustomer(phone: string) {
+  const customer = await prisma.customer.findUnique({ where: { phone }, select: { id: true, name: true, phone: true } });
+  if (!customer) return null;
+  const paid = { customerId: customer.id, paidAt: { not: null } } satisfies Prisma.OrderWhereInput;
+  const [recent, spend, refunds] = await Promise.all([
+    prisma.order.findMany({
+      where: paid,
+      orderBy: { createdAt: "desc" },
+      take: 3,
+      select: { orderNo: true, createdAt: true, total: true, channel: true },
+    }),
+    prisma.order.aggregate({ where: paid, _sum: { total: true }, _count: true }),
+    prisma.posReturn.aggregate({ where: { order: { customerId: customer.id } }, _sum: { refundAmount: true } }),
+  ]);
+  return {
+    ...customer,
+    billCount: spend._count,
+    totalSpend: (spend._sum.total ?? 0) - (refunds._sum.refundAmount ?? 0),
+    recent,
+  };
+}
+
+// ---- Sales ----
+
+/**
+ * Prices and records one bill inside `tx`. `creditAvailable` is returned goods' value from an exchange; it pays for the
+ * bill first and the payments must cover the rest exactly. Caps for STAFF are enforced here, never on the client.
+ */
+async function saleInTx(
+  tx: Tx,
+  body: SaleBody,
+  staff: Staff,
+  approver: Approver | null,
+  ip: string | null,
+  creditAvailable = 0,
+) {
+  const shop = await requireShop(tx, body.locationId);
+  const settings = await posSettings(tx);
+  const ids = [...new Set(body.lines.map((l) => l.variantId))];
+  const variants = await tx.productVariant.findMany({
+    where: { id: { in: ids } },
+    include: { product: { select: { id: true, name: true, isActive: true } } },
+  });
+  const byId = new Map(variants.map((v) => [v.id, v]));
+
+  let overLine = false;
+  const items = body.lines.map((line) => {
+    const v = byId.get(line.variantId);
+    if (!v || !v.isActive || !v.product.isActive) throw new HttpError(409, "A product in the bill is not available");
+    const price = line.unitPrice ?? v.price;
+    if (price > v.mrp) throw new HttpError(400, `Price of ${v.sku} cannot be above its MRP`);
+    // Off the list price, as a percentage: price overrides and line discounts both count.
+    if ((v.price - price) * 100 > v.price * settings.maxLineDiscountPct) overLine = true;
+    return {
+      variantId: v.id,
+      productId: v.product.id,
+      productName: v.product.name,
+      variantLabel: v.label,
+      sku: v.sku,
+      price,
+      mrp: v.mrp,
+      qty: line.qty,
+    };
+  });
+
+  const subtotal = items.reduce((sum, i) => sum + i.price * i.qty, 0);
+  const d = body.discount;
+  const discount = !d ? 0 : d.type === "FLAT" ? d.value : Math.round((subtotal * d.value) / 100);
+  if (discount > subtotal) throw new HttpError(400, "Discount cannot be more than the bill");
+  const overBill = discount * 100 > subtotal * settings.maxBillDiscountPct;
+
+  const needsApproval = !hasFullAccess(staff.role) && (overLine || overBill);
+  if (needsApproval && !approver) {
+    throw new HttpError(
+      403,
+      `Discounts above ${settings.maxLineDiscountPct}% a line or ${settings.maxBillDiscountPct}% a bill need owner approval`,
+      { needsApproval: true },
+    );
+  }
+
+  const payable = subtotal - discount;
+  const roundOff = roundOffFor(payable, settings.roundOff);
+  const total = payable + roundOff;
+  const credit = Math.min(creditAvailable, total);
+  const due = total - credit;
+
+  const paid = body.payments.reduce((sum, p) => sum + p.amount, 0);
+  if (paid !== due) throw new HttpError(400, "Payments must add up to the bill total", { total, due, paid });
+  const cash = body.payments.filter((p) => p.method === "CASH").reduce((sum, p) => sum + p.amount, 0);
+  const cashTendered = body.cashTendered ?? cash;
+  if (cash === 0 && cashTendered > 0) throw new HttpError(400, "Cash tendered given without a cash payment");
+  if (cashTendered < cash) throw new HttpError(400, "Cash tendered is less than the cash payment");
+
+  const customer = body.customer
+    ? await tx.customer.upsert({
+        where: { phone: body.customer.phone },
+        create: { phone: body.customer.phone, name: body.customer.name ?? "Shop customer" },
+        update: {},
+      })
+    : await tx.customer.upsert({
+        where: { phone: WALK_IN_PHONE },
+        create: { phone: WALK_IN_PHONE, name: WALK_IN_NAME },
+        update: {},
+      });
+
+  const orderNo = `POS-${pad(await nextNumber(tx, "pos"))}`;
+  const now = new Date();
+  const approvedBy = needsApproval ? approver : null;
+  const order = await tx.order.create({
+    data: {
+      orderNo,
+      customerId: customer.id,
+      channel: "POS",
+      status: "DELIVERED",
+      shipName: body.customer?.name ?? customer.name,
+      shipPhone: customer.phone,
+      shipLine1: shop.address ? `${shop.name}, ${shop.address}` : shop.name,
+      shipCity: "",
+      shipState: "",
+      shipPincode: "",
+      subtotal,
+      discount,
+      total,
+      paidAt: now,
+      items: { create: items },
+      payments: {
+        create: body.payments.map((p, i) => ({
+          provider: "POS" as const,
+          providerOrderId: `${orderNo}-${i + 1}`,
+          status: "SUCCESS" as const,
+          amount: p.amount,
+          method: p.method,
+          reference: p.reference ?? null,
+        })),
+      },
+      events: { create: { status: "DELIVERED" } },
+      posSale: {
+        create: {
+          locationId: shop.id,
+          cashierId: staff.id,
+          cashierName: staff.name,
+          cashTendered,
+          changeGiven: cashTendered - cash,
+          roundOff,
+          exchangeCredit: credit,
+          approverId: approvedBy?.id ?? null,
+          approverName: approvedBy?.name ?? null,
+        },
+      },
+    },
+  });
+
+  if (approvedBy) {
+    await tx.auditLog.create({
+      data: {
+        actorId: approvedBy.id,
+        action: "pos.discount_approved",
+        targetType: "Order",
+        targetId: orderNo,
+        fields: [...(overLine ? ["linePrice"] : []), ...(overBill ? ["billDiscount"] : [])],
+        ip,
+      },
+    });
+  }
+
+  for (const item of items) {
+    await applyStockChange(tx, {
+      variantId: item.variantId,
+      locationId: shop.id,
+      delta: -item.qty,
+      reason: "POS_SALE",
+      refType: "ORDER",
+      refId: order.id,
+      userId: staff.id,
+    });
+  }
+  return { orderId: order.id, orderNo, total, roundOff, credit, changeGiven: cashTendered - cash, approverName: approvedBy?.name ?? null };
+}
+
+export async function createSale(body: SaleBody, staff: Staff, ip: string | null = null) {
+  // argon2 runs before the transaction so a slow hash never holds row locks.
+  const approver = body.approval ? await verifyApprover(body.approval) : null;
+  const sale = await prisma.$transaction((tx) => saleInTx(tx, body, staff, approver, ip));
+  return {
+    orderNo: sale.orderNo,
+    total: sale.total,
+    roundOff: sale.roundOff,
+    changeGiven: sale.changeGiven,
+    approverName: sale.approverName,
+  };
+}
+
+const receiptInclude = {
+  customer: { select: { name: true, phone: true } },
+  items: { orderBy: { id: "asc" }, include: { posReturnItems: { select: { qty: true } } } },
+  payments: { orderBy: { id: "asc" }, select: { method: true, amount: true, reference: true } },
+  posSale: { include: { location: { select: shopSelect } } },
+  posReturns: {
+    orderBy: { id: "asc" },
+    include: { items: { select: { orderItemId: true, qty: true, amount: true, condition: true } } },
+  },
+} satisfies Prisma.OrderInclude;
+
+type ReceiptOrder = Prisma.OrderGetPayload<{ include: typeof receiptInclude }>;
+
+function toReceipt(order: ReceiptOrder, brand: string, exchangedFrom: string | null) {
+  const sale = order.posSale!;
+  const walkIn = order.customer.phone === WALK_IN_PHONE;
+  return {
+    brand,
+    orderNo: order.orderNo,
+    createdAt: order.createdAt,
+    shop: sale.location,
+    cashierName: sale.cashierName,
+    approverName: sale.approverName,
+    customer: walkIn ? null : order.customer,
+    items: order.items.map((i) => ({
+      id: i.id,
+      productName: i.productName,
+      variantLabel: i.variantLabel,
+      sku: i.sku,
+      price: i.price,
+      mrp: i.mrp,
+      qty: i.qty,
+      returnedQty: i.posReturnItems.reduce((sum, r) => sum + r.qty, 0),
+    })),
+    subtotal: order.subtotal,
+    discount: order.discount,
+    roundOff: sale.roundOff,
+    total: order.total,
+    exchangeCredit: sale.exchangeCredit,
+    exchangedFrom,
+    payments: order.payments,
+    cashTendered: sale.cashTendered,
+    changeGiven: sale.changeGiven,
+    returns: order.posReturns.map((r) => ({
+      number: r.number,
+      createdAt: r.createdAt,
+      refundMethod: r.refundMethod,
+      refundAmount: r.refundAmount,
+      exchangeAmount: r.exchangeAmount,
+      refundReference: r.refundReference,
+      reason: r.reason,
+      items: r.items,
+    })),
+  };
+}
+
+async function brandName() {
+  return (await prisma.setting.findUnique({ where: { key: "shopName" } }))?.value || "Boon Baby";
+}
+
+/** The shop a POS sale was rung up at; 404 when there is no such sale. */
+export async function saleLocationId(orderNo: string) {
+  const sale = await prisma.posSale.findFirst({ where: { order: { orderNo, channel: "POS" } }, select: { locationId: true } });
+  if (!sale) throw new HttpError(404, "Sale not found");
+  return sale.locationId;
+}
+
+export async function getReceipt(orderNo: string) {
+  const order = await prisma.order.findUnique({ where: { orderNo }, include: receiptInclude });
+  if (!order || order.channel !== "POS" || !order.posSale) throw new HttpError(404, "Sale not found");
+  const from = order.posSale.exchangeCredit
+    ? await prisma.posReturn.findFirst({ where: { exchangeOrderId: order.id }, select: { number: true } })
+    : null;
+  return toReceipt(order, await brandName(), from?.number ?? null);
+}
+
+export async function listSales({ locationId, day, q, method, returned }: SalesQuery) {
+  const where: Prisma.OrderWhereInput = {
+    channel: "POS",
+    posSale: { locationId },
+    createdAt: dayRange(day ?? istYmd()),
+    ...(method && { payments: { some: { method } } }),
+    ...(returned && { posReturns: { some: {} } }),
+    ...(q
+      ? {
+          OR: [
+            { orderNo: { contains: q, mode: "insensitive" } },
+            // Only digit-like searches match phone numbers, so "POS-0001" does not match phones containing 0001.
+            ...(/^[\d\s+-]{4,}$/.test(q) ? [{ customer: { phone: { contains: q.replace(/\D/g, "").slice(-10) } } }] : []),
+          ],
+        }
+      : {}),
+  };
+  const orders = await prisma.order.findMany({
+    where,
+    orderBy: { createdAt: "desc" },
+    take: 200,
+    include: {
+      customer: { select: { name: true, phone: true } },
+      payments: { select: { method: true, amount: true } },
+      posReturns: { select: { refundAmount: true } },
+      _count: { select: { items: true } },
+    },
+  });
+  return {
+    items: orders.map((o) => ({
+      orderNo: o.orderNo,
+      createdAt: o.createdAt,
+      total: o.total,
+      itemCount: o._count.items,
+      customer: o.customer.phone === WALK_IN_PHONE ? null : o.customer,
+      methods: [...new Set(o.payments.map((p) => p.method).filter((m) => m !== null))],
+      refunded: o.posReturns.reduce((sum, r) => sum + r.refundAmount, 0),
+    })),
+  };
+}
+
+// ---- Returns and exchanges ----
+
+/** Records a return inside `tx`. RESTOCK lines go back to the shop stock; DAMAGED lines are recorded only. */
+async function returnInTx(tx: Tx, orderNo: string, body: ReturnBody, staff: Staff) {
+  const found = await tx.order.findUnique({ where: { orderNo }, select: { id: true, channel: true } });
+  if (!found || found.channel !== "POS") throw new HttpError(404, "Sale not found");
+  // Lock the order row so two returns against the same sale cannot both pass the quantity check.
+  await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${found.id} FOR UPDATE`;
+  const order = await tx.order.findUniqueOrThrow({
+    where: { id: found.id },
+    include: {
+      posSale: { select: { locationId: true } },
+      items: { include: { posReturnItems: { select: { qty: true } } } },
+      posReturns: { select: { refundAmount: true } },
+    },
+  });
+  if (!order.posSale) throw new HttpError(404, "Sale not found");
+  const locationId = order.posSale.locationId;
+
+  const remaining = new Map(
+    order.items.map((i) => [i.id, i.qty - i.posReturnItems.reduce((sum, r) => sum + r.qty, 0)]),
+  );
+  const wanted = new Map<number, number>();
+  const groups = new Map<string, { orderItemId: number; condition: "RESTOCK" | "DAMAGED"; qty: number }>();
+  for (const line of body.lines) {
+    wanted.set(line.orderItemId, (wanted.get(line.orderItemId) ?? 0) + line.qty);
+    const key = `${line.orderItemId}:${line.condition}`;
+    const group = groups.get(key) ?? { orderItemId: line.orderItemId, condition: line.condition, qty: 0 };
+    group.qty += line.qty;
+    groups.set(key, group);
+  }
+  for (const [orderItemId, qty] of wanted) {
+    const item = order.items.find((i) => i.id === orderItemId);
+    if (!item) throw new HttpError(400, "A returned line is not on this sale");
+    if (qty > (remaining.get(orderItemId) ?? 0)) {
+      throw new HttpError(409, `Only ${remaining.get(orderItemId)} of ${item.sku} can still be returned`);
+    }
+  }
+
+  const lines = [...groups.values()].map(({ orderItemId, condition, qty }) => {
+    const item = order.items.find((i) => i.id === orderItemId)!;
+    if (condition === "RESTOCK" && item.variantId === null) {
+      throw new HttpError(409, `${item.sku} no longer exists and cannot be restocked`);
+    }
+    // Each line refunds its share of the bill after the bill discount.
+    const amount = order.subtotal === 0 ? 0 : Math.round((item.price * qty * order.total) / order.subtotal);
+    return { orderItemId, variantId: item.variantId, condition, qty, amount };
+  });
+
+  const refundedBefore = order.posReturns.reduce((sum, r) => sum + r.refundAmount, 0);
+  const refundable = order.total - refundedBefore;
+  const returnsAll = [...remaining].every(([id, left]) => left === (wanted.get(id) ?? 0));
+  let refundAmount = lines.reduce((sum, l) => sum + l.amount, 0);
+  if (returnsAll || refundAmount > refundable) {
+    // Rounding leftovers go to the last return so the refunds never exceed what was paid.
+    const diff = refundable - refundAmount;
+    refundAmount = refundable;
+    lines[lines.length - 1].amount += diff;
+  }
+
+  const number = `POSR-${pad(await nextNumber(tx, "pos-return"))}`;
+  const created = await tx.posReturn.create({
+    data: {
+      number,
+      orderId: order.id,
+      locationId,
+      refundMethod: body.refundMethod,
+      refundAmount,
+      refundReference: body.refundReference ?? null,
+      reason: body.reason ?? null,
+      cashierId: staff.id,
+      cashierName: staff.name,
+      items: {
+        create: lines.map((l) => ({ orderItemId: l.orderItemId, qty: l.qty, amount: l.amount, condition: l.condition })),
+      },
+    },
+  });
+  for (const line of lines) {
+    if (line.condition !== "RESTOCK" || line.variantId === null) continue;
+    await applyStockChange(tx, {
+      variantId: line.variantId,
+      locationId,
+      delta: line.qty,
+      reason: "POS_RETURN",
+      refType: "POS_RETURN",
+      refId: created.id,
+      userId: staff.id,
+    });
+  }
+  return { id: created.id, number, refundAmount, locationId };
+}
+
+export async function createReturn(orderNo: string, body: ReturnBody, staff: Staff) {
+  const { number } = await prisma.$transaction((tx) => returnInTx(tx, orderNo, body, staff));
+  return { number, receipt: await getReceipt(orderNo) };
+}
+
+/**
+ * A return plus a new bill at the same shop, in one transaction. The returned value pays for the new bill first:
+ * netPayable is what the customer still pays (sale.payments must equal it); netRefund is paid back by refundMethod.
+ */
+export async function createExchange(orderNo: string, body: ExchangeBody, staff: Staff, ip: string | null = null) {
+  const approver = body.sale.approval ? await verifyApprover(body.sale.approval) : null;
+  const { ret, sale } = await prisma.$transaction(async (tx) => {
+    const ret = await returnInTx(tx, orderNo, body, staff);
+    if (body.sale.locationId !== ret.locationId) throw new HttpError(400, "Exchange items at the shop they were sold at");
+    const sale = await saleInTx(tx, body.sale, staff, approver, ip, ret.refundAmount);
+    await tx.posReturn.update({ where: { id: ret.id }, data: { exchangeOrderId: sale.orderId, exchangeAmount: sale.credit } });
+    return { ret, sale };
+  });
+  return {
+    returnNumber: ret.number,
+    orderNo: sale.orderNo,
+    returnedValue: ret.refundAmount,
+    total: sale.total,
+    netPayable: sale.total - sale.credit,
+    netRefund: ret.refundAmount - sale.credit,
+    changeGiven: sale.changeGiven,
+    receipt: await getReceipt(sale.orderNo),
+  };
+}
+
+// ---- Day open and close ----
+
+async function buildReport(tx: Tx, locationId: number, day: string) {
+  const range = dayRange(day);
+  // Sequential: queries on one transaction client must not run concurrently.
+  const orders = await tx.order.findMany({
+    where: { channel: "POS", posSale: { locationId }, createdAt: range },
+    select: { subtotal: true, discount: true, total: true, payments: { select: { method: true, amount: true } } },
+  });
+  const returns = await tx.posReturn.findMany({
+    where: { locationId, createdAt: range },
+    select: { refundMethod: true, refundAmount: true, exchangeAmount: true },
+  });
+  const sales = Object.fromEntries(METHODS.map((m) => [m, 0])) as Record<PaymentMethod, number>;
+  const refundsBy = { ...sales };
+  for (const o of orders) for (const p of o.payments) if (p.method) sales[p.method] += p.amount;
+  // Only money paid out counts by method; the exchanged part paid for a new bill instead.
+  for (const r of returns) refundsBy[r.refundMethod] += r.refundAmount - r.exchangeAmount;
+  const sum = <T>(rows: T[], pick: (row: T) => number) => rows.reduce((s, row) => s + pick(row), 0);
+  return {
+    locationId,
+    day,
+    saleCount: orders.length,
+    grossSales: sum(orders, (o) => o.subtotal),
+    discounts: sum(orders, (o) => o.discount),
+    netSales: sum(orders, (o) => o.total),
+    cashSales: sales.CASH,
+    cardSales: sales.CARD,
+    upiSales: sales.UPI,
+    returnCount: returns.length,
+    refunds: sum(returns, (r) => r.refundAmount),
+    cashRefunds: refundsBy.CASH,
+    cardRefunds: refundsBy.CARD,
+    upiRefunds: refundsBy.UPI,
+    cashInDrawer: sales.CASH - refundsBy.CASH,
+  };
+}
+
+/** Counted cash in paise. */
+export const countDenominations = (d: Denominations) =>
+  (500 * d["500"] + 200 * d["200"] + 100 * d["100"] + 50 * d["50"] + 20 * d["20"] + 10 * d["10"]) * 100 + d.coins;
+
+export async function dayReport(locationId: number, day = istYmd()) {
+  const shop = await requireShop(prisma, locationId);
+  const [report, closed, opened, extra] = await Promise.all([
+    buildReport(prisma, locationId, day),
+    prisma.posDayClose.findUnique({ where: { locationId_day: { locationId, day } } }),
+    prisma.posDayOpen.findUnique({ where: { locationId_day: { locationId, day } } }),
+    prisma.posSale.aggregate({
+      where: { locationId, order: { createdAt: dayRange(day) } },
+      _sum: { roundOff: true, exchangeCredit: true },
+    }),
+  ]);
+  const openingFloat = opened?.openingFloat ?? 0;
+  return {
+    shop,
+    brand: await brandName(),
+    report: {
+      ...report,
+      roundOff: extra._sum.roundOff ?? 0,
+      exchangeCredit: extra._sum.exchangeCredit ?? 0,
+      openingFloat,
+      expectedCash: openingFloat + report.cashInDrawer,
+    },
+    opened,
+    closed,
+  };
+}
+
+/** Sets the day's opening float; it can be corrected until the day is closed. */
+export async function openDay(locationId: number, day: string | undefined, openingFloat: number, staff: Staff) {
+  const ymd = day ?? istYmd();
+  if (ymd > istYmd()) throw new HttpError(400, "Cannot open a future day");
+  await prisma.$transaction(async (tx) => {
+    await requireShop(tx, locationId);
+    const closed = await tx.posDayClose.findUnique({ where: { locationId_day: { locationId, day: ymd } }, select: { id: true } });
+    if (closed) throw new HttpError(409, "This day is already closed for this shop");
+    await tx.posDayOpen.upsert({
+      where: { locationId_day: { locationId, day: ymd } },
+      create: { locationId, day: ymd, openingFloat, openedById: staff.id, openedByName: staff.name },
+      update: { openingFloat, openedById: staff.id, openedByName: staff.name, openedAt: new Date() },
+    });
+  });
+  return dayReport(locationId, ymd);
+}
+
+export async function closeDay(
+  locationId: number,
+  day: string | undefined,
+  note: string | null | undefined,
+  denominations: Denominations | undefined,
+  staff: Staff,
+) {
+  const ymd = day ?? istYmd();
+  if (ymd > istYmd()) throw new HttpError(400, "Cannot close a future day");
+  try {
+    await prisma.$transaction(async (tx) => {
+      await requireShop(tx, locationId);
+      const report = await buildReport(tx, locationId, ymd);
+      const opened = await tx.posDayOpen.findUnique({ where: { locationId_day: { locationId, day: ymd } } });
+      const openingFloat = opened?.openingFloat ?? 0;
+      const expectedCash = openingFloat + report.cashInDrawer;
+      const countedCash = denominations ? countDenominations(denominations) : null;
+      await tx.posDayClose.create({
+        data: {
+          ...report,
+          openingFloat,
+          expectedCash,
+          countedCash,
+          variance: countedCash === null ? null : countedCash - expectedCash,
+          denominations: denominations ?? undefined,
+          note: note ?? null,
+          closedById: staff.id,
+          closedByName: staff.name,
+        },
+      });
+    });
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      throw new HttpError(409, "This day is already closed for this shop");
+    }
+    throw err;
+  }
+  return dayReport(locationId, ymd);
+}

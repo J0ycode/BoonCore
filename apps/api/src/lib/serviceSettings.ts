@@ -1,0 +1,177 @@
+import { prisma } from "./prisma.js";
+import { open, seal, settingsKey } from "./settingsCrypto.js";
+
+type Kind = "text" | "secret" | "bool" | "port" | "cashfreeEnv" | "phone";
+type Def = { env: readonly string[]; kind: Kind; group: "cashfree" | "smtp" | "whatsapp" | "sms"; label: string };
+
+/** Every editable service setting. A database row overrides the env vars, which keep working as before. */
+export const SERVICE_SETTINGS = {
+  "cashfree.appId": { env: ["CASHFREE_APP_ID"], kind: "text", group: "cashfree", label: "App ID" },
+  "cashfree.secretKey": { env: ["CASHFREE_SECRET_KEY"], kind: "secret", group: "cashfree", label: "Secret key" },
+  "cashfree.env": { env: ["CASHFREE_ENV"], kind: "cashfreeEnv", group: "cashfree", label: "Environment" },
+  "cashfree.allowSandboxInProduction": {
+    env: ["CASHFREE_ALLOW_SANDBOX_IN_PRODUCTION"],
+    kind: "bool",
+    group: "cashfree",
+    label: "Allow sandbox on the live server",
+  },
+  "smtp.host": { env: ["SMTP_HOST"], kind: "text", group: "smtp", label: "Host" },
+  "smtp.port": { env: ["SMTP_PORT"], kind: "port", group: "smtp", label: "Port" },
+  "smtp.user": { env: ["SMTP_USER"], kind: "text", group: "smtp", label: "Username" },
+  "smtp.password": { env: ["SMTP_PASS"], kind: "secret", group: "smtp", label: "Password" },
+  "smtp.secure": { env: ["SMTP_SECURE"], kind: "bool", group: "smtp", label: "Use TLS from the start (port 465)" },
+  "smtp.from": { env: ["MAIL_FROM"], kind: "text", group: "smtp", label: "From address" },
+  "whatsapp.number": {
+    env: ["WHATSAPP_NUMBER", "VITE_WHATSAPP_NUMBER"],
+    kind: "phone",
+    group: "whatsapp",
+    label: "Business number (shown on the shop)",
+  },
+  "whatsapp.cloudToken": { env: ["WHATSAPP_CLOUD_API_TOKEN"], kind: "secret", group: "whatsapp", label: "Cloud API token" },
+  "whatsapp.phoneNumberId": { env: ["WHATSAPP_PHONE_NUMBER_ID"], kind: "text", group: "whatsapp", label: "Cloud API phone number ID" },
+  "sms.apiKey": { env: ["SMS_API_KEY"], kind: "secret", group: "sms", label: "SMS provider API key" },
+} as const satisfies Record<string, Def>;
+
+export type SettingKey = keyof typeof SERVICE_SETTINGS;
+export const SETTING_KEYS = Object.keys(SERVICE_SETTINGS) as SettingKey[];
+export type SettingSource = "database" | "environment" | null;
+export type SettingChanges = Partial<Record<SettingKey, string | null>>;
+
+/** Re-read from the database at most this often, so another API process picks up a save too. */
+const TTL_MS = 60_000;
+let cache = new Map<string, string>();
+let loadedAt = 0;
+let loading: Promise<void> | null = null;
+let version = 0;
+
+/** Bumped whenever the cached values may have changed; the mailer rebuilds its transport when it moves. */
+export const settingsVersion = () => version;
+
+export function requireSettingsKey(): Buffer {
+  const key = settingsKey();
+  if (!key) throw new Error("SETTINGS_ENCRYPTION_KEY is not set");
+  return key;
+}
+
+/** Loads and decrypts every row. Throws when rows exist and the key is missing or wrong. */
+export async function refreshServiceSettings() {
+  const rows = await prisma.serviceSetting.findMany();
+  const next = new Map<string, string>();
+  if (rows.length > 0) {
+    const key = requireSettingsKey();
+    for (const row of rows) next.set(row.key, open(row, key, row.key));
+  }
+  cache = next;
+  loadedAt = Date.now();
+  version += 1;
+}
+
+function refreshInBackground() {
+  if (loading) return;
+  loadedAt = Date.now();
+  loading = refreshServiceSettings()
+    .catch((err: unknown) => console.error("Service settings refresh failed:", err instanceof Error ? err.message : err))
+    .finally(() => {
+      loading = null;
+    });
+}
+
+export type Lookup = (key: SettingKey) => string | undefined;
+
+const envValue = (key: SettingKey) =>
+  SERVICE_SETTINGS[key].env.map((name) => process.env[name]).find((v) => v !== undefined && v !== "");
+
+/** The value in use: database setting if set, else the env var. Synchronous; serves the cache and refreshes it when stale. */
+export function effective(key: SettingKey): { value: string | undefined; source: SettingSource } {
+  if (Date.now() - loadedAt > TTL_MS) refreshInBackground();
+  const db = cache.get(key);
+  if (db !== undefined) return { value: db, source: "database" };
+  const env = envValue(key);
+  return { value: env, source: env === undefined ? null : "environment" };
+}
+
+export const setting: Lookup = (key) => effective(key).value;
+
+/** A lookup with pending changes applied (null clears the database value), for validating a save before it happens. */
+export const withChanges =
+  (changes: SettingChanges): Lookup =>
+  (key) => {
+    if (!(key in changes)) return setting(key);
+    return changes[key] ?? envValue(key);
+  };
+
+/** Writes the changes (null deletes the row) and reloads the cache so they apply at once. */
+export async function saveServiceSettings(changes: SettingChanges, userId: number) {
+  const key = requireSettingsKey();
+  await prisma.$transaction(
+    Object.entries(changes).map(([name, value]) =>
+      value === null || value === undefined
+        ? prisma.serviceSetting.deleteMany({ where: { key: name } })
+        : prisma.serviceSetting.upsert({
+            where: { key: name },
+            create: { key: name, ...seal(value, key, name), updatedById: userId },
+            update: { ...seal(value, key, name), updatedById: userId },
+          }),
+    ),
+  );
+  await refreshServiceSettings();
+}
+
+/** "set" plus the last 4 characters (only for secrets long enough that 4 characters reveal little). Never the whole secret. */
+export function maskSecret(value: string | undefined): string | null {
+  if (!value) return null;
+  return value.length < 12 ? "set" : `set, ends ${value.slice(-4)}`;
+}
+
+/** Masked view of every setting for the ops page. */
+export function describeSettings() {
+  return SETTING_KEYS.map((key) => {
+    const def: Def = SERVICE_SETTINGS[key];
+    const { value, source } = effective(key);
+    const secret = def.kind === "secret";
+    return {
+      key,
+      group: def.group,
+      label: def.label,
+      kind: def.kind,
+      env: def.env[0],
+      secret,
+      isSet: Boolean(value),
+      source,
+      value: secret ? null : (value ?? null),
+      masked: secret ? maskSecret(value) : null,
+    };
+  });
+}
+
+/**
+ * Startup rule. A malformed SETTINGS_ENCRYPTION_KEY always stops startup. With no stored settings the key is optional:
+ * the API runs on env vars as before and saving a setting answers 503 until the key is added. Once settings are stored,
+ * production refuses to start without the key or with the wrong one, because silently falling back to env values
+ * would undo saved changes (for example rotated payment keys).
+ */
+export async function assertServiceSettings(production = process.env.NODE_ENV === "production") {
+  const key = settingsKey();
+  const stored = await prisma.serviceSetting.count();
+  if (stored > 0 && !key) {
+    const message = `${stored} stored service setting(s) need SETTINGS_ENCRYPTION_KEY`;
+    if (production) throw new Error(message);
+    console.warn(`${message}; using env values only`);
+    loadedAt = Date.now();
+    return;
+  }
+  try {
+    await refreshServiceSettings();
+  } catch (err) {
+    if (production) throw new Error("Stored service settings cannot be decrypted: SETTINGS_ENCRYPTION_KEY is wrong", { cause: err });
+    console.warn("Stored service settings cannot be decrypted with SETTINGS_ENCRYPTION_KEY; using env values only");
+    loadedAt = Date.now();
+  }
+}
+
+/** Test hook: forget the cache so the next read reloads it. */
+export function resetServiceSettingsCache() {
+  cache = new Map();
+  loadedAt = 0;
+  version += 1;
+}

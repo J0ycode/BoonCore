@@ -1,0 +1,31 @@
+{
+  "name": "@boon/dev-dashboard",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Developer dashboard pages (page speed, API, server, errors, systems, business) shared by the admin and ops apps.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "@boon/ui": "*",
+    "@tanstack/react-query": "^5.107.1",
+    "react": "^19.3.1",
+    "react-router": "^8.5.1"
+  },
+  "devDependencies": {
+    "@boon/ui": "*",
+    "@tanstack/react-query": "^5.107.1",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router": "^8.5.1",
+    "typescript": "~7.0.2",
+    "vitest": "^5.1.0"
+  }
+}

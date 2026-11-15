@@ -1,0 +1,631 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router'
+import { Banner, Button, Dialog, LoadingState } from '@boon/ui'
+import { useShop, useSignOut } from '../../components/Layout.tsx'
+import { Receipt } from '../../components/Receipt.tsx'
+import { ApiError, fetchMe, meQueryKey, needsApproval } from '../../lib/api.ts'
+import {
+  addHit,
+  billTotals,
+  MAX_QTY,
+  needsOwnerApproval,
+  returnValue,
+  settle,
+  unitNet,
+  type BillDiscount,
+  type BillLine,
+  type ReturnPick,
+} from '../../lib/bill.ts'
+import { setCounterName, useCounterName } from '../../lib/device.ts'
+import { formatPaise, parseRupees } from '../../lib/format.ts'
+import { errorMessage } from '../../lib/forms.ts'
+import { createBillStore, deviceStorage, type BillDraft, type HeldBill } from '../../lib/heldBills.ts'
+import {
+  createExchange,
+  createReturn,
+  createSale,
+  fetchDay,
+  fetchReceipt,
+  fetchSettings,
+  methodLabel,
+  settingsQueryKey,
+  todayIst,
+  type Approval,
+  type PaymentMethod,
+  type ProductHit,
+  type Receipt as ReceiptData,
+  type SaleInput,
+} from '../../lib/pos.ts'
+import { SHORTCUT_HELP, shortcutFor, type FocusContext, type TillAction } from '../../lib/shortcuts.ts'
+import { BillGrid } from './BillGrid.tsx'
+import { cleanPhone, CustomerBox, phoneValid } from './CustomerBox.tsx'
+import {
+  ApprovalDialog,
+  CounterDialog,
+  HeldBillsDialog,
+  HelpDialog,
+  LineEditDialog,
+  PrintCopy,
+  ReprintDialog,
+  type LineField,
+} from './dialogs.tsx'
+import { emptyPayText, PaymentPanel, toPayState } from './PaymentPanel.tsx'
+import { QuickItems } from './QuickItems.tsx'
+import { ReturnPanel } from './ReturnPanel.tsx'
+import { ScanBar } from './ScanBar.tsx'
+import { StatusBar, useOnline } from './StatusBar.tsx'
+import { SummaryPanel } from './SummaryPanel.tsx'
+
+type DialogKind = null | 'help' | 'held' | 'line' | 'approval' | 'counter' | 'reprint' | 'confirmNew'
+type Done = { orderNo: string; receipt: ReceiptData | null; change: number; refund: number; refundMethod: PaymentMethod | null }
+
+const discountToText = (d: BillDiscount | undefined) => (!d ? '' : d.type === 'FLAT' ? String(d.value / 100) : String(d.value))
+
+function parseDiscount(type: 'FLAT' | 'PERCENT', text: string): { value: BillDiscount; error: string | null } {
+  const t = text.trim()
+  if (t === '') return { value: null, error: null }
+  if (type === 'FLAT') {
+    const paise = parseRupees(t)
+    return paise === null ? { value: null, error: 'Enter the discount in rupees, e.g. 50' } : { value: paise ? { type, value: paise } : null, error: null }
+  }
+  const n = Number(t)
+  if (!Number.isInteger(n) || n < 0 || n > 100) return { value: null, error: 'Enter a whole percent from 0 to 100' }
+  return { value: n ? { type, value: n } : null, error: null }
+}
+
+const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
+
+/**
+ * The till: one full-screen billing workspace. Scan/search, quick items and the bill on the left; customer, summary
+ * and inline payment on the right; function-key hints at the bottom. The open bill and held bills live on this device
+ * (localStorage), so a reload never loses them. Return mode turns the same screen into returns and exchanges.
+ */
+export function TillPage() {
+  const shop = useShop()
+  const me = useQuery({ queryKey: meQueryKey, queryFn: fetchMe })
+  const queryClient = useQueryClient()
+  const signOut = useSignOut()
+  const online = useOnline()
+  const counter = useCounterName()
+  const [params, setParams] = useSearchParams()
+  const scanRef = useRef<HTMLInputElement>(null)
+  const phoneRef = useRef<HTMLInputElement>(null)
+  const discountRef = useRef<HTMLInputElement>(null)
+
+  const [store] = useState(() => createBillStore(deviceStorage(), shop.id))
+  const [initial] = useState(() => store.loadActive())
+  const [lines, setLines] = useState<BillLine[]>(initial?.lines ?? [])
+  const [selectedId, setSelectedId] = useState<number | null>(initial?.lines.at(-1)?.variantId ?? null)
+  const [discountType, setDiscountType] = useState<'FLAT' | 'PERCENT'>(initial?.discount?.type ?? 'FLAT')
+  const [discountText, setDiscountText] = useState(discountToText(initial?.discount ?? null))
+  const [phone, setPhone] = useState(initial?.phone ?? '')
+  const [customerName, setCustomerName] = useState(initial?.customerName ?? '')
+  const [term, setTerm] = useState('')
+  const [pay, setPay] = useState(emptyPayText)
+  const [held, setHeld] = useState(() => store.loadHeld())
+  const [lastOrderNo, setLastOrderNo] = useState(() => store.loadLastOrderNo())
+  const [done, setDone] = useState<Done | null>(null)
+  const [printData, setPrintData] = useState<ReceiptData | null>(null)
+  const [dialog, setDialog] = useState<DialogKind>(null)
+  const [lineField, setLineField] = useState<LineField>('qty')
+  const [notice, setNotice] = useState<string | null>(null)
+
+  const [returnMode, setReturnMode] = useState(() => !!params.get('return'))
+  const [returnOrderNo, setReturnOrderNo] = useState<string | null>(() => params.get('return'))
+  const [picks, setPicks] = useState<ReturnPick[]>([])
+  const [reason, setReason] = useState('')
+  const [refundMethod, setRefundMethod] = useState<PaymentMethod>('CASH')
+  const [refundRef, setRefundRef] = useState('')
+
+  const settingsQuery = useQuery({ queryKey: settingsQueryKey, queryFn: fetchSettings, staleTime: 60_000 })
+  const settings = settingsQuery.data?.settings
+  const today = todayIst()
+  const day = useQuery({ queryKey: ['pos', 'day', shop.id, today], queryFn: () => fetchDay(shop.id, today), staleTime: 300_000 })
+  const returnReceipt = useQuery({
+    queryKey: ['pos', 'receipt', returnOrderNo],
+    queryFn: () => fetchReceipt(returnOrderNo!),
+    enabled: returnMode && !!returnOrderNo,
+    retry: false,
+  })
+  const reprint = useQuery({
+    queryKey: ['pos', 'receipt', lastOrderNo],
+    queryFn: () => fetchReceipt(lastOrderNo!),
+    enabled: dialog === 'reprint' && !!lastOrderNo,
+  })
+
+  // A "start return" link from the sales list arrives as ?return=POS-…; drop it from the URL once read.
+  useEffect(() => {
+    if (params.has('return')) setParams({}, { replace: true })
+  }, [params, setParams])
+
+  // Keep the open bill on the device so a reload or crash never loses it.
+  useEffect(() => {
+    store.saveActive({ lines, discount: parseDiscount(discountType, discountText).value, phone, customerName })
+  }, [store, lines, discountType, discountText, phone, customerName])
+
+  const user = me.data
+  const discount = parseDiscount(discountType, discountText)
+  const totals = billTotals(lines, discount.value, settings?.roundOff ?? true)
+  const retValue = returnMode ? (returnReceipt.data ? returnValue(returnReceipt.data, picks) : 0) : null
+  const credit = retValue === null ? 0 : Math.min(retValue, totals.total)
+  const due = totals.total - credit
+  const refund = retValue === null ? 0 : retValue - credit
+  const settlement = settle(toPayState(pay), due)
+  const capped = user?.role === 'STAFF'
+  const approvalNeeded = !!settings && needsOwnerApproval(lines, totals, settings, capped)
+  const selectedIndex = Math.max(0, lines.findIndex((l) => l.variantId === selectedId))
+  const activePicks = picks.filter((p) => p.qty > 0)
+
+  const focusScan = () => setTimeout(() => scanRef.current?.focus(), 0)
+
+  const clearBill = () => {
+    setLines([])
+    setSelectedId(null)
+    setDiscountText('')
+    setDiscountType('FLAT')
+    setPhone('')
+    setCustomerName('')
+    setPay(emptyPayText())
+    setPicks([])
+    setReason('')
+    setRefundRef('')
+    setRefundMethod('CASH')
+    setReturnOrderNo(null)
+    setNotice(null)
+  }
+
+  const newBill = () => {
+    clearBill()
+    setDone(null)
+    setReturnMode(false)
+    setDialog(null)
+    focusScan()
+  }
+
+  const restore = (draft: BillDraft) => {
+    setLines(draft.lines)
+    setSelectedId(draft.lines.at(-1)?.variantId ?? null)
+    setDiscountType(draft.discount?.type ?? 'FLAT')
+    setDiscountText(discountToText(draft.discount))
+    setPhone(draft.phone)
+    setCustomerName(draft.customerName)
+    setPay(emptyPayText())
+  }
+
+  const addItem = (hit: ProductHit) => {
+    if (done) setDone(null)
+    setLines((ls) => addHit(ls, hit).lines)
+    setSelectedId(hit.variantId)
+    setTerm('')
+    setNotice(hit.quantity <= 0 ? `${hit.productName} (${hit.label}) shows no stock at this shop.` : null)
+    focusScan()
+  }
+
+  const setQty = (index: number, qty: number) => {
+    const line = lines[index]
+    if (!line) return
+    if (qty <= 0) setLines((ls) => ls.filter((l) => l.variantId !== line.variantId))
+    else setLines((ls) => ls.map((l) => (l.variantId === line.variantId ? { ...l, qty: Math.min(MAX_QTY, qty) } : l)))
+  }
+
+  const removeLine = (index: number) => {
+    const line = lines[index]
+    if (!line) return
+    const next = lines[index + 1] ?? lines[index - 1]
+    setLines((ls) => ls.filter((l) => l.variantId !== line.variantId))
+    setSelectedId(next?.variantId ?? null)
+    focusScan()
+  }
+
+  const currentDraft = (): BillDraft => ({ lines, discount: discount.value, phone, customerName })
+  const holdEntry = (): HeldBill => ({
+    id: newId(),
+    heldAt: new Date().toISOString(),
+    customerLabel: customerName.trim() || (phone.trim() ? cleanPhone(phone).slice(-10) : 'Walk-in'),
+    total: totals.total,
+    draft: currentDraft(),
+  })
+  const saveHeld = (list: HeldBill[]) => {
+    setHeld(list)
+    if (!store.saveHeld(list)) setNotice('This device could not save held bills; they last only until the page reloads.')
+  }
+
+  const hold = () => {
+    if (returnMode) return setNotice('Finish or leave return mode before holding a bill.')
+    if (lines.length === 0) return setNotice('Nothing to hold: the bill is empty.')
+    saveHeld([...held, holdEntry()])
+    clearBill()
+    setDone(null)
+    setDialog(null)
+    focusScan()
+  }
+
+  const recall = (id: string) => {
+    const bill = held.find((h) => h.id === id)
+    if (!bill) return
+    const rest = held.filter((h) => h.id !== id)
+    saveHeld(lines.length > 0 ? [...rest, holdEntry()] : rest)
+    setDone(null)
+    restore(bill.draft)
+    setDialog(null)
+    focusScan()
+  }
+
+  const openLineEdit = (field: LineField, index = selectedIndex) => {
+    const line = lines[index]
+    if (!line) return setNotice('Add an item first, then select its line.')
+    setSelectedId(line.variantId)
+    setLineField(field)
+    setDialog('line')
+  }
+
+  const saleInput = (approval?: Approval): SaleInput => ({
+    locationId: shop.id,
+    lines: lines.map((l) => ({ variantId: l.variantId, qty: l.qty, unitPrice: unitNet(l) })),
+    discount: discount.value ?? undefined,
+    customer: phoneValid(phone) ? { phone: cleanPhone(phone), name: customerName.trim() || undefined } : undefined,
+    payments: settlement.payments,
+    cashTendered: settlement.cashTendered,
+    approval,
+  })
+
+  const complete = useMutation({
+    mutationFn: async (approval?: Approval): Promise<Done> => {
+      if (returnMode && returnReceipt.data) {
+        const original = returnReceipt.data.orderNo
+        const ret = {
+          lines: activePicks,
+          refundMethod,
+          refundReference: refundRef.trim() || undefined,
+          reason: reason.trim() || undefined,
+        }
+        if (lines.length === 0) {
+          const r = await createReturn(original, ret)
+          return { orderNo: original, receipt: r.receipt, change: 0, refund: r.receipt.returns.at(-1)?.refundAmount ?? 0, refundMethod }
+        }
+        const x = await createExchange(original, { ...ret, sale: saleInput(approval) })
+        return { orderNo: x.orderNo, receipt: x.receipt, change: x.changeGiven, refund: x.netRefund, refundMethod }
+      }
+      const sale = await createSale(saleInput(approval))
+      // The sale is saved; a failed receipt load must not look like a failed sale (a retry would bill twice).
+      const receipt = await fetchReceipt(sale.orderNo).catch(() => null)
+      return { orderNo: sale.orderNo, receipt, change: sale.changeGiven, refund: 0, refundMethod: null }
+    },
+    onSuccess: (result) => {
+      setDone(result)
+      setPrintData(result.receipt)
+      setLastOrderNo(result.orderNo)
+      store.saveLastOrderNo(result.orderNo)
+      clearBill()
+      setReturnMode(false)
+      setDialog(null)
+      queryClient.invalidateQueries({ queryKey: ['pos'] })
+      focusScan()
+    },
+    onError: (err) => {
+      if (needsApproval(err)) setDialog('approval')
+    },
+  })
+
+  const blocker = (() => {
+    if (done) return 'Start a new bill (F12) or scan the next item.'
+    if (!online) return 'Offline: reconnect to complete the sale. The bill is kept on this device.'
+    if (returnMode) {
+      if (!returnReceipt.data) return 'Find the bill being returned.'
+      if (activePicks.length === 0) return 'Choose the items coming back.'
+    } else if (lines.length === 0) return 'Add items to the bill.'
+    if (discount.error) return discount.error
+    if (totals.discountTooBig) return 'The bill discount is more than the bill.'
+    if (phone.trim() && !phoneValid(phone)) return 'Fix the mobile number or clear it for a walk-in.'
+    if (due > 0 && settlement.problem) return settlement.problem
+    return null
+  })()
+
+  const onComplete = () => {
+    if (complete.isPending) return
+    if (blocker) return setNotice(blocker)
+    if (approvalNeeded && lines.length > 0) {
+      complete.reset()
+      setDialog('approval')
+      return
+    }
+    complete.mutate(undefined)
+  }
+
+  const printNow = () => setTimeout(() => window.print(), 100)
+
+  const toggleReturn = () => {
+    if (returnMode) {
+      setReturnMode(false)
+      setPicks([])
+      setReturnOrderNo(null)
+    } else {
+      setDone(null)
+      setReturnMode(true)
+    }
+  }
+
+  const run = (action: TillAction) => {
+    switch (action) {
+      case 'help':
+        return setDialog('help')
+      case 'search':
+        scanRef.current?.focus()
+        return scanRef.current?.select()
+      case 'qty':
+      case 'price':
+      case 'discount':
+        return openLineEdit(action)
+      case 'customer':
+        return phoneRef.current?.focus()
+      case 'hold':
+        return hold()
+      case 'recall':
+        return setDialog('held')
+      case 'pay':
+        return onComplete()
+      case 'reprint':
+        return setDialog('reprint')
+      case 'newBill':
+        return lines.length > 0 && !done ? setDialog('confirmNew') : newBill()
+      case 'escape':
+        setTerm('')
+        setNotice(null)
+        return focusScan()
+      case 'lineUp':
+      case 'lineDown': {
+        if (lines.length === 0) return
+        const next = Math.min(lines.length - 1, Math.max(0, selectedIndex + (action === 'lineUp' ? -1 : 1)))
+        return setSelectedId(lines[next].variantId)
+      }
+      case 'qtyUp':
+        return setQty(selectedIndex, (lines[selectedIndex]?.qty ?? 0) + 1)
+      case 'qtyDown':
+        return setQty(selectedIndex, (lines[selectedIndex]?.qty ?? 0) - 1)
+      case 'removeLine':
+        return removeLine(selectedIndex)
+    }
+  }
+
+  const onShortcut = useEffectEvent((e: KeyboardEvent) => {
+    // An open dialog owns the keyboard; the native <dialog> already handles Escape.
+    if (document.querySelector('dialog[open]')) return
+    const el = document.activeElement
+    const isField =
+      el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || (el instanceof HTMLElement && el.isContentEditable)
+    const focus: FocusContext = el === scanRef.current && term === '' ? 'scanEmpty' : isField ? 'typing' : 'none'
+    const action = shortcutFor(e, focus)
+    if (!action) {
+      // Barcode scanners type into whatever has focus: send stray characters to the scan box.
+      if (focus === 'none' && e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) scanRef.current?.focus()
+      return
+    }
+    e.preventDefault()
+    run(action)
+  })
+
+  useEffect(() => {
+    const listener = (e: KeyboardEvent) => onShortcut(e)
+    document.addEventListener('keydown', listener)
+    return () => document.removeEventListener('keydown', listener)
+  }, [])
+
+  if (!user) return <LoadingState />
+
+  const completeError = complete.error && !needsApproval(complete.error) ? complete.error : null
+  const approvalError = completeError instanceof ApiError && completeError.details.approvalFailed === true ? completeError : null
+  const showDayBanner = day.data && !day.data.opened && !day.data.closed
+
+  return (
+    <div className="flex h-dvh flex-col bg-mist text-ink">
+      <StatusBar
+        shop={shop}
+        user={user}
+        counter={counter}
+        billNo={settingsQuery.data?.nextBillNo ?? null}
+        returnMode={returnMode}
+        onEditCounter={() => setDialog('counter')}
+        onToggleReturn={toggleReturn}
+        onReprint={() => setDialog('reprint')}
+        onSignOut={() => signOut.mutate()}
+      />
+
+      <main id="main" className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(360px,400px)] gap-3 p-3 xl:grid-cols-[minmax(0,1fr)_460px]">
+        <div className="flex min-h-0 flex-col gap-3">
+          {showDayBanner && (
+            <Banner tone="warning">
+              Opening float not entered for today.{' '}
+              <Link to="/day" className="font-semibold underline">
+                Enter float
+              </Link>
+            </Banner>
+          )}
+          {returnMode && (
+            <ReturnPanel
+              orderNo={returnOrderNo}
+              onOrderNo={(no) => {
+                setReturnOrderNo(no)
+                setPicks([])
+              }}
+              receipt={returnReceipt.data}
+              loading={returnReceipt.isFetching}
+              error={returnReceipt.error}
+              picks={picks}
+              onPicks={setPicks}
+              reason={reason}
+              onReason={setReason}
+            />
+          )}
+          <ScanBar shopId={shop.id} term={term} onTermChange={setTerm} onAdd={addItem} inputRef={scanRef} />
+          {notice && (
+            <p role="status" className="rounded-lg bg-warning-bg px-3 py-2 text-sm font-medium text-warning">
+              {notice}
+            </p>
+          )}
+          {!returnMode && lines.length < 4 && <QuickItems shopId={shop.id} onAdd={addItem} />}
+          {returnMode && <p className="text-sm font-semibold">New items (exchange)</p>}
+          <BillGrid
+            lines={lines}
+            selected={selectedIndex}
+            onSelect={(i) => setSelectedId(lines[i]?.variantId ?? null)}
+            onQty={setQty}
+            onRemove={removeLine}
+            onEdit={(i) => openLineEdit('qty', i)}
+          />
+          {!returnMode && lines.length >= 4 && (
+            <details className="rounded-xl border border-line bg-white p-2">
+              <summary className="min-h-11 cursor-pointer px-2 py-2 text-sm font-semibold">Quick items</summary>
+              <QuickItems shopId={shop.id} onAdd={addItem} />
+            </details>
+          )}
+        </div>
+
+        <aside aria-label="Customer and payment" className="flex min-h-0 flex-col gap-3 overflow-y-auto">
+          {done ? (
+            <section aria-labelledby="done-heading" className="flex flex-col gap-3 rounded-xl border border-line bg-white p-3">
+              <h2 id="done-heading" className="text-lg font-semibold text-success">
+                Done · {done.orderNo}
+              </h2>
+              <div aria-live="assertive" className="space-y-1">
+                {done.change > 0 && (
+                  <p className="flex items-baseline justify-between rounded-lg bg-success-bg px-3 py-2">
+                    <span className="font-medium">Give change</span>
+                    <span className="font-display text-5xl font-bold tabular-nums text-success">{formatPaise(done.change)}</span>
+                  </p>
+                )}
+                {done.refund > 0 && (
+                  <p className="flex items-baseline justify-between rounded-lg bg-critical-bg px-3 py-2">
+                    <span className="font-medium">Pay back by {methodLabel(done.refundMethod)}</span>
+                    <span className="font-display text-5xl font-bold tabular-nums text-critical">{formatPaise(done.refund)}</span>
+                  </p>
+                )}
+              </div>
+              {done.receipt ? (
+                <div className="max-h-[55vh] overflow-y-auto rounded-lg bg-mist py-3">
+                  <Receipt data={done.receipt} printable={false} />
+                </div>
+              ) : (
+                <Banner tone="warning">The bill is saved but its receipt did not load. Reprint it from Sales.</Banner>
+              )}
+              <div className="grid grid-cols-2 gap-2">
+                <Button onClick={() => window.print()} disabled={!done.receipt} className="min-h-14 text-base">
+                  Print receipt
+                </Button>
+                <Button variant="primary" onClick={newBill} className="min-h-14 text-base">
+                  New bill (F12)
+                </Button>
+              </div>
+            </section>
+          ) : (
+            <>
+              <CustomerBox phone={phone} name={customerName} onPhone={setPhone} onName={setCustomerName} phoneRef={phoneRef} />
+              <SummaryPanel
+                totals={totals}
+                settings={settings}
+                discountType={discountType}
+                discountText={discountText}
+                discountError={discount.error ?? (totals.discountTooBig ? 'The discount is more than the bill.' : null)}
+                onDiscountType={setDiscountType}
+                onDiscountText={setDiscountText}
+                discountRef={discountRef}
+                returnValue={retValue}
+              />
+              {approvalNeeded && <Banner tone="info">This bill needs owner approval at payment.</Banner>}
+              {completeError && !approvalError && <Banner title="Not completed">{errorMessage(completeError)}</Banner>}
+              <PaymentPanel
+                due={due}
+                refund={refund}
+                pay={pay}
+                onPay={setPay}
+                settlement={settlement}
+                refundMethod={refundMethod}
+                onRefundMethod={setRefundMethod}
+                refundRef={refundRef}
+                onRefundRef={setRefundRef}
+                blocker={blocker}
+                completing={complete.isPending}
+                completeLabel={returnMode ? (lines.length > 0 ? 'Complete exchange' : 'Complete return') : 'Complete sale'}
+                onComplete={onComplete}
+              />
+            </>
+          )}
+        </aside>
+      </main>
+
+      <nav aria-label="Shortcuts" className="flex gap-1 overflow-x-auto border-t border-line bg-white px-2 py-1.5 print:hidden">
+        {SHORTCUT_HELP.map((s) => (
+          <button
+            key={s.key}
+            type="button"
+            onClick={() => run(s.action)}
+            className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm hover:bg-mist"
+          >
+            <kbd className="rounded border border-line-strong bg-mist px-1.5 font-mono text-xs">{s.key}</kbd>
+            {s.label}
+            {s.action === 'recall' && held.length > 0 && <span className="rounded-full bg-tangerine px-1.5 text-xs font-bold text-white">{held.length}</span>}
+          </button>
+        ))}
+      </nav>
+
+      <HelpDialog open={dialog === 'help'} onClose={() => { setDialog(null); focusScan() }} />
+      <HeldBillsDialog
+        open={dialog === 'held'}
+        held={held}
+        onRecall={recall}
+        onDiscard={(id) => saveHeld(held.filter((h) => h.id !== id))}
+        onClose={() => { setDialog(null); focusScan() }}
+      />
+      <LineEditDialog
+        line={dialog === 'line' ? (lines[selectedIndex] ?? null) : null}
+        field={lineField}
+        onSave={(line) => {
+          setLines((ls) => ls.map((l) => (l.variantId === line.variantId ? line : l)))
+          setDialog(null)
+          focusScan()
+        }}
+        onClose={() => { setDialog(null); focusScan() }}
+      />
+      <ApprovalDialog
+        open={dialog === 'approval'}
+        error={approvalError}
+        pending={complete.isPending}
+        onApprove={(approval) => complete.mutate(approval)}
+        onClose={() => { setDialog(null); complete.reset() }}
+      />
+      <CounterDialog
+        key={dialog === 'counter' ? 'open' : 'closed'}
+        open={dialog === 'counter'}
+        current={counter}
+        onSave={(name) => { setCounterName(name); setDialog(null) }}
+        onClose={() => setDialog(null)}
+      />
+      <ReprintDialog
+        open={dialog === 'reprint'}
+        receipt={lastOrderNo ? reprint.data : undefined}
+        loading={!!lastOrderNo && reprint.isPending}
+        error={reprint.error}
+        onPrint={() => {
+          if (!reprint.data) return
+          setPrintData(reprint.data)
+          setDialog(null)
+          printNow()
+        }}
+        onClose={() => setDialog(null)}
+      />
+      <Dialog open={dialog === 'confirmNew'} title="Start a new bill?" onClose={() => setDialog(null)}>
+        <p className="text-sm">The open bill has {lines.length} lines. Hold it to finish later, or discard it.</p>
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
+          <Button onClick={() => setDialog(null)}>Cancel</Button>
+          <Button onClick={hold} disabled={returnMode}>
+            Hold bill (F8)
+          </Button>
+          <Button variant="critical" onClick={newBill}>
+            Discard bill
+          </Button>
+        </div>
+      </Dialog>
+      <PrintCopy data={printData} />
+    </div>
+  )
+}

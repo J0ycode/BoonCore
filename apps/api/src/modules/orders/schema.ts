@@ -1,0 +1,26 @@
+import { z } from "zod";
+import { indianPhone } from "../../lib/validators.js";
+
+const couponCode = z
+  .string()
+  .trim()
+  .max(40)
+  .transform((s) => s.toUpperCase() || undefined)
+  .optional();
+
+export const checkoutBody = z.object({ addressId: z.number().int().positive(), couponCode });
+
+export const orderNo = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^BB-\d{4}-\d{6,}$/, "Enter a valid order number");
+
+export const orderNoParam = z.object({ orderNo });
+
+export const ordersQuery = z.object({
+  page: z.coerce.number().int().min(1).max(1000).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(10),
+});
+
+export const trackBody = z.object({ orderNo, phone: indianPhone });

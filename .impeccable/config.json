@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "apps/admin/src/components/Layout.tsx"
+        ],
+        "createdAt": "2026-11-14T03:42:56.528Z",
+        "reason": "Claude: L71 is the sidebar nav current-page indicator (border-l-4 on the active NavLink), not a card accent"
+      }
+    ]
+  }
+}

@@ -1,0 +1,327 @@
+import type { z } from "zod";
+import { Prisma } from "../../generated/prisma/client.js";
+import { prisma } from "../../lib/prisma.js";
+import { nextNumber } from "../../lib/sequence.js";
+import { applyStockChange, MAIN_LOCATION_CODE, ONLINE_LOCATION_CODE } from "../../lib/stock.js";
+import { HttpError } from "../../middleware/error.js";
+import type {
+  adjustBody,
+  levelsQuery,
+  locationBody,
+  lowStockQuery,
+  movementsQuery,
+  transferBody,
+  transfersQuery,
+} from "./schema.js";
+
+const variantSelect = {
+  id: true,
+  sku: true,
+  label: true,
+  product: { select: { id: true, name: true } },
+} satisfies Prisma.ProductVariantSelect;
+
+const locationSelect = { id: true, name: true, code: true } satisfies Prisma.LocationSelect;
+
+const levelSelect = {
+  id: true,
+  quantity: true,
+  lowStockThreshold: true,
+  updatedAt: true,
+  location: { select: locationSelect },
+  variant: { select: variantSelect },
+} satisfies Prisma.InventoryLevelSelect;
+
+const transferInclude = {
+  fromLocation: { select: locationSelect },
+  toLocation: { select: locationSelect },
+  createdBy: { select: { id: true, name: true } },
+  items: { select: { id: true, qty: true, variant: { select: variantSelect } }, orderBy: { id: "asc" } },
+} satisfies Prisma.StockTransferInclude;
+
+const isUniqueViolation = (err: unknown) =>
+  err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002";
+
+const variantSearch = (q: string): Prisma.ProductVariantWhereInput => ({
+  OR: [
+    { sku: { contains: q, mode: "insensitive" } },
+    { label: { contains: q, mode: "insensitive" } },
+    { product: { name: { contains: q, mode: "insensitive" } } },
+  ],
+});
+
+// ---------------------------------------------------------------- Locations
+
+/** `ids` limits the result to those locations; null returns all. */
+export function listLocations(ids: number[] | null = null) {
+  return prisma.location.findMany({ where: ids ? { id: { in: ids } } : {}, orderBy: [{ type: "asc" }, { name: "asc" }] });
+}
+
+export async function createLocation(data: z.infer<typeof locationBody>) {
+  try {
+    return await prisma.location.create({ data });
+  } catch (err) {
+    if (isUniqueViolation(err)) throw new HttpError(409, "A location with this code already exists");
+    throw err;
+  }
+}
+
+export async function updateLocation(id: number, data: z.infer<typeof locationBody>) {
+  const existing = await prisma.location.findUnique({ where: { id }, select: { code: true, type: true } });
+  if (!existing) throw new HttpError(404, "Location not found");
+  if (existing.code === MAIN_LOCATION_CODE && (data.code !== MAIN_LOCATION_CODE || !data.active)) {
+    throw new HttpError(409, "The main store room cannot be renamed or deactivated");
+  }
+  if (existing.code === ONLINE_LOCATION_CODE && (data.code !== ONLINE_LOCATION_CODE || !data.active)) {
+    throw new HttpError(409, "The website stock location cannot be renamed or deactivated");
+  }
+  try {
+    // ONLINE is never accepted from the API, so the seeded website location keeps its type on every edit.
+    const type = existing.type === "ONLINE" ? "ONLINE" : data.type;
+    return await prisma.location.update({ where: { id }, data: { ...data, type } });
+  } catch (err) {
+    if (isUniqueViolation(err)) throw new HttpError(409, "A location with this code already exists");
+    throw err;
+  }
+}
+
+// ---------------------------------------------------------------- Levels
+
+async function pageLevels(where: Prisma.InventoryLevelWhereInput, page: number, pageSize: number) {
+  const [items, total] = await prisma.$transaction([
+    prisma.inventoryLevel.findMany({
+      where,
+      select: levelSelect,
+      orderBy: [{ variant: { product: { name: "asc" } } }, { variant: { sortOrder: "asc" } }, { id: "asc" }],
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+    }),
+    prisma.inventoryLevel.count({ where }),
+  ]);
+  return { items, total, page, pageSize };
+}
+
+/** An explicit locationId wins (the route checks it is allowed); otherwise `ids` limits the shops, null means all. */
+const locationScope = (locationId: number | undefined, ids: number[] | null): Prisma.InventoryLevelWhereInput =>
+  locationId ? { locationId } : ids ? { locationId: { in: ids } } : {};
+
+const lowStockWhere = (): Prisma.InventoryLevelWhereInput => ({
+  quantity: { lte: prisma.inventoryLevel.fields.lowStockThreshold },
+});
+
+export function listLevels(
+  { q, page, pageSize, locationId, lowStock }: z.infer<typeof levelsQuery>,
+  ids: number[] | null = null,
+) {
+  return pageLevels(
+    {
+      ...locationScope(locationId, ids),
+      ...(q && { variant: variantSearch(q) }),
+      ...(lowStock && lowStockWhere()),
+    },
+    page,
+    pageSize,
+  );
+}
+
+export function listLowStock({ q, page, pageSize, locationId }: z.infer<typeof lowStockQuery>, ids: number[] | null = null) {
+  return pageLevels(
+    {
+      ...lowStockWhere(),
+      location: { active: true },
+      variant: { isActive: true, ...(q && variantSearch(q)) },
+      ...locationScope(locationId, ids),
+    },
+    page,
+    pageSize,
+  );
+}
+
+export async function setThreshold(id: number, lowStockThreshold: number) {
+  const { count } = await prisma.inventoryLevel.updateMany({ where: { id }, data: { lowStockThreshold } });
+  if (count === 0) throw new HttpError(404, "Inventory level not found");
+  return prisma.inventoryLevel.findUniqueOrThrow({ where: { id }, select: levelSelect });
+}
+
+export function searchVariants(q: string) {
+  return prisma.productVariant.findMany({
+    where: variantSearch(q),
+    select: variantSelect,
+    orderBy: [{ product: { name: "asc" } }, { sortOrder: "asc" }],
+    take: 20,
+  });
+}
+
+export async function adjustStock(input: z.infer<typeof adjustBody>, userId: number) {
+  const { locationId, variantId } = input;
+  return prisma.$transaction(async (tx) => {
+    const location = await tx.location.findUnique({ where: { id: locationId }, select: { id: true } });
+    if (!location) throw new HttpError(404, "Location not found");
+    const variant = await tx.productVariant.findUnique({ where: { id: variantId }, select: { id: true } });
+    if (!variant) throw new HttpError(404, "Variant not found");
+
+    let delta = input.delta ?? 0;
+    if (input.setTo !== undefined) {
+      // Lock the row so a concurrent change cannot land between reading the quantity and applying the difference.
+      const rows = await tx.$queryRaw<{ quantity: number }[]>`
+        SELECT quantity FROM "InventoryLevel"
+        WHERE "variantId" = ${variantId} AND "locationId" = ${locationId} FOR UPDATE`;
+      delta = input.setTo - (rows[0]?.quantity ?? 0);
+    }
+    await applyStockChange(tx, {
+      variantId,
+      locationId,
+      delta,
+      reason: input.reason,
+      refType: "adjustment",
+      note: input.note ?? undefined,
+      userId,
+    });
+    return tx.inventoryLevel.findUnique({
+      where: { variantId_locationId: { variantId, locationId } },
+      select: levelSelect,
+    });
+  });
+}
+
+// ---------------------------------------------------------------- Movements
+
+export async function listMovements({ page, pageSize, variantId, locationId, reason }: z.infer<typeof movementsQuery>) {
+  const where: Prisma.StockMovementWhereInput = {
+    ...(variantId && { variantId }),
+    ...(locationId && { locationId }),
+    ...(reason && { reason }),
+  };
+  const [items, total] = await prisma.$transaction([
+    prisma.stockMovement.findMany({
+      where,
+      select: {
+        id: true,
+        delta: true,
+        reason: true,
+        refType: true,
+        refId: true,
+        note: true,
+        createdAt: true,
+        location: { select: locationSelect },
+        variant: { select: variantSelect },
+        user: { select: { id: true, name: true } },
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+    }),
+    prisma.stockMovement.count({ where }),
+  ]);
+  return { items, total, page, pageSize };
+}
+
+// ---------------------------------------------------------------- Transfers
+
+export async function listTransfers({ q, page, pageSize, status }: z.infer<typeof transfersQuery>) {
+  const where: Prisma.StockTransferWhereInput = {
+    ...(status && { status }),
+    ...(q && { number: { contains: q, mode: "insensitive" } }),
+  };
+  const [items, total] = await prisma.$transaction([
+    prisma.stockTransfer.findMany({
+      where,
+      include: {
+        fromLocation: { select: locationSelect },
+        toLocation: { select: locationSelect },
+        _count: { select: { items: true } },
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+    }),
+    prisma.stockTransfer.count({ where }),
+  ]);
+  return { items, total, page, pageSize };
+}
+
+export async function getTransfer(id: number) {
+  const transfer = await prisma.stockTransfer.findUnique({ where: { id }, include: transferInclude });
+  if (!transfer) throw new HttpError(404, "Transfer not found");
+  return transfer;
+}
+
+export async function createTransfer(input: z.infer<typeof transferBody>, userId: number) {
+  return prisma.$transaction(async (tx) => {
+    const locations = await tx.location.count({
+      where: { id: { in: [input.fromLocationId, input.toLocationId] }, active: true },
+    });
+    if (locations !== 2) throw new HttpError(400, "Pick two active locations");
+    const variantIds = input.items.map((i) => i.variantId);
+    if ((await tx.productVariant.count({ where: { id: { in: variantIds } } })) !== variantIds.length) {
+      throw new HttpError(400, "One or more variants do not exist");
+    }
+    const number = `TR-${String(await nextNumber(tx, "transfer")).padStart(6, "0")}`;
+    return tx.stockTransfer.create({
+      data: {
+        number,
+        fromLocationId: input.fromLocationId,
+        toLocationId: input.toLocationId,
+        note: input.note,
+        createdById: userId,
+        items: { create: input.items },
+      },
+      include: transferInclude,
+    });
+  });
+}
+
+export type TransferAction = "send" | "receive" | "cancel";
+
+const allowedFrom: Record<TransferAction, string[]> = {
+  send: ["DRAFT"],
+  receive: ["SENT"],
+  cancel: ["DRAFT", "SENT"],
+};
+
+/** Moves a transfer to its next status and applies the matching stock changes in one transaction. */
+export async function advanceTransfer(id: number, action: TransferAction, userId: number) {
+  await prisma.$transaction(async (tx) => {
+    const transfer = await tx.stockTransfer.findUnique({ where: { id }, include: { items: true } });
+    if (!transfer) throw new HttpError(404, "Transfer not found");
+    const from = transfer.status;
+    if (!allowedFrom[action].includes(from)) {
+      throw new HttpError(409, `This transfer is ${from.toLowerCase()} and cannot be changed that way`);
+    }
+
+    const now = new Date();
+    const data: Prisma.StockTransferUpdateManyMutationInput =
+      action === "send"
+        ? { status: "SENT", sentAt: now }
+        : action === "receive"
+          ? { status: "RECEIVED", receivedAt: now }
+          : { status: "CANCELLED", cancelledAt: now };
+    // Conditional on the status just read, so two concurrent clicks cannot both apply the stock changes.
+    const { count } = await tx.stockTransfer.updateMany({ where: { id, status: from }, data });
+    if (count === 0) throw new HttpError(409, "The transfer was changed by someone else. Reload and try again");
+
+    const step =
+      action === "send"
+        ? { locationId: transfer.fromLocationId, sign: -1, reason: "TRANSFER_OUT" as const }
+        : action === "receive"
+          ? { locationId: transfer.toLocationId, sign: 1, reason: "TRANSFER_IN" as const }
+          : from === "SENT"
+            ? { locationId: transfer.fromLocationId, sign: 1, reason: "TRANSFER_IN" as const }
+            : null;
+    if (!step) return;
+    // Fixed variant order keeps row locks in a consistent order across concurrent transactions.
+    for (const item of [...transfer.items].sort((a, b) => a.variantId - b.variantId)) {
+      await applyStockChange(tx, {
+        variantId: item.variantId,
+        locationId: step.locationId,
+        delta: step.sign * item.qty,
+        reason: step.reason,
+        refType: "transfer",
+        refId: transfer.id,
+        note: action === "cancel" ? `${transfer.number} cancelled, stock returned` : transfer.number,
+        userId,
+      });
+    }
+  });
+  return getTransfer(id);
+}

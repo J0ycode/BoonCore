@@ -1,0 +1,6 @@
+@import "tailwindcss";
+@import "@boon/ui/styles.css";
+
+/* Scan the shared component package for class names. */
+@source "../../../packages/ui/src";
+@source "../../../packages/dev-dashboard/src";

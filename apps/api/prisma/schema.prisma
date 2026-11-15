@@ -1,0 +1,993 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// Money is stored as integer paise (₹1 = 100). Prices are GST-inclusive.
+
+enum Gender {
+  BOY
+  GIRL
+  UNISEX
+}
+
+enum AgeBand {
+  NEWBORN
+  M0_3
+  M3_6
+  M6_12
+  M12_24
+  Y2_4
+  Y4_PLUS
+  MOM
+}
+
+model Category {
+  id        Int        @id @default(autoincrement())
+  name      String
+  slug      String     @unique
+  sortOrder Int        @default(0)
+  parentId  Int?
+  parent    Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children  Category[] @relation("CategoryTree")
+  products  Product[]
+
+  @@index([parentId])
+  /// Trigram index for shop search (migration 20261114160000_search).
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
+}
+
+model Product {
+  id           Int              @id @default(autoincrement())
+  name         String
+  slug         String           @unique
+  description  String
+  gender       Gender           @default(UNISEX)
+  isActive     Boolean          @default(true)
+  /// Lowest variant sale price and its MRP; kept in sync whenever variants change. Used for listing, sorting and price filters.
+  price        Int
+  mrp          Int
+  categoryId   Int
+  category     Category         @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  variants     ProductVariant[]
+  images       ProductImage[]
+  collections  Collection[]
+  wishlistedBy WishlistItem[]
+  reviews      Review[]
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  @@index([categoryId])
+  @@index([price])
+  /// Trigram indexes for shop search (migration 20261114160000_search).
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
+  @@index([description(ops: raw("gin_trgm_ops"))], type: Gin)
+}
+
+model ProductVariant {
+  id            Int                 @id @default(autoincrement())
+  productId     Int
+  product       Product             @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sku           String              @unique
+  /// Display label, e.g. "0-3 M", "S", "Pack of 3".
+  label         String
+  ageBand       AgeBand?
+  mrp           Int
+  price         Int
+  /// Denormalised mirror of InventoryLevel.quantity at the MAIN location (the website sells from MAIN).
+  /// Kept only until checkout reads InventoryLevel directly; every write to MAIN stock must update both in one transaction.
+  stock         Int                 @default(0)
+  sortOrder     Int                 @default(0)
+  /// Inactive variants are hidden from the shop and cannot be bought.
+  isActive      Boolean             @default(true)
+  barcode       String?             @unique
+  cartItems     CartItem[]
+  orderItems    OrderItem[]
+  inventory     InventoryLevel[]
+  movements     StockMovement[]
+  transferItems StockTransferItem[]
+  posFavourites PosFavourite[]
+
+  @@index([productId])
+  @@index([ageBand])
+  /// Trigram index for shop search by SKU (migration 20261114160000_search).
+  @@index([sku(ops: raw("gin_trgm_ops"))], type: Gin)
+}
+
+model ProductImage {
+  id         Int     @id @default(autoincrement())
+  productId  Int
+  product    Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  /// Public path. Uploaded images are served from /uploads/<storageKey>; seeded images point at static shop assets.
+  url        String
+  alt        String
+  sortOrder  Int     @default(0)
+  /// Path relative to UPLOAD_DIR for uploaded files; null for external/static images.
+  storageKey String? @unique
+  width      Int?
+  height     Int?
+  /// WebP renditions written at upload: [{ w, url }] ascending by width, served as <uuid>-<w>.webp. Null = not optimised (seeded or pre-pipeline).
+  variants   Json?
+
+  @@index([productId])
+}
+
+model Collection {
+  id        Int       @id @default(autoincrement())
+  name      String
+  slug      String    @unique
+  sortOrder Int       @default(0)
+  products  Product[]
+}
+
+/// DEVELOPER and OWNER have full access; only a DEVELOPER may manage DEVELOPER accounts.
+/// STORE_STAFF: products and inventory. STAFF: POS and a read-only stock view of their shops.
+enum StaffRole {
+  DEVELOPER
+  OWNER
+  STORE_STAFF
+  STAFF
+}
+
+/// Phone is E.164 Indian format: +91XXXXXXXXXX.
+model Customer {
+  id           Int            @id @default(autoincrement())
+  name         String
+  phone        String         @unique
+  email        String?
+  /// Embedded in the session JWT; bump to revoke all sessions.
+  tokenVersion Int            @default(0)
+  createdAt    DateTime       @default(now())
+  cart         Cart?
+  wishlist     WishlistItem[]
+  addresses    Address[]
+  orders       Order[]
+  reviews      Review[]
+  notes        CustomerNote[]
+  tags         CustomerTag[]
+}
+
+/// OTP is kept in plaintext so staff can send it manually from admin. Rows are deleted on successful use or expiry.
+model OtpRequest {
+  id           Int       @id @default(autoincrement())
+  phone        String
+  name         String
+  otp          String
+  expiresAt    DateTime
+  attempts     Int       @default(0)
+  ip           String
+  createdAt    DateTime  @default(now())
+  sentAt       DateTime?
+  sentByUserId Int?
+  sentBy       User?     @relation(fields: [sentByUserId], references: [id], onDelete: SetNull)
+
+  @@index([phone])
+  @@index([expiresAt])
+}
+
+model User {
+  id               Int               @id @default(autoincrement())
+  name             String
+  /// Login ID for the admin panel. Stored lowercase.
+  username         String            @unique
+  email            String?           @unique
+  passwordHash     String
+  role             StaffRole         @default(STAFF)
+  /// Embedded in the staff session JWT; bump to revoke all sessions.
+  tokenVersion     Int               @default(0)
+  /// Non-owner staff may view and send customer OTPs only with this flag. DEVELOPER and OWNER always may.
+  canSendOtp       Boolean           @default(false)
+  /// Inactive staff cannot log in; deactivating also bumps tokenVersion.
+  active           Boolean           @default(true)
+  createdAt        DateTime          @default(now())
+  lastLoginAt      DateTime?
+  /// App the last login came from (shop, admin, store, pos, ops or other). A reporting label from request headers.
+  lastLoginApp     String?
+  /// Updated at most every 5 minutes by requireStaff.
+  lastSeenAt       DateTime?
+  otpsSent         OtpRequest[]
+  stockMovements   StockMovement[]
+  transfersCreated StockTransfer[]
+  messagesSent     MessageLog[]
+  otpAccessLogs    OtpAccessLog[]
+  templatesUpdated MessageTemplate[]
+  locations        StaffLocation[]
+  customerNotes    CustomerNote[]
+  settingsUpdated  ServiceSetting[]
+  auditLogs        AuditLog[]
+  vaultUpdates     VaultMeta[]
+  vaultEntries     VaultEntry[]
+}
+
+model Cart {
+  id         Int        @id @default(autoincrement())
+  customerId Int        @unique
+  customer   Customer   @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  items      CartItem[]
+  updatedAt  DateTime   @updatedAt
+}
+
+model CartItem {
+  id        Int            @id @default(autoincrement())
+  cartId    Int
+  cart      Cart           @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  variantId Int
+  variant   ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  qty       Int
+
+  @@unique([cartId, variantId])
+}
+
+model WishlistItem {
+  id         Int      @id @default(autoincrement())
+  customerId Int
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  productId  Int
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@unique([customerId, productId])
+}
+
+model Address {
+  id         Int      @id @default(autoincrement())
+  customerId Int
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  name       String
+  phone      String
+  line1      String
+  line2      String?
+  landmark   String?
+  city       String
+  state      String
+  pincode    String
+  isDefault  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  @@index([customerId])
+}
+
+model NewsletterSubscriber {
+  id        Int      @id @default(autoincrement())
+  email     String   @unique
+  createdAt DateTime @default(now())
+}
+
+enum OrderChannel {
+  ONLINE
+  POS
+}
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  PAID
+  PACKED
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  EXPIRED
+}
+
+enum PaymentProvider {
+  CASHFREE
+  POS
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+}
+
+enum CouponType {
+  PERCENT
+  FLAT
+}
+
+/// orderNo is human readable, e.g. BB-2026-000123. Shipping fields are a snapshot of the address at checkout.
+model Order {
+  id              Int                @id @default(autoincrement())
+  orderNo         String             @unique
+  customerId      Int
+  customer        Customer           @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  channel         OrderChannel       @default(ONLINE)
+  status          OrderStatus        @default(PENDING_PAYMENT)
+  shipName        String
+  shipPhone       String
+  shipLine1       String
+  shipLine2       String?
+  shipLandmark    String?
+  shipCity        String
+  shipState       String
+  shipPincode     String
+  subtotal        Int
+  discount        Int                @default(0)
+  deliveryFee     Int                @default(0)
+  total           Int
+  couponCode      String?
+  couponId        Int?
+  coupon          Coupon?            @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  reservedUntil   DateTime?
+  paidAt          DateTime?
+  cancelledReason String?
+  /// Staff-only note, never shown to the customer.
+  internalNote    String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  items           OrderItem[]
+  payments        Payment[]
+  events          OrderStatusEvent[]
+  shipment        OrderShipment?
+  invoice         Invoice?
+  messageLogs     MessageLog[]
+  posSale         PosSale?
+  posReturns      PosReturn[]
+
+  @@index([customerId, createdAt])
+  @@index([status, reservedUntil])
+}
+
+model OrderItem {
+  id             Int             @id @default(autoincrement())
+  orderId        Int
+  order          Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  /// Null once the variant is deleted; the snapshot fields keep the line readable.
+  variantId      Int?
+  variant        ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  productId      Int?
+  productName    String
+  variantLabel   String
+  sku            String
+  price          Int
+  mrp            Int
+  qty            Int
+  posReturnItems PosReturnItem[]
+
+  @@index([orderId])
+  @@index([variantId])
+  @@index([productId])
+}
+
+/// Status timeline shown on order detail and public tracking.
+model OrderStatusEvent {
+  id        Int         @id @default(autoincrement())
+  orderId   Int
+  order     Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status    OrderStatus
+  createdAt DateTime    @default(now())
+
+  @@index([orderId])
+}
+
+model Payment {
+  id                Int             @id @default(autoincrement())
+  orderId           Int
+  order             Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  provider          PaymentProvider @default(CASHFREE)
+  providerOrderId   String          @unique
+  paymentSessionId  String?
+  providerPaymentId String?
+  status            PaymentStatus   @default(PENDING)
+  amount            Int
+  rawWebhook        Json?
+  /// POS payments only: how the customer paid and the terminal/UPI reference. Null for Cashfree.
+  method            PaymentMethod?
+  reference         String?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  @@index([orderId])
+}
+
+/// One row per accepted webhook delivery; a replay with the same key is a no-op.
+model ProcessedWebhook {
+  id        Int             @id @default(autoincrement())
+  provider  PaymentProvider
+  eventKey  String
+  createdAt DateTime        @default(now())
+
+  @@unique([provider, eventKey])
+}
+
+/// Code is stored uppercase. PERCENT value is whole percent; FLAT value and limits are paise.
+model Coupon {
+  id               Int        @id @default(autoincrement())
+  code             String     @unique
+  type             CouponType
+  value            Int
+  minSubtotal      Int        @default(0)
+  maxDiscount      Int?
+  startsAt         DateTime?
+  endsAt           DateTime?
+  usageLimit       Int?
+  /// Max orders per customer with this coupon (non-cancelled, non-expired). Null = unlimited.
+  perCustomerLimit Int?
+  usedCount        Int        @default(0)
+  active           Boolean    @default(true)
+  createdAt        DateTime   @default(now())
+  orders           Order[]
+}
+
+model Review {
+  id         Int      @id @default(autoincrement())
+  productId  Int
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  customerId Int
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  rating     Int
+  title      String?
+  body       String
+  createdAt  DateTime @default(now())
+
+  @@unique([productId, customerId])
+  @@index([productId, createdAt])
+}
+
+// ---------------------------------------------------------------- Inventory (phase 4)
+
+enum LocationType {
+  WAREHOUSE
+  STORE
+  ONLINE
+}
+
+/// Stock-holding place. Code MAIN is the warehouse that receives all stock; code WEB (type ONLINE) is the stock the website sells.
+/// Neither may be deleted or renamed in code.
+model Location {
+  id           Int              @id @default(autoincrement())
+  name         String
+  code         String           @unique
+  type         LocationType
+  address      String?
+  phone        String?
+  active       Boolean          @default(true)
+  createdAt    DateTime         @default(now())
+  inventory    InventoryLevel[]
+  movements    StockMovement[]
+  transfersOut StockTransfer[]  @relation("TransferFrom")
+  transfersIn  StockTransfer[]  @relation("TransferTo")
+  posSales     PosSale[]
+  posReturns   PosReturn[]
+  posDayCloses PosDayClose[]
+  posDayOpens  PosDayOpen[]
+  posFavourites PosFavourite[]
+  staff        StaffLocation[]
+}
+
+/// quantity >= 0 is enforced by the DB check constraint InventoryLevel_quantity_nonnegative.
+model InventoryLevel {
+  id                Int            @id @default(autoincrement())
+  variantId         Int
+  variant           ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  locationId        Int
+  location          Location       @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  quantity          Int            @default(0)
+  lowStockThreshold Int            @default(3)
+  updatedAt         DateTime       @updatedAt
+
+  @@unique([variantId, locationId])
+  @@index([locationId])
+}
+
+enum StockMovementReason {
+  RECEIVE
+  ADJUST
+  TRANSFER_OUT
+  TRANSFER_IN
+  ONLINE_ORDER
+  ONLINE_RELEASE
+  POS_SALE
+  POS_RETURN
+  ORDER_CANCEL
+}
+
+/// Append-only ledger. delta is signed. refType/refId point at the source document, e.g. ("ORDER", order.id) or ("TRANSFER", transfer.id).
+model StockMovement {
+  id         Int                 @id @default(autoincrement())
+  variantId  Int
+  variant    ProductVariant      @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  locationId Int
+  location   Location            @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  delta      Int
+  reason     StockMovementReason
+  refType    String?
+  refId      Int?
+  note       String?
+  userId     Int?
+  user       User?               @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt  DateTime            @default(now())
+
+  @@index([variantId, createdAt])
+  @@index([locationId, createdAt])
+  @@index([refType, refId])
+}
+
+enum StockTransferStatus {
+  DRAFT
+  SENT
+  RECEIVED
+  CANCELLED
+}
+
+/// number is TR-<id padded to 6>, assigned right after insert (same pattern as Order.orderNo).
+model StockTransfer {
+  id             Int                 @id @default(autoincrement())
+  number         String              @unique
+  fromLocationId Int
+  fromLocation   Location            @relation("TransferFrom", fields: [fromLocationId], references: [id], onDelete: Restrict)
+  toLocationId   Int
+  toLocation     Location            @relation("TransferTo", fields: [toLocationId], references: [id], onDelete: Restrict)
+  status         StockTransferStatus @default(DRAFT)
+  note           String?
+  createdById    Int
+  createdBy      User                @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt      DateTime            @default(now())
+  sentAt         DateTime?
+  receivedAt     DateTime?
+  cancelledAt    DateTime?
+  items          StockTransferItem[]
+
+  @@index([status, createdAt])
+}
+
+model StockTransferItem {
+  id         Int            @id @default(autoincrement())
+  transferId Int
+  transfer   StockTransfer  @relation(fields: [transferId], references: [id], onDelete: Cascade)
+  variantId  Int
+  variant    ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  qty        Int
+
+  @@unique([transferId, variantId])
+}
+
+// ---------------------------------------------------------------- Fulfilment, messaging, invoices (phase 5)
+
+model OrderShipment {
+  id          Int      @id @default(autoincrement())
+  orderId     Int      @unique
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  courier     String
+  trackingNo  String?
+  trackingUrl String?
+  shippedAt   DateTime @default(now())
+}
+
+enum MessageTemplateKey {
+  ORDER_CONFIRMED
+  PACKED
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  POS_RECEIPT
+}
+
+/// WhatsApp text with placeholders {name} {orderNo} {items} {total} {courier} {trackingNo} {trackingUrl} {shopName}.
+model MessageTemplate {
+  key         MessageTemplateKey @id
+  body        String
+  updatedAt   DateTime           @updatedAt
+  updatedById Int?
+  updatedBy   User?              @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+}
+
+enum MessageLogStatus {
+  SENT
+  FAILED
+}
+
+/// Staff send via wa.me manually; a row records that they did.
+model MessageLog {
+  id          Int                @id @default(autoincrement())
+  orderId     Int
+  order       Order              @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  templateKey MessageTemplateKey
+  status      MessageLogStatus   @default(SENT)
+  userId      Int?
+  user        User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
+  sentAt      DateTime           @default(now())
+
+  @@index([orderId, sentAt])
+}
+
+/// number is BB-INV-<year>-<seq padded to 6>; seq comes from NumberSequence key "INVOICE-<year>". No tax lines: the shop is not GST-registered.
+model Invoice {
+  id       Int      @id @default(autoincrement())
+  orderId  Int      @unique
+  order    Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  number   String   @unique
+  issuedAt DateTime @default(now())
+}
+
+/// Gap-free counters. Increment with an upsert inside the transaction that uses the value.
+model NumberSequence {
+  key   String @id
+  value Int    @default(0)
+}
+
+/// Shop settings. Keys: shopName, legalName, address, phone, email, invoiceFooter.
+model Setting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+/// Audit trail of staff viewing or marking OTP requests. otpRequestId is not a FK: OTP rows are deleted on use or expiry.
+model OtpAccessLog {
+  id           Int      @id @default(autoincrement())
+  userId       Int
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Null for a list view; set for actions on one request.
+  otpRequestId Int?
+  /// LIST_VIEW | MARK_SENT
+  action       String
+  at           DateTime @default(now())
+
+  @@index([userId, at])
+}
+
+// ---- OPS ----
+
+/// Shop locations a staff member works at.
+model StaffLocation {
+  userId     Int
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  locationId Int
+  location   Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@id([userId, locationId])
+  @@index([locationId])
+}
+
+/// Staff-only CRM note on a customer.
+model CustomerNote {
+  id         Int      @id @default(autoincrement())
+  customerId Int
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  text       String
+  userId     Int?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt  DateTime @default(now())
+
+  @@index([customerId, createdAt])
+}
+
+/// CRM tag, stored lowercase.
+model CustomerTag {
+  customerId Int
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  tag        String
+
+  @@id([customerId, tag])
+  @@index([tag])
+}
+
+// ---- POS ----
+
+/// How a shop customer paid. The shop's own card/UPI terminal takes the money; POS only records it.
+enum PaymentMethod {
+  CASH
+  CARD
+  UPI
+}
+
+/// One per POS order: the shop it was sold at and the cash handling. Cashier ids are not FKs so staff rows stay independent.
+model PosSale {
+  id           Int      @id @default(autoincrement())
+  orderId      Int      @unique
+  order        Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  locationId   Int
+  location     Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  cashierId    Int
+  cashierName  String
+  /// Cash handed over by the customer and the change returned, in paise. Zero when no cash was taken.
+  cashTendered Int      @default(0)
+  changeGiven  Int      @default(0)
+  /// Added to subtotal minus discount to reach a whole-rupee total (signed paise, -49..+50). Zero when round-off is off.
+  roundOff       Int     @default(0)
+  /// Value of returned goods applied to this bill in an exchange, in paise. Not a Payment row.
+  exchangeCredit Int     @default(0)
+  /// OWNER or DEVELOPER who approved a discount or price beyond the staff cap. Not a FK, like cashierId.
+  approverId     Int?
+  approverName   String?
+  createdAt    DateTime @default(now())
+
+  @@index([locationId, createdAt])
+}
+
+/// number is POSR-<seq padded to 6> from NumberSequence key "pos-return". Stock goes back to the shop it was sold at.
+model PosReturn {
+  id              Int             @id @default(autoincrement())
+  number          String          @unique
+  orderId         Int
+  order           Order           @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  locationId      Int
+  location        Location        @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  refundMethod    PaymentMethod
+  refundAmount    Int
+  refundReference String?
+  reason          String?
+  /// Exchange: the new bill this return was settled against, and how much of refundAmount went to it instead of being paid out.
+  exchangeOrderId Int?
+  exchangeAmount  Int             @default(0)
+  cashierId       Int
+  cashierName     String
+  createdAt       DateTime        @default(now())
+  items           PosReturnItem[]
+
+  @@index([orderId])
+  @@index([locationId, createdAt])
+}
+
+model PosReturnItem {
+  id          Int       @id @default(autoincrement())
+  returnId    Int
+  return      PosReturn @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  orderItemId Int
+  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  qty         Int
+  /// Refund for this line in paise, after its share of the bill discount.
+  amount      Int
+  /// DAMAGED lines are only recorded here; they never go back to sellable stock.
+  condition   PosReturnCondition @default(RESTOCK)
+
+  @@index([returnId])
+  @@index([orderItemId])
+}
+
+/// Z report: one close per shop per IST day (day is YYYY-MM-DD). Amounts are paise.
+model PosDayClose {
+  id           Int      @id @default(autoincrement())
+  locationId   Int
+  location     Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  day          String
+  saleCount    Int
+  grossSales   Int
+  discounts    Int
+  netSales     Int
+  cashSales    Int
+  cardSales    Int
+  upiSales     Int
+  returnCount  Int
+  refunds      Int
+  cashRefunds  Int
+  cardRefunds  Int
+  upiRefunds   Int
+  /// Cash sales minus cash refunds: what the drawer should hold beyond the float.
+  cashInDrawer Int
+  /// expectedCash = openingFloat + cashInDrawer; variance = countedCash - expectedCash (negative is a shortfall).
+  openingFloat  Int     @default(0)
+  expectedCash  Int     @default(0)
+  countedCash   Int?
+  variance      Int?
+  /// Note counts by face value in rupees ("500" ... "10") plus "coins" in paise.
+  denominations Json?
+  note         String?
+  closedById   Int
+  closedByName String
+  closedAt     DateTime @default(now())
+
+  @@unique([locationId, day])
+}
+
+enum PosReturnCondition {
+  RESTOCK
+  DAMAGED
+}
+
+/// Opening cash float per shop per IST day (YYYY-MM-DD). Can be corrected until the day is closed.
+model PosDayOpen {
+  id           Int      @id @default(autoincrement())
+  locationId   Int
+  location     Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  day          String
+  openingFloat Int
+  openedById   Int
+  openedByName String
+  openedAt     DateTime @default(now())
+
+  @@unique([locationId, day])
+}
+
+/// Quick-item buttons on a shop's till, chosen by OWNER/DEVELOPER.
+model PosFavourite {
+  id         Int            @id @default(autoincrement())
+  locationId Int
+  location   Location       @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  variantId  Int
+  variant    ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  sortOrder  Int            @default(0)
+
+  @@unique([locationId, variantId])
+  @@index([variantId])
+}
+
+// ---- CMS ----
+
+enum CmsSectionType {
+  COLLECTION_PRODUCTS
+  CATEGORY_TILES
+  BANNER_STRIP
+  RICH_TEXT
+}
+
+/// Homepage hero slide. Image URLs point at /uploads/<key>. Start/end are instants (entered as IST in the admin).
+model CmsBanner {
+  id             Int       @id @default(autoincrement())
+  heading        String
+  subtext        String    @default("")
+  buttonLabel    String    @default("")
+  buttonLink     String    @default("")
+  imageUrl       String
+  mobileImageUrl String?
+  sortOrder      Int       @default(0)
+  isActive       Boolean   @default(true)
+  startsAt       DateTime?
+  endsAt         DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([isActive, sortOrder])
+}
+
+/// Homepage block. `config` shape depends on `type` (validated by the API); references are ids, not FKs.
+model CmsSection {
+  id        Int            @id @default(autoincrement())
+  type      CmsSectionType
+  title     String         @default("")
+  config    Json
+  sortOrder Int            @default(0)
+  isActive  Boolean        @default(true)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  @@index([sortOrder])
+}
+
+/// Static page (about, policies). `body` is markdown without raw HTML.
+model CmsPage {
+  id             Int      @id @default(autoincrement())
+  slug           String   @unique
+  title          String
+  body           String   @default("")
+  seoTitle       String   @default("")
+  seoDescription String   @default("")
+  isPublished    Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+/// Blog post. `body` is markdown without raw HTML.
+model CmsPost {
+  id             Int       @id @default(autoincrement())
+  slug           String    @unique
+  title          String
+  coverImageUrl  String?
+  excerpt        String    @default("")
+  body           String    @default("")
+  authorName     String    @default("")
+  tags           String[]  @default([])
+  isPublished    Boolean   @default(false)
+  publishedAt    DateTime?
+  seoTitle       String    @default("")
+  seoDescription String    @default("")
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([isPublished, publishedAt])
+}
+
+// ---- PERF ----
+
+/// Real-user Core Web Vitals from every app, one row per metric report. No personal data or IPs. Kept 30 days.
+/// `app` is the reporting system: shop, admin, store, pos or ops.
+model RumSample {
+  id         Int      @id @default(autoincrement())
+  app        String   @default("shop")
+  metric     String
+  value      Float
+  rating     String
+  route      String
+  device     String
+  connection String?
+  navType    String?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([route, createdAt])
+  @@index([app, createdAt])
+}
+
+/// API latency per minute per calling app + route + method, flushed from the in-memory aggregator. Kept 14 days.
+/// `app` is the calling system (shop, admin, store, pos, ops) or "other" (direct API use, scripts).
+model ApiMetricMinute {
+  id        Int      @id @default(autoincrement())
+  minute    DateTime
+  app       String   @default("other")
+  method    String
+  route     String
+  count     Int
+  errors4xx Int
+  errors5xx Int
+  sumMs     Float
+  maxMs     Float
+  p50Ms     Float
+  p95Ms     Float
+  p99Ms     Float
+
+  @@unique([minute, app, method, route])
+  @@index([minute])
+  @@index([app, minute])
+}
+
+/// Recent 5xx responses: route pattern and error message only, never request bodies. Kept 7 days, capped.
+model ApiErrorLog {
+  id        Int      @id @default(autoincrement())
+  app       String   @default("other")
+  method    String
+  route     String
+  status    Int
+  message   String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([app, createdAt])
+}
+
+// ---- CREDENTIALS ----
+
+/// Service keys and settings (Cashfree, SMTP, WhatsApp, SMS). Value is AES-256-GCM encrypted with SETTINGS_ENCRYPTION_KEY:
+/// base64 of ciphertext, 12-byte IV and 16-byte auth tag. A row overrides the matching env var.
+model ServiceSetting {
+  key         String   @id
+  ciphertext  String
+  iv          String
+  authTag     String
+  updatedById Int?
+  updatedBy   User?    @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+  updatedAt   DateTime @updatedAt
+}
+
+/// Who changed what. `fields` holds field or setting names only, never values.
+model AuditLog {
+  id         Int      @id @default(autoincrement())
+  actorId    Int?
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action     String
+  targetType String
+  targetId   String?
+  fields     String[]
+  ip         String?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([targetType, targetId])
+}
+
+/// The business's shared hosting vault (single row, id 1). Zero-knowledge: the key is derived in the browser from a
+/// passphrase (PBKDF2-SHA256); the server stores only the salt, iteration count and an encrypted verifier.
+model VaultMeta {
+  id                 Int      @id @default(1)
+  salt               String
+  iterations         Int
+  verifierCiphertext String
+  verifierIv         String
+  updatedById        Int?
+  updatedBy          User?    @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+  updatedAt          DateTime @updatedAt
+}
+
+/// One vault login. Every field (title, url, username, password, notes) is inside the AES-GCM ciphertext.
+model VaultEntry {
+  id          Int      @id @default(autoincrement())
+  ciphertext  String
+  iv          String
+  updatedById Int?
+  updatedBy   User?    @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}

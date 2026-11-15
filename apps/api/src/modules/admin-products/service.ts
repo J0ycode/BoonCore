@@ -1,0 +1,338 @@
+import { Prisma } from "../../generated/prisma/client.js";
+import { removeImageFiles, sniffImage, storeImage, type ProcessedImage } from "../../lib/images.js";
+import { prisma } from "../../lib/prisma.js";
+import { ONLINE_LOCATION_CODE } from "../../lib/stock.js";
+import { HttpError } from "../../middleware/error.js";
+import type { ProductInput } from "./schema.js";
+
+export { sniffImage };
+
+type Tx = Prisma.TransactionClient;
+
+export const MAX_IMAGES = 10;
+
+export function slugify(text: string): string {
+  const slug = text
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80)
+    .replace(/-+$/, "");
+  return slug || "item";
+}
+
+/** Returns base, or base-2, base-3, ... whichever is free. `taken` lists the slugs already in use with this prefix. */
+function firstFreeSlug(base: string, taken: string[]): string {
+  const used = new Set(taken);
+  if (!used.has(base)) return base;
+  for (let n = 2; ; n++) if (!used.has(`${base}-${n}`)) return `${base}-${n}`;
+}
+
+async function uniqueProductSlug(tx: Tx, name: string, exceptId?: number) {
+  const base = slugify(name);
+  const rows = await tx.product.findMany({
+    where: { slug: { startsWith: base }, ...(exceptId ? { id: { not: exceptId } } : {}) },
+    select: { slug: true },
+  });
+  return firstFreeSlug(base, rows.map((r) => r.slug));
+}
+
+async function uniqueCategorySlug(tx: Tx, name: string) {
+  const base = slugify(name);
+  const rows = await tx.category.findMany({ where: { slug: { startsWith: base } }, select: { slug: true } });
+  return firstFreeSlug(base, rows.map((r) => r.slug));
+}
+
+/** Product.price/mrp follow the cheapest active variant (the cheapest of all when none is active). */
+function headlinePrice(variants: ProductInput["variants"]) {
+  const pool = variants.some((v) => v.isActive) ? variants.filter((v) => v.isActive) : variants;
+  const cheapest = pool.reduce((a, b) => (b.price < a.price ? b : a));
+  return { price: cheapest.price, mrp: cheapest.mrp };
+}
+
+async function resolveCategory(tx: Tx, input: ProductInput): Promise<number> {
+  if (input.newSubcategory) {
+    const { name, parentId } = input.newSubcategory;
+    const parent = await tx.category.findUnique({ where: { id: parentId }, select: { parentId: true } });
+    if (!parent || parent.parentId !== null) throw new HttpError(400, "Parent must be a top-level category");
+    const created = await tx.category.create({ data: { name, parentId, slug: await uniqueCategorySlug(tx, name) } });
+    return created.id;
+  }
+  const category = await tx.category.findUnique({ where: { id: input.categoryId! }, select: { id: true } });
+  if (!category) throw new HttpError(400, "Category not found");
+  return category.id;
+}
+
+async function checkCollections(tx: Tx, ids: number[]) {
+  const unique = [...new Set(ids)];
+  const count = await tx.collection.count({ where: { id: { in: unique } } });
+  if (count !== unique.length) throw new HttpError(400, "Collection not found");
+  return unique.map((id) => ({ id }));
+}
+
+function variantData(v: ProductInput["variants"][number]) {
+  return {
+    sku: v.sku,
+    label: v.label,
+    ageBand: v.ageBand ?? null,
+    mrp: v.mrp,
+    price: v.price,
+    barcode: v.barcode ?? null,
+    isActive: v.isActive,
+    sortOrder: v.sortOrder,
+  };
+}
+
+/** Unique-constraint violations (SKU, barcode) become a readable 409 instead of a 500. */
+async function withConflicts<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      const target = String((err.meta as { target?: unknown } | undefined)?.target ?? "");
+      if (target.includes("barcode")) throw new HttpError(409, "A variant with this barcode already exists");
+      if (target.includes("sku")) throw new HttpError(409, "A variant with this SKU already exists");
+      throw new HttpError(409, "This value is already in use");
+    }
+    throw err;
+  }
+}
+
+const detailInclude = {
+  category: { select: { id: true, name: true, parentId: true } },
+  collections: { select: { id: true, name: true }, orderBy: { sortOrder: "asc" } },
+  images: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] },
+  variants: {
+    orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+    include: {
+      inventory: {
+        select: { quantity: true, lowStockThreshold: true, location: { select: { id: true, name: true, code: true } } },
+      },
+    },
+  },
+} satisfies Prisma.ProductInclude;
+
+export async function getProduct(id: number) {
+  const product = await prisma.product.findUnique({ where: { id }, include: detailInclude });
+  if (!product) throw new HttpError(404, "Product not found");
+  return product;
+}
+
+export async function listProducts(query: {
+  q?: string;
+  page: number;
+  pageSize: number;
+  categoryId?: number;
+  active?: boolean;
+  lowStock?: boolean;
+}) {
+  const where: Prisma.ProductWhereInput = {};
+  if (query.q) {
+    where.OR = [
+      { name: { contains: query.q, mode: "insensitive" } },
+      { variants: { some: { sku: { contains: query.q, mode: "insensitive" } } } },
+      { variants: { some: { barcode: query.q } } },
+    ];
+  }
+  if (query.categoryId) where.category = { OR: [{ id: query.categoryId }, { parentId: query.categoryId }] };
+  if (query.active !== undefined) where.isActive = query.active;
+  // The website admin works with website stock only: low stock and total stock are the WEB level.
+  if (query.lowStock) {
+    const rows = await prisma.$queryRaw<{ productId: number }[]>`
+      SELECT DISTINCT v."productId" FROM "InventoryLevel" l
+      JOIN "ProductVariant" v ON v.id = l."variantId"
+      JOIN "Location" loc ON loc.id = l."locationId"
+      WHERE v."isActive" AND loc.code = ${ONLINE_LOCATION_CODE} AND l.quantity <= l."lowStockThreshold"`;
+    where.id = { in: rows.map((r) => r.productId) };
+  }
+
+  const [total, products] = await Promise.all([
+    prisma.product.count({ where }),
+    prisma.product.findMany({
+      where,
+      orderBy: { updatedAt: "desc" },
+      skip: (query.page - 1) * query.pageSize,
+      take: query.pageSize,
+      include: {
+        category: { select: { id: true, name: true } },
+        images: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }], take: 1, select: { url: true, alt: true, variants: true } },
+        variants: { select: { id: true, stock: true } },
+      },
+    }),
+  ]);
+
+  const items = products.map(({ variants, images, ...p }) => ({
+    id: p.id,
+    name: p.name,
+    slug: p.slug,
+    isActive: p.isActive,
+    price: p.price,
+    mrp: p.mrp,
+    category: p.category,
+    thumbnail: images[0] ?? null,
+    variantCount: variants.length,
+    // ProductVariant.stock mirrors the WEB level.
+    totalStock: variants.reduce((sum, v) => sum + v.stock, 0),
+    updatedAt: p.updatedAt,
+  }));
+  return { items, total, page: query.page, pageSize: query.pageSize };
+}
+
+export async function createProduct(input: ProductInput) {
+  const id = await withConflicts(() =>
+    prisma.$transaction(async (tx) => {
+      const categoryId = await resolveCategory(tx, input);
+      const collections = await checkCollections(tx, input.collectionIds);
+      const product = await tx.product.create({
+        data: {
+          name: input.name,
+          slug: await uniqueProductSlug(tx, input.name),
+          description: input.description,
+          gender: input.gender,
+          isActive: input.isActive,
+          categoryId,
+          ...headlinePrice(input.variants),
+          collections: { connect: collections },
+          variants: { create: input.variants.map((v) => ({ ...variantData(v), stock: 0 })) },
+        },
+        select: { id: true },
+      });
+      return product.id;
+    }),
+  );
+  return getProduct(id);
+}
+
+export async function updateProduct(id: number, input: ProductInput) {
+  await withConflicts(() =>
+    prisma.$transaction(async (tx) => {
+      const existing = await tx.product.findUnique({
+        where: { id },
+        select: { name: true, variants: { select: { id: true } } },
+      });
+      if (!existing) throw new HttpError(404, "Product not found");
+
+      const ownIds = new Set(existing.variants.map((v) => v.id));
+      for (const v of input.variants) {
+        if (v.id !== undefined && !ownIds.has(v.id)) throw new HttpError(400, "Variant does not belong to this product");
+      }
+
+      const categoryId = await resolveCategory(tx, input);
+      const collections = await checkCollections(tx, input.collectionIds);
+
+      const keep = new Set(input.variants.flatMap((v) => (v.id === undefined ? [] : [v.id])));
+      const removed = [...ownIds].filter((vid) => !keep.has(vid));
+      if (removed.length) {
+        // Variants with stock history, orders or transfers are kept for the ledger and only deactivated.
+        const referenced = await tx.productVariant.findMany({
+          where: {
+            id: { in: removed },
+            OR: [{ movements: { some: {} } }, { orderItems: { some: {} } }, { transferItems: { some: {} } }],
+          },
+          select: { id: true },
+        });
+        const keepIds = referenced.map((r) => r.id);
+        await tx.productVariant.updateMany({ where: { id: { in: keepIds } }, data: { isActive: false } });
+        await tx.productVariant.deleteMany({ where: { id: { in: removed.filter((r) => !keepIds.includes(r)) } } });
+      }
+
+      for (const v of input.variants) {
+        if (v.id === undefined) await tx.productVariant.create({ data: { ...variantData(v), stock: 0, productId: id } });
+        else await tx.productVariant.update({ where: { id: v.id }, data: variantData(v) });
+      }
+
+      await tx.product.update({
+        where: { id },
+        data: {
+          name: input.name,
+          ...(input.name !== existing.name ? { slug: await uniqueProductSlug(tx, input.name, id) } : {}),
+          description: input.description,
+          gender: input.gender,
+          isActive: input.isActive,
+          categoryId,
+          ...headlinePrice(input.variants),
+          collections: { set: collections },
+        },
+      });
+    }),
+  );
+  return getProduct(id);
+}
+
+export async function categoryTree() {
+  const roots = await prisma.category.findMany({
+    where: { parentId: null },
+    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      children: { orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: { id: true, name: true, slug: true } },
+    },
+  });
+  return roots;
+}
+
+export function listCollections() {
+  return prisma.collection.findMany({ orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: { id: true, name: true } });
+}
+
+export async function addImages(productId: number, files: { buffer: Buffer }[], alt: string) {
+  if (files.length === 0) throw new HttpError(400, "Choose an image to upload");
+  const exts = files.map((f) => sniffImage(f.buffer));
+  if (exts.some((e) => e === null)) throw new HttpError(400, "Only JPEG, PNG or WebP images are allowed");
+
+  const product = await prisma.product.findUnique({
+    where: { id: productId },
+    select: { name: true, _count: { select: { images: true } } },
+  });
+  if (!product) throw new HttpError(404, "Product not found");
+  if (product._count.images + files.length > MAX_IMAGES) throw new HttpError(400, `A product can have at most ${MAX_IMAGES} images`);
+
+  const stored: ProcessedImage[] = [];
+  try {
+    for (const f of files) stored.push(await storeImage(f.buffer));
+    await prisma.$transaction(async (tx) => {
+      const last = await tx.productImage.aggregate({ where: { productId }, _max: { sortOrder: true } });
+      const start = (last._max.sortOrder ?? -1) + 1;
+      await tx.productImage.createMany({
+        data: stored.map((img, i) => ({
+          productId,
+          storageKey: img.storageKey,
+          url: img.url,
+          width: img.width,
+          height: img.height,
+          variants: img.variants,
+          alt: alt || product.name,
+          sortOrder: start + i,
+        })),
+      });
+    });
+  } catch (err) {
+    await Promise.all(stored.map((img) => removeImageFiles(img.storageKey)));
+    throw err;
+  }
+  return getProduct(productId);
+}
+
+export async function reorderImages(productId: number, imageIds: number[]) {
+  const images = await prisma.productImage.findMany({ where: { productId }, select: { id: true } });
+  const own = new Set(images.map((i) => i.id));
+  if (imageIds.length !== own.size || new Set(imageIds).size !== own.size || imageIds.some((i) => !own.has(i))) {
+    throw new HttpError(400, "Send every image of this product exactly once");
+  }
+  await prisma.$transaction(
+    imageIds.map((id, sortOrder) => prisma.productImage.update({ where: { id }, data: { sortOrder } })),
+  );
+  return getProduct(productId);
+}
+
+export async function deleteImage(productId: number, imageId: number) {
+  const image = await prisma.productImage.findFirst({ where: { id: imageId, productId } });
+  if (!image) throw new HttpError(404, "Image not found");
+  await prisma.productImage.delete({ where: { id: imageId } });
+  if (image.storageKey) await removeImageFiles(image.storageKey);
+  return getProduct(productId);
+}

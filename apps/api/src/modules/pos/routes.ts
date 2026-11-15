@@ -1,0 +1,122 @@
+import { Router } from "express";
+import { access, allowedLocationIds, assertLocationAllowed } from "../../lib/access.js";
+import { audit } from "../../lib/audit.js";
+import { requireRole } from "../../lib/auth.js";
+import { HttpError } from "../../middleware/error.js";
+import {
+  closeBody,
+  customerQuery,
+  dayQuery,
+  exchangeBody,
+  favouritesBody,
+  locationQuery,
+  openBody,
+  orderNoParam,
+  returnBody,
+  saleBody,
+  salesQuery,
+  searchQuery,
+  settingsBody,
+} from "./schema.js";
+import * as pos from "./service.js";
+
+/**
+ * Mounted at /api/admin/pos behind requireStaff and the pos roles (see app.ts). The shop till: sales, returns,
+ * exchanges and the daily open/close. STAFF may only use their allowed shops (lib/access.ts); any other shop is a 403.
+ * Settings and quick items are changed by DEVELOPER/OWNER only.
+ */
+export const posRouter = Router();
+const ownerOnly = requireRole(...access.full);
+
+/** Only staff limited to some shops pay for the lookup; everyone else keeps the service's own not-found handling. */
+async function assertSaleAllowed(staff: NonNullable<Express.Request["staff"]>, orderNo: string) {
+  const ids = await allowedLocationIds(staff);
+  if (ids && !ids.includes(await pos.saleLocationId(orderNo))) throw new HttpError(403, "You do not have access to this shop");
+}
+
+posRouter.get("/shops", async (req, res) => {
+  res.json({ items: await pos.listShops(await allowedLocationIds(req.staff!)) });
+});
+
+posRouter.get("/settings", async (_req, res) => {
+  const [settings, nextBillNo] = await Promise.all([pos.posSettings(), pos.nextBillNo()]);
+  res.json({ settings, nextBillNo });
+});
+
+posRouter.put("/settings", ownerOnly, async (req, res) => {
+  const settings = await pos.updatePosSettings(settingsBody.parse(req.body));
+  await audit(req, { action: "pos.settings_updated", targetType: "Setting", targetId: "pos", fields: Object.keys(settings) });
+  res.json({ settings, nextBillNo: await pos.nextBillNo() });
+});
+
+posRouter.get("/favourites", async (req, res) => {
+  const { locationId } = locationQuery.parse(req.query);
+  await assertLocationAllowed(req.staff!, locationId);
+  res.json(await pos.listFavourites(locationId));
+});
+
+posRouter.put("/favourites", ownerOnly, async (req, res) => {
+  const { locationId, variantIds } = favouritesBody.parse(req.body);
+  res.json(await pos.setFavourites(locationId, variantIds));
+});
+
+posRouter.get("/products", async (req, res) => {
+  const { locationId, q } = searchQuery.parse(req.query);
+  await assertLocationAllowed(req.staff!, locationId);
+  res.json(await pos.searchProducts(locationId, q));
+});
+
+posRouter.get("/customers", async (req, res) => {
+  const { phone } = customerQuery.parse(req.query);
+  res.json({ customer: await pos.findCustomer(phone) });
+});
+
+posRouter.post("/sales", async (req, res) => {
+  const body = saleBody.parse(req.body);
+  await assertLocationAllowed(req.staff!, body.locationId);
+  res.status(201).json(await pos.createSale(body, req.staff!, req.ip ?? null));
+});
+
+posRouter.get("/sales", async (req, res) => {
+  const query = salesQuery.parse(req.query);
+  await assertLocationAllowed(req.staff!, query.locationId);
+  res.json(await pos.listSales(query));
+});
+
+posRouter.get("/sales/:orderNo/receipt", async (req, res) => {
+  const { orderNo } = orderNoParam.parse(req.params);
+  await assertSaleAllowed(req.staff!, orderNo);
+  res.json(await pos.getReceipt(orderNo));
+});
+
+posRouter.post("/sales/:orderNo/returns", async (req, res) => {
+  const { orderNo } = orderNoParam.parse(req.params);
+  await assertSaleAllowed(req.staff!, orderNo);
+  res.status(201).json(await pos.createReturn(orderNo, returnBody.parse(req.body), req.staff!));
+});
+
+posRouter.post("/sales/:orderNo/exchange", async (req, res) => {
+  const { orderNo } = orderNoParam.parse(req.params);
+  const body = exchangeBody.parse(req.body);
+  await assertSaleAllowed(req.staff!, orderNo);
+  await assertLocationAllowed(req.staff!, body.sale.locationId);
+  res.status(201).json(await pos.createExchange(orderNo, body, req.staff!, req.ip ?? null));
+});
+
+posRouter.get("/day", async (req, res) => {
+  const { locationId, day } = dayQuery.parse(req.query);
+  await assertLocationAllowed(req.staff!, locationId);
+  res.json(await pos.dayReport(locationId, day));
+});
+
+posRouter.post("/day/open", async (req, res) => {
+  const { locationId, day, openingFloat } = openBody.parse(req.body);
+  await assertLocationAllowed(req.staff!, locationId);
+  res.status(201).json(await pos.openDay(locationId, day, openingFloat, req.staff!));
+});
+
+posRouter.post("/day/close", async (req, res) => {
+  const { locationId, day, note, denominations } = closeBody.parse(req.body);
+  await assertLocationAllowed(req.staff!, locationId);
+  res.status(201).json(await pos.closeDay(locationId, day, note, denominations, req.staff!));
+});

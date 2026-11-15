@@ -1,0 +1,187 @@
+import { Router } from "express";
+import { audit } from "../../lib/audit.js";
+import { setSession } from "../../lib/auth.js";
+import { prisma } from "../../lib/prisma.js";
+import { idParam } from "../../lib/validators.js";
+import { HttpError } from "../../middleware/error.js";
+import { assertCurrentPassword } from "../credentials/reauth.js";
+import { auditRouter, serviceSettingsRouter, vaultRouter } from "../credentials/routes.js";
+import { toCsv } from "./csv.js";
+import {
+  addNote,
+  exportCustomers,
+  getCustomer,
+  listCustomers,
+  listTags,
+  setTags,
+  signOutCustomer,
+  updateCustomer,
+} from "./customers.js";
+import { discountsReport, lowStock, revenueByCategory, salesReport, stockValue, topProducts } from "./reports.js";
+import {
+  customerListQuery,
+  customerUpdateBody,
+  noteBody,
+  passwordResetBody,
+  rangeQuery,
+  staffCreateBody,
+  staffUpdateBody,
+  stockQuery,
+  tagsBody,
+} from "./schema.js";
+import { createStaff, getStaff, listStaff, resetPassword, signOutStaff, updateStaff } from "./staff.js";
+
+/** Mounted at /api/admin/ops behind requireStaff and the full-access roles, DEVELOPER and OWNER (see app.ts). */
+export const opsRouter = Router();
+
+opsRouter.get("/locations", async (_req, res) => {
+  const locations = await prisma.location.findMany({
+    where: { active: true },
+    orderBy: { name: "asc" },
+    select: { id: true, name: true, code: true, type: true },
+  });
+  res.json({ locations });
+});
+
+// ---- Staff & roles (DEVELOPER accounts are managed by developers only, see staff.ts)
+
+const staff = Router();
+
+staff.get("/", async (_req, res) => {
+  res.json({ staff: await listStaff() });
+});
+
+staff.post("/", async (req, res) => {
+  const created = await createStaff(req.staff!, staffCreateBody.parse(req.body));
+  await audit(req, { action: "staff.create", targetType: "User", targetId: created.id, fields: ["password"] });
+  res.status(201).json({ staff: created });
+});
+
+staff.get("/:id", async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  res.json({ staff: await getStaff(id) });
+});
+
+staff.patch("/:id", async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const input = staffUpdateBody.parse(req.body);
+  const updated = await updateStaff(req.staff!, id, input);
+  await audit(req, { action: "staff.update", targetType: "User", targetId: id, fields: Object.keys(input) });
+  res.json({ staff: updated });
+});
+
+staff.post("/:id/password", async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const { password } = passwordResetBody.parse(req.body);
+  const version = await resetPassword(req.staff!, id, password);
+  await audit(req, { action: "staff.password", targetType: "User", targetId: id, fields: ["password"] });
+  // Resetting your own password keeps this session and ends the others.
+  if (id === req.staff!.id) setSession(res, "staff", id, version);
+  res.status(204).end();
+});
+
+/** Force sign-out everywhere. For yourself, this session stays and every other one ends. */
+staff.post("/:id/sign-out", async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const version = await signOutStaff(req.staff!, id);
+  await audit(req, { action: "staff.sign-out", targetType: "User", targetId: id });
+  if (id === req.staff!.id) setSession(res, "staff", id, version);
+  res.status(204).end();
+});
+
+opsRouter.use("/staff", staff);
+
+// ---- Settings & security (service keys, hosting vault, audit log)
+
+opsRouter.use("/settings", serviceSettingsRouter);
+opsRouter.use("/vault", vaultRouter);
+opsRouter.use("/audit", auditRouter);
+
+// ---- Customers (CRM)
+
+opsRouter.get("/customers", async (req, res) => {
+  res.json(await listCustomers(customerListQuery.parse(req.query)));
+});
+
+opsRouter.get("/customers/export.csv", async (req, res) => {
+  const rows = await exportCustomers(customerListQuery.parse(req.query));
+  const csv = toCsv([
+    ["Name", "Phone", "Email", "Orders", "Lifetime value (INR)", "Last order", "Tags", "Joined"],
+    ...rows.map((c) => [
+      c.name,
+      c.phone,
+      c.email,
+      c.orderCount,
+      (c.lifetimeValue / 100).toFixed(2),
+      c.lastOrderAt?.toISOString() ?? "",
+      c.tags.join("; "),
+      c.createdAt.toISOString(),
+    ]),
+  ]);
+  res.type("text/csv").attachment("customers.csv").send(csv);
+});
+
+opsRouter.get("/customers/tags", async (_req, res) => {
+  res.json({ tags: await listTags() });
+});
+
+opsRouter.get("/customers/:id", async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  res.json(await getCustomer(id));
+});
+
+opsRouter.patch("/customers/:id", async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const { currentPassword, ...input } = customerUpdateBody.parse(req.body);
+  const fields = await updateCustomer(id, input, async () => {
+    if (!currentPassword) throw new HttpError(400, "Enter your password to change the phone number");
+    await assertCurrentPassword(req.staff!.id, currentPassword);
+  });
+  if (fields.length > 0) await audit(req, { action: "customer.update", targetType: "Customer", targetId: id, fields });
+  res.json(await getCustomer(id));
+});
+
+opsRouter.post("/customers/:id/sign-out", async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  await signOutCustomer(id);
+  await audit(req, { action: "customer.sign-out", targetType: "Customer", targetId: id });
+  res.status(204).end();
+});
+
+opsRouter.post("/customers/:id/notes", async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const { text } = noteBody.parse(req.body);
+  res.status(201).json({ note: await addNote(id, req.staff!.id, text) });
+});
+
+opsRouter.put("/customers/:id/tags", async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  res.json({ tags: await setTags(id, tagsBody.parse(req.body).tags) });
+});
+
+// ---- Reports (IST days; money in paise)
+
+opsRouter.get("/reports/sales", async (req, res) => {
+  res.json(await salesReport(rangeQuery.parse(req.query)));
+});
+
+opsRouter.get("/reports/top-products", async (req, res) => {
+  res.json(await topProducts(rangeQuery.parse(req.query)));
+});
+
+opsRouter.get("/reports/categories", async (req, res) => {
+  res.json(await revenueByCategory(rangeQuery.parse(req.query)));
+});
+
+opsRouter.get("/reports/discounts", async (req, res) => {
+  res.json(await discountsReport(rangeQuery.parse(req.query)));
+});
+
+opsRouter.get("/reports/stock-value", async (_req, res) => {
+  res.json(await stockValue());
+});
+
+opsRouter.get("/reports/low-stock", async (req, res) => {
+  const { locationId } = stockQuery.parse(req.query);
+  res.json(await lowStock(locationId));
+});

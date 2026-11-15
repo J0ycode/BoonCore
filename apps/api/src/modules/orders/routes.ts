@@ -1,0 +1,67 @@
+import { Router } from "express";
+import { requireCustomer } from "../../lib/auth.js";
+import { cashfreeConfig } from "../../lib/config.js";
+import { prisma } from "../../lib/prisma.js";
+import { limitByIp, RateLimiter } from "../../lib/rateLimit.js";
+import { HttpError } from "../../middleware/error.js";
+import { quoteCart } from "./pricing.js";
+import { getMyOrder, getMyOrderStatus, listMyOrders, trackOrder } from "./queries.js";
+import { checkoutBody, orderNoParam, ordersQuery, trackBody } from "./schema.js";
+import { checkout, retryPayment, syncPaymentStatus } from "./service.js";
+
+export const trackLimiter = new RateLimiter(10, 15 * 60_000);
+export const checkoutLimiter = new RateLimiter(20, 15 * 60_000);
+// Each quote can test a coupon code, so a per-customer cap stops coupon guessing.
+export const quoteLimiter = new RateLimiter(30, 10 * 60_000);
+
+export const ordersRouter = Router();
+
+ordersRouter.post("/checkout/quote", requireCustomer, async (req, res) => {
+  quoteLimiter.consume(String(req.customerId));
+  const { addressId, couponCode } = checkoutBody.parse(req.body);
+  const address = await prisma.address.findFirst({ where: { id: addressId, customerId: req.customerId }, select: { id: true } });
+  if (!address) throw new HttpError(404, "Address not found");
+  const { coupon, ...quote } = await quoteCart(prisma, req.customerId!, couponCode);
+  res.json({ ...quote, coupon: coupon && { code: coupon.code, type: coupon.type, value: coupon.value } });
+});
+
+ordersRouter.post("/checkout", requireCustomer, async (req, res) => {
+  checkoutLimiter.consume(String(req.customerId));
+  const { addressId, couponCode } = checkoutBody.parse(req.body);
+  res.status(201).json(await checkout(req.customerId!, addressId, couponCode));
+});
+
+ordersRouter.get("/orders", requireCustomer, async (req, res) => {
+  const { page, limit } = ordersQuery.parse(req.query);
+  res.json(await listMyOrders(req.customerId!, page, limit));
+});
+
+ordersRouter.get("/orders/:orderNo", requireCustomer, async (req, res) => {
+  const { orderNo } = orderNoParam.parse(req.params);
+  res.json({ order: await getMyOrder(req.customerId!, orderNo) });
+});
+
+ordersRouter.get("/orders/:orderNo/payment-status", requireCustomer, async (req, res) => {
+  const { orderNo } = orderNoParam.parse(req.params);
+  let order = await getMyOrderStatus(req.customerId!, orderNo);
+  if (order.status === "PENDING_PAYMENT" && cashfreeConfig()) {
+    try {
+      if (await syncPaymentStatus(orderNo)) order = await getMyOrderStatus(req.customerId!, orderNo);
+    } catch (err) {
+      // The webhook remains the source of truth; report the stored status if Cashfree is unreachable.
+      console.error(`[payments] status check failed for ${orderNo}`, err);
+    }
+  }
+  res.json({ orderNo: order.orderNo, status: order.status, paid: order.status !== "PENDING_PAYMENT" && order.status !== "CANCELLED" && order.status !== "EXPIRED" });
+});
+
+ordersRouter.post("/orders/:orderNo/retry-payment", requireCustomer, async (req, res) => {
+  checkoutLimiter.consume(String(req.customerId));
+  const { orderNo } = orderNoParam.parse(req.params);
+  res.json(await retryPayment(req.customerId!, orderNo));
+});
+
+ordersRouter.post("/track", limitByIp(trackLimiter), async (req, res) => {
+  const { orderNo, phone } = trackBody.parse(req.body);
+  res.json(await trackOrder(orderNo, phone));
+});

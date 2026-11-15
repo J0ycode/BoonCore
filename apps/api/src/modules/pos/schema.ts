@@ -1,0 +1,130 @@
+import { z } from "zod";
+import { indianPhone, personName } from "../../lib/validators.js";
+
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .transform((s) => s || null)
+    .nullish();
+
+const positiveId = z.number().int().positive();
+const queryId = z.coerce.number().int().positive();
+const paise = z.number().int().min(0).max(100_000_000);
+const method = z.enum(["CASH", "CARD", "UPI"]);
+const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
+const percent = z.number().int().min(0).max(100);
+const count = z.number().int().min(0).max(100_000);
+
+/** OWNER/DEVELOPER credentials typed at the till to approve a discount beyond the staff cap. Verified server-side. */
+const approval = z.object({ username: z.string().trim().toLowerCase().min(3).max(64), password: z.string().min(1).max(200) });
+
+export const orderNoParam = z.object({ orderNo: z.string().trim().min(1).max(40) });
+
+export const searchQuery = z.object({
+  locationId: queryId,
+  q: z.string().trim().min(1).max(100),
+});
+
+export const customerQuery = z.object({ phone: indianPhone });
+
+export const saleBody = z.object({
+  locationId: positiveId,
+  lines: z
+    .array(
+      z.object({
+        variantId: positiveId,
+        qty: z.number().int().min(1).max(999),
+        /** Selling price per unit in paise; defaults to the variant price and may not exceed its MRP. */
+        unitPrice: paise.optional(),
+      }),
+    )
+    .min(1)
+    .max(200),
+  discount: z
+    .object({ type: z.enum(["FLAT", "PERCENT"]), value: paise })
+    .refine((d) => d.type === "FLAT" || d.value <= 100, { message: "Percent discount is at most 100" })
+    .optional(),
+  customer: z.object({ phone: indianPhone, name: personName.optional() }).optional(),
+  payments: z
+    .array(z.object({ method, amount: paise.refine((n) => n > 0, "Amount must be positive"), reference: optionalText(80) }))
+    .max(5),
+  /** Cash handed over; must cover the cash payment. The difference is the change. */
+  cashTendered: paise.optional(),
+  approval: approval.optional(),
+});
+
+export const returnBody = z.object({
+  lines: z
+    .array(
+      z.object({
+        orderItemId: positiveId,
+        qty: z.number().int().min(1).max(999),
+        /** DAMAGED lines are refunded and recorded but never put back into sellable stock. */
+        condition: z.enum(["RESTOCK", "DAMAGED"]).default("RESTOCK"),
+      }),
+    )
+    .min(1)
+    .max(200),
+  refundMethod: method,
+  refundReference: optionalText(80),
+  reason: optionalText(200),
+});
+
+export const salesQuery = z.object({
+  locationId: queryId,
+  day: ymd.optional(),
+  q: z.string().trim().max(40).optional(),
+  method: method.optional(),
+  returned: z.enum(["1"]).optional(),
+});
+
+/** A return plus a new bill in one go; the returned value pays for the new bill first. */
+export const exchangeBody = returnBody.extend({ sale: saleBody });
+
+export const settingsBody = z.object({
+  maxLineDiscountPct: percent,
+  maxBillDiscountPct: percent,
+  roundOff: z.boolean(),
+});
+
+export const locationQuery = z.object({ locationId: queryId });
+
+export const favouritesBody = z.object({
+  locationId: positiveId,
+  variantIds: z
+    .array(positiveId)
+    .max(48)
+    .refine((ids) => new Set(ids).size === ids.length, "Each product can be a quick item once"),
+});
+
+export const dayQuery = z.object({ locationId: queryId, day: ymd.optional() });
+
+export const openBody = z.object({ locationId: positiveId, day: ymd.optional(), openingFloat: paise });
+
+/** Counted notes by face value in rupees, plus the coin total in paise. */
+export const denominations = z.object({
+  "500": count,
+  "200": count,
+  "100": count,
+  "50": count,
+  "20": count,
+  "10": count,
+  coins: paise,
+});
+
+export const closeBody = z.object({
+  locationId: positiveId,
+  day: ymd.optional(),
+  note: optionalText(500),
+  denominations: denominations.optional(),
+});
+
+export type SaleBody = z.infer<typeof saleBody>;
+export type ReturnBody = z.infer<typeof returnBody>;
+export type SalesQuery = z.infer<typeof salesQuery>;
+export type ExchangeBody = z.infer<typeof exchangeBody>;
+export type SettingsBody = z.infer<typeof settingsBody>;
+export type Denominations = z.infer<typeof denominations>;
+export type Approval = z.infer<typeof approval>;

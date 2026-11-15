@@ -1,0 +1,15 @@
+-- Owner's role model: DEVELOPER, OWNER, STORE_STAFF, STAFF. Old roles map ADMIN -> OWNER, MANAGER -> STORE_STAFF, CASHIER -> STAFF.
+CREATE TYPE "StaffRole_new" AS ENUM ('DEVELOPER', 'OWNER', 'STORE_STAFF', 'STAFF');
+
+ALTER TABLE "User" ALTER COLUMN "role" DROP DEFAULT;
+ALTER TABLE "User" ALTER COLUMN "role" TYPE "StaffRole_new" USING (
+  CASE "role"::text
+    WHEN 'ADMIN' THEN 'OWNER'
+    WHEN 'MANAGER' THEN 'STORE_STAFF'
+    ELSE 'STAFF'
+  END
+)::"StaffRole_new";
+ALTER TABLE "User" ALTER COLUMN "role" SET DEFAULT 'STAFF';
+
+DROP TYPE "StaffRole";
+ALTER TYPE "StaffRole_new" RENAME TO "StaffRole";

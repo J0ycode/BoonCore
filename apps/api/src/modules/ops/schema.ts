@@ -1,0 +1,78 @@
+import { z } from "zod";
+import { indianPhone, personName } from "../../lib/validators.js";
+import { loginId } from "../admin/routes.js";
+
+export const STAFF_ROLES = ["DEVELOPER", "OWNER", "STORE_STAFF", "STAFF"] as const;
+const ymd = z.iso.date();
+const password = z.string().min(6, "Password must be at least 6 characters").max(200);
+const optionalEmail = z
+  .union([z.literal(""), z.email().max(200)])
+  .nullish()
+  .transform((s) => (s ? s.trim().toLowerCase() : null));
+const locationIds = z.array(z.number().int().positive()).max(50);
+
+export const staffCreateBody = z.object({
+  name: personName,
+  username: loginId,
+  email: optionalEmail,
+  role: z.enum(STAFF_ROLES),
+  active: z.boolean().default(true),
+  locationIds: locationIds.default([]),
+  password,
+});
+
+export const staffUpdateBody = z
+  .object({
+    name: personName,
+    username: loginId,
+    email: optionalEmail,
+    role: z.enum(STAFF_ROLES),
+    active: z.boolean(),
+    locationIds,
+  })
+  .partial();
+
+export const passwordResetBody = z.object({ password });
+
+export const customerListQuery = z.object({
+  q: z.string().trim().max(80).optional(),
+  hasOrders: z.enum(["yes", "no"]).optional(),
+  channel: z.enum(["ONLINE", "POS"]).optional(),
+  lastOrderFrom: ymd.optional(),
+  lastOrderTo: ymd.optional(),
+  tag: z.string().trim().toLowerCase().max(40).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+});
+
+export const customerUpdateBody = z
+  .object({
+    name: personName.optional(),
+    phone: indianPhone.optional(),
+    email: optionalEmail.optional(),
+    /** Required when the phone number changes: it is the customer's login. */
+    currentPassword: z.string().min(1).max(200).optional(),
+  })
+  .strict();
+
+export const noteBody = z.object({ text: z.string().trim().min(1).max(2000) });
+
+export const tagsBody = z.object({
+  tags: z
+    .array(z.string().trim().toLowerCase().regex(/^[a-z0-9 _-]{1,40}$/, "Tags are 1-40 letters, digits, spaces, _ or -"))
+    .max(20),
+});
+
+export const rangeQuery = z
+  .object({
+    from: ymd,
+    to: ymd,
+    groupBy: z.enum(["day", "month"]).default("day"),
+  })
+  .refine((r) => r.from <= r.to, { message: "From date must be on or before the to date", path: ["from"] })
+  .refine((r) => Date.parse(r.to) - Date.parse(r.from) <= 731 * 24 * 3600_000, {
+    message: "Pick a range of at most two years",
+    path: ["to"],
+  });
+
+export const stockQuery = z.object({ locationId: z.coerce.number().int().positive().optional() });

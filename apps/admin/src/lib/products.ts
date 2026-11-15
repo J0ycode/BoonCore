@@ -1,0 +1,139 @@
+import { request } from './api.ts'
+import type { ImageVariant } from './thumb.ts'
+
+export type Gender = 'BOY' | 'GIRL' | 'UNISEX'
+export type AgeBand = 'NEWBORN' | 'M0_3' | 'M3_6' | 'M6_12' | 'M12_24' | 'Y2_4' | 'Y4_PLUS' | 'MOM'
+
+export const GENDERS: { value: Gender; label: string }[] = [
+  { value: 'UNISEX', label: 'Unisex' },
+  { value: 'BOY', label: 'Boy' },
+  { value: 'GIRL', label: 'Girl' },
+]
+
+export const AGE_BANDS: { value: AgeBand; label: string }[] = [
+  { value: 'NEWBORN', label: 'Newborn' },
+  { value: 'M0_3', label: '0–3 months' },
+  { value: 'M3_6', label: '3–6 months' },
+  { value: 'M6_12', label: '6–12 months' },
+  { value: 'M12_24', label: '12–24 months' },
+  { value: 'Y2_4', label: '2–4 years' },
+  { value: 'Y4_PLUS', label: '4+ years' },
+  { value: 'MOM', label: 'Mom' },
+]
+
+export type ProductListItem = {
+  id: number
+  name: string
+  slug: string
+  isActive: boolean
+  price: number
+  mrp: number
+  category: { id: number; name: string }
+  thumbnail: { url: string; alt: string; variants?: ImageVariant[] | null } | null
+  variantCount: number
+  totalStock: number
+  updatedAt: string
+}
+
+export type Page<T> = { items: T[]; total: number; page: number; pageSize: number }
+
+export type ProductImage = { id: number; url: string; alt: string; sortOrder: number; variants?: ImageVariant[] | null }
+
+export type ProductVariant = {
+  id: number
+  sku: string
+  label: string
+  ageBand: AgeBand | null
+  mrp: number
+  price: number
+  barcode: string | null
+  isActive: boolean
+  sortOrder: number
+  stock: number
+  inventory: { quantity: number; lowStockThreshold: number; location: { id: number; name: string; code: string } }[]
+}
+
+export type Product = {
+  id: number
+  name: string
+  slug: string
+  description: string
+  gender: Gender
+  isActive: boolean
+  price: number
+  mrp: number
+  categoryId: number
+  category: { id: number; name: string; parentId: number | null }
+  collections: { id: number; name: string }[]
+  images: ProductImage[]
+  variants: ProductVariant[]
+  updatedAt: string
+}
+
+export type CategoryNode = { id: number; name: string; slug: string; children: { id: number; name: string; slug: string }[] }
+export type Collection = { id: number; name: string }
+
+export type VariantInput = {
+  id?: number
+  sku: string
+  label: string
+  ageBand: AgeBand | null
+  mrp: number
+  price: number
+  barcode: string | null
+  isActive: boolean
+  sortOrder: number
+}
+
+export type ProductInput = {
+  name: string
+  description: string
+  gender: Gender
+  isActive: boolean
+  categoryId?: number
+  newSubcategory?: { name: string; parentId: number }
+  collectionIds: number[]
+  variants: VariantInput[]
+}
+
+export type ProductListParams = { q?: string; page?: number; pageSize?: number; categoryId?: number; active?: boolean; lowStock?: boolean }
+
+export const productsQueryKey = ['admin', 'products'] as const
+export const productQueryKey = (id: number) => ['admin', 'products', id] as const
+export const categoriesQueryKey = ['admin', 'products', 'categories'] as const
+export const collectionsQueryKey = ['admin', 'products', 'collections'] as const
+
+export function fetchProducts(params: ProductListParams) {
+  const qs = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== '') qs.set(key, String(value))
+  }
+  const query = qs.toString()
+  return request<Page<ProductListItem>>('GET', `/products${query ? `?${query}` : ''}`)
+}
+
+export const fetchProduct = async (id: number) => (await request<{ product: Product }>('GET', `/products/${id}`)).product
+
+export const fetchCategories = async () =>
+  (await request<{ categories: CategoryNode[] }>('GET', '/products/categories')).categories
+
+export const fetchCollections = async () =>
+  (await request<{ collections: Collection[] }>('GET', '/products/collections')).collections
+
+export const createProduct = async (input: ProductInput) =>
+  (await request<{ product: Product }>('POST', '/products', input)).product
+
+export const updateProduct = async (id: number, input: ProductInput) =>
+  (await request<{ product: Product }>('PUT', `/products/${id}`, input)).product
+
+export async function uploadProductImages(id: number, files: File[]) {
+  const form = new FormData()
+  for (const file of files) form.append('images', file)
+  return (await request<{ product: Product }>('POST', `/products/${id}/images`, form)).product
+}
+
+export const reorderProductImages = async (id: number, imageIds: number[]) =>
+  (await request<{ product: Product }>('PATCH', `/products/${id}/images/order`, { imageIds })).product
+
+export const deleteProductImage = async (id: number, imageId: number) =>
+  (await request<{ product: Product }>('DELETE', `/products/${id}/images/${imageId}`)).product

@@ -1,0 +1,129 @@
+# Cloudflare sits in front of Caddy, so the real visitor IP comes from CF-Connecting-IP, trusted only when the
+# connection is from a Cloudflare edge. Ranges fetched 2026-11-14 from https://www.cloudflare.com/ips-v4 and
+# https://www.cloudflare.com/ips-v6; refresh them here whenever Cloudflare changes those lists.
+{
+	servers {
+		trusted_proxies static 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
+		client_ip_headers CF-Connecting-IP X-Forwarded-For
+	}
+}
+
+# Express trusts exactly one hop (Caddy), so it must receive only the client IP Caddy resolved above.
+(api_proxy) {
+	reverse_proxy api:4000 {
+		header_up X-Forwarded-For {client_ip}
+		header_up X-Real-IP {client_ip}
+	}
+}
+
+(common) {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+	# The API and uploaded images share each site's origin, so the browser needs no CORS and cookies stay first-party.
+	handle /api/* {
+		import api_proxy
+	}
+	handle /uploads/* {
+		import api_proxy
+	}
+}
+
+# PWA files must revalidate on every load so an update is picked up; the manifest needs its own MIME type.
+# Installed-app icons are unhashed like /brand/*, so they get the same day-plus-revalidate policy.
+(pwa) {
+	@pwa_revalidate path /sw.js /workbox-*.js /registerSW.js /manifest.webmanifest /offline.html
+	header @pwa_revalidate Cache-Control "no-cache"
+	@pwa_manifest path /manifest.webmanifest
+	header @pwa_manifest Content-Type "application/manifest+json"
+	header /pwa/* Cache-Control "public, max-age=86400, stale-while-revalidate=604800"
+}
+
+(spa) {
+	handle {
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+# Shop contract with the API: real files under /srv/shop (assets, brand, products, favicon, sw.js, manifest, pwa icons) are served here;
+# /robots.txt and /sitemap.xml are proxied as is; every other path /x?y is proxied as /__shop/x?y, where the
+# API renders the built index.html with that page's head tags and the right status (404 for unknown pages).
+{$SHOP_DOMAIN}, www.{$SHOP_DOMAIN} {
+	import common
+	import pwa
+	root * /srv/shop
+	@static {
+		file
+		not path / /index.html
+	}
+	handle @static {
+		# Hashed build output, including the self-hosted fonts, never changes under the same name.
+		header /assets/* Cache-Control "public, max-age=31536000, immutable"
+		# Unhashed files (logo, icons) may be replaced in place, so they get a day plus background revalidation.
+		header /brand/* Cache-Control "public, max-age=86400, stale-while-revalidate=604800"
+		file_server
+	}
+	@crawler path /robots.txt /sitemap.xml
+	handle @crawler {
+		import api_proxy
+	}
+	handle {
+		rewrite * /__shop{uri}
+		import api_proxy
+	}
+}
+
+{$ADMIN_DOMAIN} {
+	import common
+	header X-Robots-Tag "noindex, nofollow"
+	header X-Frame-Options DENY
+	header Content-Security-Policy "frame-ancestors 'none'"
+	root * /srv/admin
+	import pwa
+	import spa
+}
+
+{$STORE_DOMAIN} {
+	import common
+	header X-Robots-Tag "noindex, nofollow"
+	header X-Frame-Options DENY
+	header Content-Security-Policy "frame-ancestors 'none'"
+	root * /srv/store
+	import pwa
+	import spa
+}
+
+{$POS_DOMAIN} {
+	import common
+	header X-Robots-Tag "noindex, nofollow"
+	header X-Frame-Options DENY
+	header Content-Security-Policy "frame-ancestors 'none'"
+	root * /srv/pos
+	import pwa
+	import spa
+}
+
+{$OPS_DOMAIN} {
+	import common
+	header X-Robots-Tag "noindex, nofollow"
+	header X-Frame-Options DENY
+	header Content-Security-Policy "frame-ancestors 'none'"
+	root * /srv/ops
+	import pwa
+	import spa
+}
+
+{$API_DOMAIN} {
+	import common
+	header X-Robots-Tag "noindex"
+	handle {
+		import api_proxy
+	}
+}

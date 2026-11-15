@@ -1,0 +1,325 @@
+import { randomUUID } from "node:crypto";
+import type { Prisma } from "../../generated/prisma/client.js";
+import type { OrderStatus } from "../../generated/prisma/enums.js";
+import { cashfreeConfig, commerce } from "../../lib/config.js";
+import { getMailer } from "../../lib/mailer.js";
+import { prisma } from "../../lib/prisma.js";
+import { recordOnlineMirror } from "../../lib/stock.js";
+import { HttpError } from "../../middleware/error.js";
+import { addItemsToCart } from "../account/cart.js";
+import { cashfreeApi, CashfreeError, MIN_ORDER_EXPIRY_MINUTES, requireCashfree } from "../payments/cashfree.js";
+import { quoteCart } from "./pricing.js";
+
+const orderNoFor = (id: number, at: Date) => `BB-${at.getFullYear()}-${String(id).padStart(6, "0")}`;
+const inr = (paise: number) => `₹${(paise / 100).toFixed(2)}`;
+const unavailable = (variantId: number) =>
+  new HttpError(409, "Some items are no longer available in that quantity", { problems: [{ variantId }] });
+
+export async function checkout(customerId: number, addressId: number, couponCode?: string) {
+  const cf = requireCashfree();
+  const address = await prisma.address.findFirst({ where: { id: addressId, customerId } });
+  if (!address) throw new HttpError(404, "Address not found");
+
+  const order = await prisma.$transaction(async (tx) => {
+    // Serialises checkouts of one customer so a double submit cannot order the same cart twice.
+    await tx.$queryRaw`SELECT id FROM "Cart" WHERE "customerId" = ${customerId} FOR UPDATE`;
+    const quote = await quoteCart(tx, customerId, couponCode);
+
+    for (const item of quote.items) {
+      // Conditional decrement: Postgres re-checks the predicate after taking the row lock, so stock never goes below zero.
+      const { count } = await tx.productVariant.updateMany({
+        where: { id: item.variantId, stock: { gte: item.qty } },
+        data: { stock: { decrement: item.qty } },
+      });
+      if (count === 0) throw unavailable(item.variantId);
+    }
+
+    if (quote.coupon) {
+      const claimed = await tx.$executeRaw`
+        UPDATE "Coupon" SET "usedCount" = "usedCount" + 1
+        WHERE id = ${quote.coupon.id} AND active AND ("usageLimit" IS NULL OR "usedCount" < "usageLimit")`;
+      if (claimed === 0) throw new HttpError(400, "This coupon has reached its usage limit");
+    }
+
+    const now = new Date();
+    const holdMinutes = Math.max(commerce().reservationMinutes, MIN_ORDER_EXPIRY_MINUTES);
+    const created = await tx.order.create({
+      data: {
+        orderNo: `TMP-${randomUUID()}`,
+        customerId,
+        shipName: address.name,
+        shipPhone: address.phone,
+        shipLine1: address.line1,
+        shipLine2: address.line2,
+        shipLandmark: address.landmark,
+        shipCity: address.city,
+        shipState: address.state,
+        shipPincode: address.pincode,
+        subtotal: quote.subtotal,
+        discount: quote.discount,
+        deliveryFee: quote.deliveryFee,
+        total: quote.total,
+        couponCode: quote.coupon?.code ?? null,
+        couponId: quote.coupon?.id ?? null,
+        // Same instant as the Cashfree order expiry, so a payment can never land after the stock is released.
+        reservedUntil: new Date(now.getTime() + holdMinutes * 60_000),
+        items: {
+          create: quote.items.map((i) => ({
+            variantId: i.variantId,
+            productId: i.productId,
+            productName: i.productName,
+            variantLabel: i.variantLabel,
+            sku: i.sku,
+            price: i.price,
+            mrp: i.mrp,
+            qty: i.qty,
+          })),
+        },
+        events: { create: { status: "PENDING_PAYMENT" } },
+      },
+      select: { id: true },
+    });
+    for (const item of quote.items) {
+      await recordOnlineMirror(tx, {
+        variantId: item.variantId,
+        delta: -item.qty,
+        reason: "ONLINE_ORDER",
+        refType: "order",
+        refId: created.id,
+      });
+    }
+    const orderNo = orderNoFor(created.id, now);
+    const updated = await tx.order.update({
+      where: { id: created.id },
+      data: { orderNo, payments: { create: { providerOrderId: orderNo, amount: quote.total } } },
+      select: { id: true, orderNo: true, total: true, reservedUntil: true },
+    });
+    await tx.cartItem.deleteMany({ where: { cart: { customerId } } });
+    return updated;
+  });
+
+  const customer = await prisma.customer.findUniqueOrThrow({
+    where: { id: customerId },
+    select: { id: true, name: true, phone: true, email: true },
+  });
+  try {
+    const cfOrder = await cashfreeApi.createOrder({
+      orderId: order.orderNo,
+      amountPaise: order.total,
+      expiresAt: order.reservedUntil!,
+      customer,
+    });
+    if (!cfOrder.payment_session_id) throw new Error("Cashfree response had no payment_session_id");
+    await prisma.payment.update({
+      where: { providerOrderId: order.orderNo },
+      data: { paymentSessionId: cfOrder.payment_session_id },
+    });
+    return { orderNo: order.orderNo, paymentSessionId: cfOrder.payment_session_id, cashfreeEnv: cf.env };
+  } catch (err) {
+    console.error(`[checkout] Cashfree order creation failed for ${order.orderNo}`, err);
+    await releaseOrder(order.id, "CANCELLED");
+    throw new HttpError(502, "Could not start payment, please try again");
+  }
+}
+
+/**
+ * Moves a still-pending order to CANCELLED/EXPIRED, returns its stock and coupon use, and puts its items back in the
+ * customer's cart. A second call is a no-op.
+ */
+export async function releaseOrder(orderId: number, to: Extract<OrderStatus, "CANCELLED" | "EXPIRED">) {
+  return prisma.$transaction(async (tx) => {
+    const { count } = await tx.order.updateMany({
+      where: { id: orderId, status: "PENDING_PAYMENT" },
+      data: { status: to, reservedUntil: null },
+    });
+    if (count === 0) return false;
+    const order = await tx.order.findUniqueOrThrow({
+      where: { id: orderId },
+      select: {
+        customerId: true,
+        couponId: true,
+        items: { select: { variantId: true, qty: true }, orderBy: { variantId: "asc" } },
+      },
+    });
+    for (const item of order.items) {
+      if (item.variantId) {
+        await tx.productVariant.updateMany({ where: { id: item.variantId }, data: { stock: { increment: item.qty } } });
+        await recordOnlineMirror(tx, {
+          variantId: item.variantId,
+          delta: item.qty,
+          reason: "ONLINE_RELEASE",
+          refType: "order",
+          refId: orderId,
+        });
+      }
+    }
+    if (order.couponId) {
+      await tx.coupon.updateMany({
+        where: { id: order.couponId, usedCount: { gt: 0 } },
+        data: { usedCount: { decrement: 1 } },
+      });
+    }
+    // After the restock so the cart quantities are clamped against the stock just returned.
+    const restorable = order.items.flatMap((i) => (i.variantId ? [{ variantId: i.variantId, qty: i.qty }] : []));
+    await addItemsToCart(tx, order.customerId, restorable);
+    await tx.orderStatusEvent.create({ data: { orderId, status: to } });
+    return true;
+  });
+}
+
+/** Returns the open Cashfree session of a pending order so the customer can pay again before the hold runs out. */
+export async function retryPayment(customerId: number, orderNo: string) {
+  const cf = requireCashfree();
+  const order = await prisma.order.findFirst({ where: { orderNo, customerId }, select: { status: true, reservedUntil: true } });
+  if (!order) throw new HttpError(404, "Order not found");
+  const closed = new HttpError(409, "This order can no longer be paid. Its items are back in your cart.");
+  if (order.status !== "PENDING_PAYMENT") {
+    throw order.status === "CANCELLED" || order.status === "EXPIRED" ? closed : new HttpError(409, "This order is already paid");
+  }
+  if (!order.reservedUntil || order.reservedUntil.getTime() <= Date.now()) throw closed;
+
+  let cfOrder;
+  try {
+    cfOrder = await cashfreeApi.getOrder(orderNo);
+  } catch (err) {
+    if (err instanceof CashfreeError && err.status === 404) throw closed;
+    console.error(`[payments] retry lookup failed for ${orderNo}`, err);
+    throw new HttpError(502, "Could not reach the payment gateway, please try again");
+  }
+  if (cfOrder.order_status === "PAID") {
+    await syncPaymentStatus(orderNo);
+    throw new HttpError(409, "This order is already paid");
+  }
+  if (cfOrder.order_status !== "ACTIVE" || !cfOrder.payment_session_id) throw closed;
+  return { orderNo, paymentSessionId: cfOrder.payment_session_id, cashfreeEnv: cf.env };
+}
+
+export type MarkPaidResult = "paid" | "already" | "mismatch" | "unknown" | "late";
+
+/**
+ * Marks an order PAID when the amount matches. Returns "paid" only on the transition so the confirmation
+ * is sent once. Payments that land on an already released order are recorded and logged for manual refund.
+ */
+export async function markOrderPaid(
+  tx: Prisma.TransactionClient,
+  providerOrderId: string,
+  amountPaise: number,
+  providerPaymentId: string | null,
+  raw?: Prisma.InputJsonValue,
+): Promise<MarkPaidResult> {
+  const payment = await tx.payment.findUnique({
+    where: { providerOrderId },
+    select: { id: true, amount: true, order: { select: { id: true, total: true, status: true } } },
+  });
+  if (!payment) return "unknown";
+  if (amountPaise !== payment.amount || amountPaise !== payment.order.total) {
+    console.error(`[payments] amount mismatch for ${providerOrderId}: got ${amountPaise}, expected ${payment.order.total}`);
+    if (raw !== undefined) await tx.payment.update({ where: { id: payment.id }, data: { rawWebhook: raw } });
+    return "mismatch";
+  }
+  await tx.payment.update({
+    where: { id: payment.id },
+    data: {
+      status: "SUCCESS",
+      ...(providerPaymentId ? { providerPaymentId } : {}),
+      ...(raw === undefined ? {} : { rawWebhook: raw }),
+    },
+  });
+  const { count } = await tx.order.updateMany({
+    where: { id: payment.order.id, status: "PENDING_PAYMENT" },
+    data: { status: "PAID", paidAt: new Date(), reservedUntil: null },
+  });
+  if (count === 1) {
+    await tx.orderStatusEvent.create({ data: { orderId: payment.order.id, status: "PAID" } });
+    return "paid";
+  }
+  if (payment.order.status === "EXPIRED" || payment.order.status === "CANCELLED") {
+    console.error(`[payments] payment received for released order ${providerOrderId}; refund or re-fulfil manually`);
+    return "late";
+  }
+  return "already";
+}
+
+/** Sends the confirmation email if the customer has an address on file. Failures are logged, never thrown. */
+export async function sendOrderConfirmation(orderNo: string) {
+  try {
+    const order = await prisma.order.findUnique({
+      where: { orderNo },
+      select: {
+        orderNo: true,
+        total: true,
+        customer: { select: { name: true, email: true } },
+        items: { select: { productName: true, variantLabel: true, qty: true, price: true } },
+      },
+    });
+    if (!order?.customer.email) return;
+    const lines = order.items.map((i) => `- ${i.productName} (${i.variantLabel}) x ${i.qty}: ${inr(i.price * i.qty)}`);
+    await getMailer().send({
+      to: order.customer.email,
+      subject: `Order ${order.orderNo} confirmed`,
+      text: [
+        `Hi ${order.customer.name},`,
+        "",
+        `Thank you! We have received payment for order ${order.orderNo}.`,
+        "",
+        ...lines,
+        "",
+        `Total paid: ${inr(order.total)}`,
+        "",
+        "Boon Baby",
+      ].join("\n"),
+    });
+  } catch (err) {
+    console.error(`[mail] order confirmation failed for ${orderNo}`, err);
+  }
+}
+
+/** Asks Cashfree about a pending order and records the payment if it went through. Returns true when paid. */
+export async function syncPaymentStatus(orderNo: string) {
+  let cfOrder;
+  try {
+    cfOrder = await cashfreeApi.getOrder(orderNo);
+  } catch (err) {
+    if (err instanceof CashfreeError && err.status === 404) return false;
+    throw err;
+  }
+  if (cfOrder.order_status !== "PAID") return false;
+  const result = await prisma.$transaction((tx) => markOrderPaid(tx, orderNo, Math.round(cfOrder.order_amount * 100), null));
+  if (result === "paid") await sendOrderConfirmation(orderNo);
+  return result === "paid" || result === "already";
+}
+
+/** Expires unpaid orders past their hold and restocks them. Orders Cashfree reports as PAID are marked paid instead. */
+export async function expireStaleOrders(now = new Date()) {
+  const stale = await prisma.order.findMany({
+    where: { status: "PENDING_PAYMENT", reservedUntil: { lt: now } },
+    select: { id: true, orderNo: true },
+    orderBy: { id: "asc" },
+    take: 200,
+  });
+  const gateway = cashfreeConfig() !== null;
+  let expired = 0;
+  for (const order of stale) {
+    if (gateway) {
+      try {
+        if (await syncPaymentStatus(order.orderNo)) continue;
+      } catch (err) {
+        // Gateway unreachable: retry next tick rather than expire an order that may have been paid.
+        console.error(`[expiry] could not check ${order.orderNo}`, err);
+        continue;
+      }
+    }
+    if (await releaseOrder(order.id, "EXPIRED")) expired += 1;
+  }
+  return expired;
+}
+
+export function startExpiryJob() {
+  const ms = commerce().expiryIntervalSeconds * 1000;
+  if (ms === 0) return null;
+  const timer = setInterval(() => {
+    expireStaleOrders().catch((err) => console.error("[expiry] run failed", err));
+  }, ms);
+  timer.unref();
+  return timer;
+}

@@ -1,0 +1,115 @@
+import type { CookieOptions, Request, RequestHandler, Response } from "express";
+import jwt from "jsonwebtoken";
+import type { StaffRole } from "../generated/prisma/enums.js";
+import { HttpError } from "../middleware/error.js";
+import { customerJwtSecret, isProduction, staffJwtSecret } from "./config.js";
+import { prisma } from "./prisma.js";
+
+declare global {
+  namespace Express {
+    interface Request {
+      customerId?: number;
+      staff?: { id: number; name: string; username: string; role: StaffRole; canSendOtp: boolean };
+    }
+  }
+}
+
+const ISSUER = "boon-baby-api";
+const sessions = {
+  customer: { cookie: "bb_session", audience: "customer", path: "/api", maxAgeMs: 30 * 24 * 3600_000, secret: customerJwtSecret },
+  staff: { cookie: "bb_staff", audience: "staff", path: "/api/admin", maxAgeMs: 12 * 3600_000, secret: staffJwtSecret },
+} as const;
+type Kind = keyof typeof sessions;
+
+const cookieOptions = (kind: Kind): CookieOptions => ({
+  httpOnly: true,
+  sameSite: "lax",
+  secure: isProduction,
+  path: sessions[kind].path,
+});
+
+/** `version` is the user's tokenVersion; bumping it in the DB invalidates every session issued before. */
+export function setSession(res: Response, kind: Kind, subjectId: number, version = 0) {
+  const s = sessions[kind];
+  const token = jwt.sign({ ver: version }, s.secret(), {
+    algorithm: "HS256",
+    subject: String(subjectId),
+    audience: s.audience,
+    issuer: ISSUER,
+    expiresIn: Math.floor(s.maxAgeMs / 1000),
+  });
+  res.cookie(s.cookie, token, { ...cookieOptions(kind), maxAge: s.maxAgeMs });
+}
+
+export function clearSession(res: Response, kind: Kind) {
+  res.clearCookie(sessions[kind].cookie, cookieOptions(kind));
+}
+
+/** Returns the subject id and token version of a valid session cookie, or null. */
+function readSession(cookies: Record<string, string> | undefined, kind: Kind): { id: number; ver: number } | null {
+  const s = sessions[kind];
+  const token = cookies?.[s.cookie];
+  if (!token) return null;
+  try {
+    const payload = jwt.verify(token, s.secret(), { algorithms: ["HS256"], audience: s.audience, issuer: ISSUER });
+    if (typeof payload !== "object") return null;
+    const id = Number(payload.sub);
+    const ver = typeof payload.ver === "number" ? payload.ver : 0;
+    return Number.isInteger(id) && id > 0 ? { id, ver } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The signed-in customer's id, or null for a guest (clears a stale or revoked cookie). Never throws for a missing session. */
+export async function optionalCustomerId(req: Request, res: Response): Promise<number | null> {
+  const session = readSession(req.cookies, "customer");
+  const found =
+    session && (await prisma.customer.findUnique({ where: { id: session.id }, select: { id: true, tokenVersion: true } }));
+  // Logout bumps tokenVersion, which ends every older session.
+  if (!found || found.tokenVersion !== session.ver) {
+    if (session) clearSession(res, "customer");
+    return null;
+  }
+  return found.id;
+}
+
+export const requireCustomer: RequestHandler = async (req, res, next) => {
+  const id = await optionalCustomerId(req, res);
+  if (!id) throw new HttpError(401, "Please log in");
+  req.customerId = id;
+  next();
+};
+
+const LAST_SEEN_INTERVAL_MS = 5 * 60_000;
+
+export const requireStaff: RequestHandler = async (req, res, next) => {
+  const session = readSession(req.cookies, "staff");
+  const found =
+    session &&
+    (await prisma.user.findUnique({
+      where: { id: session.id },
+      select: { id: true, name: true, username: true, role: true, canSendOtp: true, tokenVersion: true, active: true, lastSeenAt: true },
+    }));
+  // A password change bumps tokenVersion, which ends every older session. Deactivated staff are signed out too.
+  const user = found && found.active && found.tokenVersion === session.ver ? found : null;
+  if (!user) {
+    if (session) clearSession(res, "staff");
+    throw new HttpError(401, "Staff login required");
+  }
+  req.staff = { id: user.id, name: user.name, username: user.username, role: user.role, canSendOtp: user.canSendOtp };
+  // "Last seen" for ops: at most one write per user per 5 minutes, and never blocking the request.
+  const now = new Date();
+  if (!user.lastSeenAt || now.getTime() - user.lastSeenAt.getTime() > LAST_SEEN_INTERVAL_MS) {
+    prisma.user.updateMany({ where: { id: user.id }, data: { lastSeenAt: now } }).catch(() => undefined);
+  }
+  next();
+};
+
+/** Use after requireStaff. Rejects signed-in staff whose role is not in `roles`. */
+export function requireRole(...roles: readonly StaffRole[]): RequestHandler {
+  return (req, _res, next) => {
+    if (!req.staff || !roles.includes(req.staff.role)) throw new HttpError(403, "You do not have access to this");
+    next();
+  };
+}
