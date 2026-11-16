@@ -92,7 +92,46 @@ const telephone = (raw: string | null | undefined) => {
   return value;
 };
 
-const postalAddress = (street: string) => ({ "@type": "PostalAddress", streetAddress: street, addressCountry: "IN" });
+const INDIAN_STATES = new Set(
+  [
+    "andhra pradesh", "arunachal pradesh", "assam", "bihar", "chhattisgarh", "goa", "gujarat", "haryana", "himachal pradesh",
+    "jharkhand", "karnataka", "kerala", "madhya pradesh", "maharashtra", "manipur", "meghalaya", "mizoram", "nagaland",
+    "odisha", "punjab", "rajasthan", "sikkim", "tamil nadu", "telangana", "tripura", "uttar pradesh", "uttarakhand",
+    "west bengal", "andaman and nicobar islands", "chandigarh", "dadra and nagar haveli and daman and diu", "delhi",
+    "jammu and kashmir", "ladakh", "lakshadweep", "puducherry",
+  ],
+);
+
+/**
+ * "Street, near Landmark, Town, District, State 678508" → schema.org PostalAddress with the town, state and PIN in their
+ * own fields, which is what Google matches for local searches. Anything it cannot split stays whole in streetAddress.
+ */
+export function postalAddress(raw: string) {
+  const full = raw.trim();
+  const tail = /^(.*),\s*([^,\d]+?)\s*[-–]?\s*(\d{6})$/.exec(full);
+  if (!tail) return { "@type": "PostalAddress", streetAddress: full, addressCountry: "IN" };
+  const [, rest, before, postalCode] = tail;
+  const parts = rest.split(",").map((p) => p.trim()).filter(Boolean);
+  // "…, Kochi 682016" has a town, not a state, before the PIN.
+  if (!INDIAN_STATES.has(before.trim().toLowerCase())) {
+    return { "@type": "PostalAddress", streetAddress: parts.join(", "), addressLocality: before.trim(), postalCode, addressCountry: "IN" };
+  }
+  const region = before;
+  // With a district after the town ("…, Nenmara, Palakkad") the town is the second last part.
+  const locality = parts.length >= 3 ? parts[parts.length - 2] : parts.length === 2 ? parts[1] : undefined;
+  const street = parts.length >= 3 ? parts.slice(0, -2).join(", ") : parts[0];
+  return {
+    "@type": "PostalAddress",
+    streetAddress: street,
+    ...(locality && { addressLocality: locality }),
+    addressRegion: region.trim(),
+    postalCode,
+    addressCountry: "IN",
+  };
+}
+
+/** A shop's public name: the location name if it already says "Boon Baby", otherwise "Boon Baby <name>". */
+const storeName = (name: string) => (name.trim().toLowerCase().startsWith(SITE.toLowerCase()) ? name.trim() : `${SITE} ${name.trim()}`);
 
 const LANGUAGE_NAMES: Record<string, string> = { en: "English", hi: "Hindi" };
 
@@ -140,18 +179,22 @@ async function homeMeta(): Promise<PageMeta> {
 
   const region = homeRegion();
   const shops = stores.filter((s) => s.address?.trim());
-  const storeNodes = shops.map((s) => ({
+  const storeNodes = shops.map((s) => {
+    const address = postalAddress(s.address!.trim());
+    const where = [("addressLocality" in address && address.addressLocality) || null, region].filter(Boolean).join(", ");
+    return {
       "@context": "https://schema.org",
       "@type": ["Store", "ClothingStore"],
-      name: `${SITE} — ${s.name}`,
-      description: `Baby clothing, baby care and maternity essentials at ${SITE} ${s.name}, ${region}.`,
+      name: storeName(s.name),
+      description: `Baby clothing, baby care and maternity essentials at ${storeName(s.name)} in ${where}.`,
       areaServed: { "@type": "State", name: region },
       url,
       image: logoUrl(),
-      address: postalAddress(s.address!.trim()),
+      address,
       ...((telephone(s.phone) ?? phone) && { telephone: telephone(s.phone) ?? phone }),
       parentOrganization: { "@id": orgId },
-    }));
+    };
+  });
 
   const categoryLinks = categories.map((c) => ({ name: c.name, path: `/c/${encodeURIComponent(c.slug)}` }));
   const body = pageBody(`${SITE} — baby shop in ${region} for baby clothing, care and essentials`, [
@@ -159,7 +202,7 @@ async function homeMeta(): Promise<PageMeta> {
     section("Shop by category", linkItems(categoryLinks)),
     section("Collections", linkItems(collections.map((c) => ({ name: c.name, path: `/collections/${encodeURIComponent(c.slug)}` })))),
     section("New arrivals", productItems(latest.items)),
-    section("Our shops", shops.map((s) => `${paragraph(`${SITE} — ${s.name}`)}${paragraph(plainText(s.address ?? ""))}`)),
+    section("Our shops", shops.map((s) => `${paragraph(storeName(s.name))}${paragraph(plainText(s.address ?? ""))}`)),
     section("More", linkItems([{ name: "Blog", path: "/blog" }])),
   ]);
 

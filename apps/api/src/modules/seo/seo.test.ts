@@ -170,9 +170,9 @@ describe("SEO renderer", () => {
     const ours = blocks.filter((b) => [b["@type"]].flat().includes("Store") && String(b.name).includes("Seo"));
     expect(ours).toHaveLength(1);
     expect(ours[0]).toMatchObject({
-      name: "Boon Baby — Seo <script>alert(1)</script> Mall",
+      name: "Boon Baby Seo <script>alert(1)</script> Mall",
       telephone: "+919876543210",
-      address: { "@type": "PostalAddress", streetAddress: "12 MG Road, Kochi 682016", addressCountry: "IN" },
+      address: { "@type": "PostalAddress", streetAddress: "12 MG Road", addressLocality: "Kochi", postalCode: "682016", addressCountry: "IN" },
       parentOrganization: { "@id": `${SHOP}/#organization` },
     });
     expect(res.text).not.toContain("<script>alert(1)");
@@ -272,5 +272,25 @@ describe("SEO renderer", () => {
     expect(res.text).toMatch(new RegExp(`<loc>${SHOP}/p/${PREFIX}swaddle</loc><lastmod>\\d{4}-\\d{2}-\\d{2}T`));
     const category = await prisma.category.findFirstOrThrow({ where: { parentId: null } });
     expect(res.text).toContain(`<loc>${SHOP}/c/${category.slug}</loc>`);
+  });
+});
+
+describe("shop postal addresses", () => {
+  it("splits town, state and PIN so Google can match local searches", async () => {
+    const { postalAddress } = await import("./service.js");
+    expect(postalAddress("Myalil Complex, near Vallanghy Village Office, Nenmara, Palakkad, Kerala 678508")).toEqual({
+      "@type": "PostalAddress",
+      streetAddress: "Myalil Complex, near Vallanghy Village Office",
+      addressLocality: "Nenmara",
+      addressRegion: "Kerala",
+      postalCode: "678508",
+      addressCountry: "IN",
+    });
+    expect(postalAddress("Near Nenmara Bus Stand, Nenmara, Kerala 678508")).toMatchObject({
+      streetAddress: "Near Nenmara Bus Stand",
+      addressLocality: "Nenmara",
+      addressRegion: "Kerala",
+    });
+    expect(postalAddress("Somewhere without a PIN")).toEqual({ "@type": "PostalAddress", streetAddress: "Somewhere without a PIN", addressCountry: "IN" });
   });
 });
