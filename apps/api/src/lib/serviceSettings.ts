@@ -62,6 +62,12 @@ export const SERVICE_SETTINGS = {
   "seo.homeTitle": { env: ["SEO_HOME_TITLE"], kind: "text", group: "brand", label: "Homepage title in Google (about 50–60 characters)" },
   "seo.homeDescription": { env: ["SEO_HOME_DESCRIPTION"], kind: "text", group: "brand", label: "Homepage description in Google (about 120–160 characters)" },
   "seo.region": { env: ["SEO_REGION"], kind: "text", group: "brand", label: "Home state or region for local search (e.g. Kerala)" },
+  "brand.openingHours": {
+    env: ["BRAND_OPENING_HOURS"],
+    kind: "text",
+    group: "brand",
+    label: "Shop opening hours for Google (e.g. Mo-Su 09:00-20:00, or Mo-Sa 09:00-20:00; Su 10:00-14:00)",
+  },
 } as const satisfies Record<string, Def>;
 
 export type SettingKey = keyof typeof SERVICE_SETTINGS;

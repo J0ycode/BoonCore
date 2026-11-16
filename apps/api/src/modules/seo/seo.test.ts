@@ -294,3 +294,22 @@ describe("shop postal addresses", () => {
     expect(postalAddress("Somewhere without a PIN")).toEqual({ "@type": "PostalAddress", streetAddress: "Somewhere without a PIN", addressCountry: "IN" });
   });
 });
+
+describe("shop opening hours", () => {
+  it("turns ops text into OpeningHoursSpecification and skips groups that do not parse", async () => {
+    const { openingHoursSpec } = await import("./service.js");
+    expect(openingHoursSpec("Mo-Su 09:00-20:00")).toEqual([
+      {
+        "@type": "OpeningHoursSpecification",
+        dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+        opens: "09:00",
+        closes: "20:00",
+      },
+    ]);
+    expect(openingHoursSpec("Mo-Sa 09:00-20:00; Su 10:00-14:00").map((h) => [h.dayOfWeek.length, h.opens, h.closes])).toEqual([
+      [6, "09:00", "20:00"],
+      [1, "10:00", "14:00"],
+    ]);
+    expect(openingHoursSpec("all day; Sa-Mo 09:00-20:00; Mo 25:00-26:00")).toEqual([]);
+  });
+});

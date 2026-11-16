@@ -130,6 +130,33 @@ export function postalAddress(raw: string) {
   };
 }
 
+const DAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"] as const;
+const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+export const DEFAULT_OPENING_HOURS = "Mo-Su 09:00-20:00";
+
+/**
+ * "Mo-Sa 09:00-20:00; Su 10:00-14:00" → schema.org OpeningHoursSpecification entries. Groups that do not parse are
+ * skipped, so a typo in ops never breaks the page; an empty result leaves the hours out.
+ */
+export function openingHoursSpec(raw: string) {
+  const out: { "@type": "OpeningHoursSpecification"; dayOfWeek: string[]; opens: string; closes: string }[] = [];
+  for (const group of raw.split(/[;\n]/)) {
+    const m = /^\s*(Mo|Tu|We|Th|Fr|Sa|Su)(?:\s*-\s*(Mo|Tu|We|Th|Fr|Sa|Su))?\s+([01]\d|2[0-3]):([0-5]\d)\s*-\s*([01]\d|2[0-4]):([0-5]\d)\s*$/i.exec(group);
+    if (!m) continue;
+    const norm = (d: string) => d[0].toUpperCase() + d[1].toLowerCase();
+    const from = DAYS.indexOf(norm(m[1]) as (typeof DAYS)[number]);
+    const to = m[2] ? DAYS.indexOf(norm(m[2]) as (typeof DAYS)[number]) : from;
+    if (to < from) continue;
+    out.push({
+      "@type": "OpeningHoursSpecification",
+      dayOfWeek: DAY_NAMES.slice(from, to + 1),
+      opens: `${m[3]}:${m[4]}`,
+      closes: `${m[5]}:${m[6]}`,
+    });
+  }
+  return out;
+}
+
 /** A shop's public name: the location name if it already says "Boon Baby", otherwise "Boon Baby <name>". */
 const storeName = (name: string) => (name.trim().toLowerCase().startsWith(SITE.toLowerCase()) ? name.trim() : `${SITE} ${name.trim()}`);
 
@@ -178,6 +205,7 @@ async function homeMeta(): Promise<PageMeta> {
   if (bing) verification.push(["msvalidate.01", bing]);
 
   const region = homeRegion();
+  const hours = openingHoursSpec(setting("brand.openingHours")?.trim() || DEFAULT_OPENING_HOURS);
   const shops = stores.filter((s) => s.address?.trim());
   const storeNodes = shops.map((s) => {
     const address = postalAddress(s.address!.trim());
@@ -191,6 +219,7 @@ async function homeMeta(): Promise<PageMeta> {
       url,
       image: logoUrl(),
       address,
+      ...(hours.length && { openingHoursSpecification: hours }),
       ...((telephone(s.phone) ?? phone) && { telephone: telephone(s.phone) ?? phone }),
       parentOrganization: { "@id": orgId },
     };
