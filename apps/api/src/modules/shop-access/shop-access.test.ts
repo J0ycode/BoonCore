@@ -305,6 +305,19 @@ describe("last 7 days of sales for shop staff", () => {
     expect(future.window.last).toBe(istYmd());
   });
 
+  it("refuses STAFF and STORE_STAFF an older day's report, cash and close, but not OWNER", async () => {
+    const old = ymdDaysAgo(8);
+    for (const who of ["staff", "store"] as const) {
+      expect((await agents[who].get("/api/admin/pos/day").query({ locationId: shopA, day: old })).status).toBe(403);
+      expect((await agents[who].get("/api/admin/pos/day/opening-suggestion").query({ locationId: shopA, day: old })).status).toBe(403);
+      expect((await agents[who].get("/api/admin/pos/cash").query({ locationId: shopA, day: old })).status).toBe(403);
+      expect((await agents[who].post("/api/admin/pos/day/close").send({ locationId: shopA, day: old })).status).toBe(403);
+      expect((await agents[who].get("/api/admin/pos/day").query({ locationId: shopA, day: ymdDaysAgo(6) })).status).toBe(200);
+      expect((await agents[who].get("/api/admin/pos/cash").query({ locationId: shopA })).status).toBe(200);
+    }
+    expect((await agents.owner.get("/api/admin/pos/day").query({ locationId: shopA, day: old })).status).toBe(200);
+  });
+
   it("does not limit OWNER", async () => {
     const old = await listed("owner", ymdDaysAgo(8));
     expect(old.orderNos).toContain(bills.old);

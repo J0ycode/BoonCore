@@ -43,6 +43,12 @@ async function assertSaleAllowed(staff: NonNullable<Express.Request["staff"]>, o
   if (!ids.includes(sale.locationId)) throw new HttpError(403, "You do not have access to this shop");
 }
 
+/** The same 7-day rule for every route that takes a day (reports, cash, open/close): older days are refused. */
+function assertDayAllowed(staff: NonNullable<Express.Request["staff"]>, day: string | undefined) {
+  if (!day || hasFullAccess(staff.role)) return;
+  if (day < pos.limitedSalesWindow().first) throw new HttpError(403, "Staff can see only the last 7 days");
+}
+
 posRouter.get("/shops", async (req, res) => {
   res.json({ items: await pos.listShops(await allowedLocationIds(req.staff!)) });
 });
@@ -129,18 +135,21 @@ posRouter.post("/sales/:orderNo/exchange", async (req, res) => {
 posRouter.get("/day", async (req, res) => {
   const { locationId, day } = dayQuery.parse(req.query);
   await assertLocationAllowed(req.staff!, locationId);
+  assertDayAllowed(req.staff!, day);
   res.json(await pos.dayReport(locationId, day));
 });
 
 posRouter.get("/day/opening-suggestion", async (req, res) => {
   const { locationId, day } = dayQuery.parse(req.query);
   await assertLocationAllowed(req.staff!, locationId);
+  assertDayAllowed(req.staff!, day);
   res.json(await pos.openingState(locationId, day));
 });
 
 posRouter.post("/day/open", async (req, res) => {
   const { locationId, day, ...float } = openBody.parse(req.body);
   await assertLocationAllowed(req.staff!, locationId);
+  assertDayAllowed(req.staff!, day);
   const result = await pos.openDay(locationId, day, float, req.staff!);
   if (result.opened?.overrideReason) {
     await audit(req, { action: "pos.float_overridden", targetType: "Location", targetId: locationId, fields: ["openingFloat", "overrideReason"] });
@@ -151,6 +160,7 @@ posRouter.post("/day/open", async (req, res) => {
 posRouter.post("/day/close", async (req, res) => {
   const { locationId, day, note, denominations } = closeBody.parse(req.body);
   await assertLocationAllowed(req.staff!, locationId);
+  assertDayAllowed(req.staff!, day);
   res.status(201).json(await pos.closeDay(locationId, day, note, denominations, req.staff!));
 });
 
@@ -159,6 +169,7 @@ posRouter.post("/day/close", async (req, res) => {
 posRouter.get("/cash", async (req, res) => {
   const { locationId, day } = cash.cashDayQuery.parse(req.query);
   await assertLocationAllowed(req.staff!, locationId);
+  assertDayAllowed(req.staff!, day);
   res.json(await cash.dayCash(prisma, locationId, day ?? cash.todayYmd()));
 });
 
