@@ -153,6 +153,12 @@ describe("a business day, role by role", () => {
   it("STORE MANAGER sees the stock added, gets label data with barcodes, and sends the product to the website", async () => {
     const summary = (await as.store.get(`/api/admin/store-products/${productId}/stock-summary`).expect(200)).body;
     expect(summary.totalAdded).toBe(50);
+    // Purchase bills are owner/developer only: the store manager sees "purchase bill" without its id or number.
+    const fromBill = summary.recent.filter((m: { source: { kind: string } }) => m.source.kind === "PURCHASE_BILL");
+    expect(fromBill.length).toBe(2);
+    expect(fromBill.every((m: { source: { billId: unknown; billNo: unknown } }) => m.source.billId === null && m.source.billNo === null)).toBe(true);
+    const ownerView = (await as.owner.get(`/api/admin/store-products/${productId}/stock-summary`).expect(200)).body;
+    expect(ownerView.recent.find((m: { source: { kind: string } }) => m.source.kind === "PURCHASE_BILL").source.billNo).toBe("BDAY-INV-7");
     const labels = (await as.store.get("/api/admin/labels/items").query({ variantIds: `${size.a},${size.b}`, locationId: mainId }).expect(200)).body;
     expect(labels.items).toEqual(
       expect.arrayContaining([

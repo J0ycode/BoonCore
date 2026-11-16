@@ -133,7 +133,8 @@ export type StockSummary = {
     size: string
     location: { id: number; name: string; code: string }
     by: string | null
-    source: { kind: 'PURCHASE_BILL'; billId: number; billNo: string | null } | { kind: 'RECEIVE' | 'ADJUST'; note: string | null }
+    /** billId and billNo are null for roles that cannot open purchase bills. */
+    source: { kind: 'PURCHASE_BILL'; billId: number | null; billNo: string | null } | { kind: 'RECEIVE' | 'ADJUST'; note: string | null }
   }[]
 }
 export const stockSummaryQueryKey = (id: number) => ['store', 'products', id, 'stock-summary'] as const

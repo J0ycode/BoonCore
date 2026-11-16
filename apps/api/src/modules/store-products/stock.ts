@@ -29,7 +29,8 @@ export async function stockAddedByProduct(productIds: number[]): Promise<Map<num
 }
 
 /** Per-size added / sold totals plus the latest stock-ins, for the product page. */
-export async function productStockSummary(productId: number) {
+/** `showBills`: purchase bills are owner/developer only, so other roles see "purchase bill" without its id or number. */
+export async function productStockSummary(productId: number, showBills = false) {
   const variantWhere = { variant: { productId } };
   const [added, sold, recent] = await Promise.all([
     prisma.stockMovement.groupBy({ by: ["variantId"], where: { ...addedWhere, ...variantWhere }, _sum: { delta: true } }),
@@ -53,7 +54,7 @@ export async function productStockSummary(productId: number) {
     }),
   ]);
   const billIds = [...new Set(recent.flatMap((m) => (m.refType === "PURCHASE_BILL" && m.refId ? [m.refId] : [])))];
-  const bills = billIds.length
+  const bills = showBills && billIds.length
     ? await prisma.purchaseBill.findMany({ where: { id: { in: billIds } }, select: { id: true, billNumber: true } })
     : [];
   const billNo = new Map(bills.map((b) => [b.id, b.billNumber]));
@@ -74,7 +75,9 @@ export async function productStockSummary(productId: number) {
       by: m.user?.name ?? null,
       source:
         m.refType === "PURCHASE_BILL" && m.refId
-          ? { kind: "PURCHASE_BILL" as const, billId: m.refId, billNo: billNo.get(m.refId) ?? null }
+          ? showBills
+            ? { kind: "PURCHASE_BILL" as const, billId: m.refId, billNo: billNo.get(m.refId) ?? null }
+            : { kind: "PURCHASE_BILL" as const, billId: null, billNo: null }
           : { kind: m.reason === "RECEIVE" ? ("RECEIVE" as const) : ("ADJUST" as const), note: m.note },
     })),
   };

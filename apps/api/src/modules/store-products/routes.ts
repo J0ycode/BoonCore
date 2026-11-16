@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { access } from "../../lib/access.js";
 import { audit } from "../../lib/audit.js";
 import { prisma } from "../../lib/prisma.js";
 import { submitBody, submitToWebsite } from "../admin-products/pipeline.js";
@@ -60,7 +61,7 @@ storeProductsRouter.get("/:id", async (req, res) => {
 storeProductsRouter.get("/:id/stock-summary", async (req, res) => {
   const { id } = idParam.parse(req.params);
   await getProduct(id);
-  res.json(await productStockSummary(id));
+  res.json(await productStockSummary(id, (access.full as readonly string[]).includes(req.staff!.role)));
 });
 
 storeProductsRouter.post("/", async (req, res) => {

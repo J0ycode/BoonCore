@@ -7,7 +7,7 @@ import { fetchStockSummary, stockSummaryQueryKey, type Product, type StockSummar
 import { canManagePurchases } from '../../lib/purchases.ts'
 
 function sourceText(s: StockSummary['recent'][number]['source']) {
-  if (s.kind === 'PURCHASE_BILL') return `Purchase bill ${s.billNo ?? `#${s.billId}`}`
+  if (s.kind === 'PURCHASE_BILL') return s.billId === null ? 'Purchase bill' : `Purchase bill ${s.billNo ?? `#${s.billId}`}`
   return s.kind === 'RECEIVE' ? 'Received' : 'Adjustment'
 }
 
@@ -92,7 +92,7 @@ export function StockAddedCard({ product }: { product: Product }) {
                       <span className="text-xs text-ink/60">{formatDateTime(m.at)}</span>
                     </div>
                     <div className="text-xs text-ink/60">
-                      {m.source.kind === 'PURCHASE_BILL' && billLinks ? (
+                      {m.source.kind === 'PURCHASE_BILL' && billLinks && m.source.billId !== null ? (
                         <Link className="underline" to={`/purchase-bills/${m.source.billId}`}>{sourceText(m.source)}</Link>
                       ) : (
                         sourceText(m.source)
