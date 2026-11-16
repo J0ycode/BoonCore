@@ -65,8 +65,10 @@ beforeEach(async () => {
   webpush.sendNotification.mockReset();
   webpush.sendNotification.mockResolvedValue({ statusCode: 201 });
   await prisma.pushSubscription.deleteMany({ where: { endpoint: { contains: "notify-test-" } } });
-  await prisma.pushSubscription.create({ data: { userId: devId, endpoint: devEndpoint, ...keys } });
-  await prisma.pushSubscription.create({ data: { userId: ownerId, endpoint: ownerEndpoint, ...keys, categories: ["SALE", "LOGIN"] } });
+  await prisma.pushSubscription.create({ data: { userId: devId, endpoint: devEndpoint, ...keys, deviceClass: "MOBILE" } });
+  await prisma.pushSubscription.create({
+    data: { userId: ownerId, endpoint: ownerEndpoint, ...keys, categories: ["SALE", "LOGIN"], sessionExpiresAt: new Date(Date.now() + 3600_000) },
+  });
 });
 afterAll(async () => {
   await cleanup();
@@ -135,7 +137,7 @@ describe("device preferences", () => {
   it("only pushes the categories a device kept on", async () => {
     const ownerAgent = await login(owner);
     const state = (await ownerAgent.post("/api/admin/notifications/push/device").send({ endpoint: ownerEndpoint }).expect(200)).body;
-    expect(state).toEqual({ available: ["SALE", "LOGIN"], subscribed: true, categories: ["SALE", "LOGIN"] });
+    expect(state).toEqual({ available: ["SALE", "LOGIN"], subscribed: true, categories: ["SALE", "LOGIN"], deviceClass: "DESKTOP" });
     await ownerAgent.put("/api/admin/notifications/push/device").send({ endpoint: ownerEndpoint, categories: ["SALE"] }).expect(200);
     webpush.sendNotification.mockClear();
     await login(cashier);
@@ -235,5 +237,74 @@ describe("push rate guard", () => {
     const summaries = pushedTo(ownerEndpoint);
     expect(summaries).toHaveLength(1);
     expect(summaries[0]).toMatchObject({ tag: "sale-summary", body: "5 new sales in the last minute" });
+  });
+});
+
+describe("device classes", () => {
+  const phone = "https://fcm.googleapis.com/fcm/send/notify-test-phone";
+  const sale = { title: "Boon Baby new sale", body: "NTEST device sale", tag: "sale-device", url: "https://ops.test/dashboard" };
+
+  it("a phone keeps notifications after sign-out; a computer loses its subscription", async () => {
+    const ownerAgent = await login(owner);
+    const saved = await ownerAgent.post("/api/admin/notifications/push/subscribe").send({ endpoint: phone, keys, deviceClass: "MOBILE" }).expect(200);
+    expect(saved.body.deviceClass).toBe("MOBILE");
+    expect((await ownerAgent.post("/api/admin/notifications/push/subscribe").send({ endpoint: phone, keys, deviceClass: "TABLET" })).status).toBe(400);
+    await ownerAgent.post("/api/admin/auth/logout").send({ pushEndpoint: phone }).expect(204);
+    expect(await prisma.pushSubscription.findUnique({ where: { endpoint: phone } })).not.toBeNull();
+    await sendPush("SALE", sale);
+    expect(pushedTo(phone)).toHaveLength(1);
+
+    const desktopAgent = await login(owner);
+    await desktopAgent.post("/api/admin/notifications/push/subscribe").send({ endpoint: ownerEndpoint, keys }).expect(200);
+    const row = await prisma.pushSubscription.findUniqueOrThrow({ where: { endpoint: ownerEndpoint } });
+    expect(row).toMatchObject({ deviceClass: "DESKTOP" });
+    expect(row.sessionExpiresAt!.getTime()).toBeGreaterThan(Date.now() + 11 * 3600_000);
+    await desktopAgent.post("/api/admin/auth/logout").send({ pushEndpoint: ownerEndpoint }).expect(204);
+    expect(await prisma.pushSubscription.findUnique({ where: { endpoint: ownerEndpoint } })).toBeNull();
+  });
+
+  it("skips a computer whose session ended, and resumes after it signs in and pings", async () => {
+    await prisma.pushSubscription.update({ where: { endpoint: ownerEndpoint }, data: { sessionExpiresAt: new Date(Date.now() - 1000) } });
+    await sendPush("SALE", sale);
+    expect(pushedTo(ownerEndpoint)).toHaveLength(0);
+    expect(pushedTo(devEndpoint)).toHaveLength(1);
+    expect(await prisma.pushSubscription.findUnique({ where: { endpoint: ownerEndpoint } })).not.toBeNull();
+
+    const ownerAgent = await login(owner);
+    const ping = await ownerAgent.put("/api/admin/notifications/push/device").send({ endpoint: ownerEndpoint }).expect(200);
+    expect(ping.body).toEqual({ categories: ["SALE", "LOGIN"], deviceClass: "DESKTOP" });
+    pushRateGuard.reset();
+    await sendPush("SALE", { ...sale, tag: "sale-device-2" });
+    expect(pushedTo(ownerEndpoint)).toHaveLength(1);
+  });
+
+  it("an owner phone never gets security alerts", async () => {
+    await prisma.pushSubscription.create({ data: { userId: ownerId, endpoint: phone, ...keys, deviceClass: "MOBILE" } }).catch(() => undefined);
+    await prisma.pushSubscription.update({ where: { endpoint: phone }, data: { userId: ownerId, categories: ["SALE", "LOGIN", "SECURITY"] } });
+    await sendPush("SECURITY", { ...sale, title: "Boon Baby security alert", tag: "ip-x" });
+    expect(pushedTo(phone)).toHaveLength(0);
+    expect(pushedTo(devEndpoint)).toHaveLength(1);
+  });
+
+  it("turns off a device by its endpoint from a signed-out login page, revealing nothing", async () => {
+    const forget = (body: unknown) => request(app).delete("/api/admin/notifications/push/subscribe-by-endpoint").send(body);
+    await forget({ endpoint: ownerEndpoint }).expect(204);
+    expect(await prisma.pushSubscription.findUnique({ where: { endpoint: ownerEndpoint } })).toBeNull();
+    await forget({ endpoint: "https://fcm.googleapis.com/fcm/send/notify-test-unknown" }).expect(204);
+    await forget({}).expect(204);
+  });
+
+  it("a password change or deactivation removes every device, phones included", async () => {
+    await prisma.pushSubscription.create({ data: { userId: ownerId, endpoint: phone, ...keys, deviceClass: "MOBILE" } }).catch(() => undefined);
+    const ownerAgent = await login(owner);
+    await ownerAgent.post("/api/admin/auth/password").send({ currentPassword: password, newPassword: password }).expect(204);
+    expect(await prisma.pushSubscription.count({ where: { userId: ownerId } })).toBe(0);
+
+    const cashierPhone = "https://fcm.googleapis.com/fcm/send/notify-test-cashier";
+    await prisma.pushSubscription.create({ data: { userId: cashierId, endpoint: cashierPhone, ...keys, deviceClass: "MOBILE" } });
+    const devAgent = await login(dev);
+    await devAgent.patch(`/api/admin/ops/staff/${cashierId}`).send({ active: false, currentPassword: password }).expect(200);
+    expect(await prisma.pushSubscription.count({ where: { userId: cashierId } })).toBe(0);
+    await devAgent.patch(`/api/admin/ops/staff/${cashierId}`).send({ active: true, currentPassword: password }).expect(200);
   });
 });

@@ -3,11 +3,16 @@ import { Button, Spinner } from './Button.tsx'
 import { Icon } from './Icon.tsx'
 import {
   CATEGORY_LABELS,
+  HOME_SCREEN_PUSH_TEXT,
   audienceCategories,
   bellLabel,
+  currentPushEndpoint,
+  deviceClassText,
   dismissPushPrompt,
   enablePush,
   fetchNotifications,
+  forgetThisDevice,
+  needsHomeScreenForPush,
   getPushState,
   isPushPromptDismissed,
   markAllNotificationsRead,
@@ -32,8 +37,10 @@ const when = (iso: string) =>
 
 function usePushState(): PushState {
   const value = useSyncExternalStore(subscribePushState, getPushState, getPushState)
+  // Every mount of the signed-in shell (app load, or right after sign-in) pings the server with this device's endpoint,
+  // so a computer receives until this session ends. Concurrent callers share one request.
   useEffect(() => {
-    if (getPushState().status === 'unknown') void refreshPushState().catch(() => undefined)
+    void refreshPushState().catch(() => undefined)
   }, [])
   return value
 }
@@ -192,12 +199,24 @@ export function NotificationsPrompt({ audience }: { audience: NotificationAudien
   const [dismissed, setDismissed] = useState(() => isPushPromptDismissed())
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
-  if (dismissed || status !== 'off' || Notification.permission !== 'default') return null
-
   const close = () => {
     dismissPushPrompt()
     setDismissed(true)
   }
+  // iPhone Safari has no web push outside the installed app: point to Add to Home Screen instead of "Turn on".
+  if (!dismissed && needsHomeScreenForPush()) {
+    return (
+      <div role="region" aria-label="Notifications on this device" className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-info/25 bg-info-bg px-3 py-2.5 text-sm text-info print:hidden">
+        <Icon name="bell" className="size-4.5" />
+        <p className="min-w-0 flex-1">{HOME_SCREEN_PUSH_TEXT} Tap Share, then Add to Home Screen.</p>
+        <Button variant="plain" size="sm" onClick={close}>
+          Not now
+        </Button>
+      </div>
+    )
+  }
+  if (dismissed || status !== 'off' || typeof Notification === 'undefined' || Notification.permission !== 'default') return null
+
   const turnOn = async () => {
     setBusy(true)
     setProblem(null)
@@ -232,7 +251,7 @@ export function NotificationsPrompt({ audience }: { audience: NotificationAudien
 /** User-menu switches: which categories this device receives. */
 export function NotificationSwitches({ audience, className, state }: { audience: NotificationAudience; className: string; state?: PushState }) {
   const live = usePushState()
-  const { status, categories } = state ?? live
+  const { status, categories, deviceClass } = state ?? live
   const [busy, setBusy] = useState<NotificationCategory | null>(null)
   if (status === 'unknown' || status === 'unavailable') return null
   const flip = async (category: NotificationCategory, on: boolean) => {
@@ -250,6 +269,7 @@ export function NotificationSwitches({ audience, className, state }: { audience:
       <p className="px-3 pb-1 text-xs text-ink/60">
         Notifications on this device
         {status === 'blocked' && <span className="block">Blocked in browser settings</span>}
+        {status === 'on' && deviceClass && <span className="block">{deviceClassText(deviceClass)}</span>}
       </p>
       <ul>
         {audienceCategories(audience).map((c) => {
@@ -265,6 +285,52 @@ export function NotificationSwitches({ audience, className, state }: { audience:
           )
         })}
       </ul>
+    </div>
+  )
+}
+
+/**
+ * Login pages: lets a signed-out phone (or any browser) stop receiving staff notifications without signing in.
+ * Shows nothing unless this browser holds a push subscription.
+ */
+export function ForgetDeviceNotifications() {
+  const [hasSub, setHasSub] = useState(false)
+  const [state, setState] = useState<'idle' | 'busy' | 'done' | 'error'>('idle')
+  useEffect(() => {
+    let live = true
+    void currentPushEndpoint().then((e) => live && setHasSub(e !== null))
+    return () => {
+      live = false
+    }
+  }, [])
+  if (!hasSub && state !== 'done') return null
+  if (state === 'done') {
+    return (
+      <p role="status" className="mt-4 text-center text-sm text-ink/70">
+        Notifications are off on this device.
+      </p>
+    )
+  }
+  const turnOff = async () => {
+    setState('busy')
+    try {
+      await forgetThisDevice()
+      setState('done')
+    } catch {
+      setState('error')
+    }
+  }
+  return (
+    <div className="mt-4 text-center text-sm">
+      <button
+        type="button"
+        onClick={() => void turnOff()}
+        disabled={state === 'busy'}
+        className="min-h-11 rounded-lg px-3 font-medium text-indigo underline-offset-2 hover:underline disabled:opacity-60"
+      >
+        {state === 'busy' ? 'Turning off…' : 'Turn off notifications on this device'}
+      </button>
+      {state === 'error' && <p className="text-critical">Could not turn them off. Check the connection and try again.</p>}
     </div>
   )
 }

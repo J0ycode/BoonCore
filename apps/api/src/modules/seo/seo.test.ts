@@ -153,9 +153,10 @@ describe("SEO renderer", () => {
   it("home page has Organization, WebSite with a SearchAction, and a Store per STORE location with an address", async () => {
     const res = await request(app).get("/__shop/");
     expect(res.status).toBe(200);
-    expect(res.text).toContain("<title>Boon Baby — Baby Clothing, Care &amp; Essentials Online in India</title>");
+    expect(res.text).toContain("<title>Baby Shop in Kerala — Baby Clothes &amp; Essentials | Boon Baby</title>");
     const description = /<meta name="description" content="([^"]+)"/.exec(res.text)?.[1] ?? "";
     expect(description).toContain("Boon Baby");
+    expect(description).toContain("baby shop in Kerala");
     expect(description.length).toBeGreaterThanOrEqual(140);
     expect(description.length).toBeLessThanOrEqual(160);
 
@@ -166,7 +167,7 @@ describe("SEO renderer", () => {
     expect(blocks[1]).toMatchObject({ alternateName: ["Boonbaby", "Boon Baby India"] });
     expect(JSON.stringify(blocks[1])).toContain(`${SHOP}/search?q={search_term_string}`);
 
-    const ours = blocks.filter((b) => b["@type"] === "Store" && String(b.name).includes("Seo"));
+    const ours = blocks.filter((b) => [b["@type"]].flat().includes("Store") && String(b.name).includes("Seo"));
     expect(ours).toHaveLength(1);
     expect(ours[0]).toMatchObject({
       name: "Boon Baby — Seo <script>alert(1)</script> Mall",
@@ -180,7 +181,7 @@ describe("SEO renderer", () => {
   it("home page renders crawlable content inside #root", async () => {
     const res = await request(app).get("/__shop/");
     const root = rootContent(res.text);
-    expect(root).toContain("Boon Baby — baby clothing, care and essentials</h1>");
+    expect(root).toContain("Boon Baby — baby shop in Kerala for baby clothing, care and essentials</h1>");
     const categories = await prisma.category.findMany({ where: { parentId: null }, select: { slug: true } });
     expect(categories.length).toBeGreaterThan(0);
     for (const c of categories) expect(root).toContain(`href="/c/${c.slug}"`);

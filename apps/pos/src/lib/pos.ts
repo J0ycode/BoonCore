@@ -28,6 +28,9 @@ export type Customer = {
   name: string
   phone: string
   billCount: number
+  shopVisits: number
+  onlineOrders: number
+  lastVisit: { at: string; shop: string } | null
   totalSpend: number
   recent: { orderNo: string; createdAt: string; total: number; channel: string }[]
 }

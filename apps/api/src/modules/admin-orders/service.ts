@@ -67,7 +67,15 @@ export async function listOrders(query: z.infer<typeof listQuery>) {
 
 const detailInclude = {
   customer: { select: { id: true, name: true, phone: true, email: true } },
-  items: { orderBy: { id: "asc" } },
+  items: {
+    orderBy: { id: "asc" },
+    // Shop pick status (POS Stock page); stock was already taken at checkout.
+    include: {
+      picks: {
+        select: { locationId: true, pickedAt: true, handedOverAt: true, pickedBy: { select: { name: true } }, handedOverBy: { select: { name: true } } },
+      },
+    },
+  },
   payments: {
     orderBy: { createdAt: "desc" },
     select: { id: true, provider: true, providerOrderId: true, providerPaymentId: true, status: true, amount: true, createdAt: true },

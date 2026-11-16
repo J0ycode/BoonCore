@@ -1,0 +1,85 @@
+import { z } from "zod";
+
+/** Setting key holding the label sheet layout as JSON. */
+export const LABEL_LAYOUT_KEY = "labelLayout";
+
+const A4 = { width: 210, height: 297 };
+const mm = (max: number) => z.number().min(0).max(max);
+const pt = z.number().min(3).max(24);
+
+/**
+ * Every label sheet dimension, in millimetres (fonts in points). Defaults are a 65-up A4 sheet (5 x 13, 38.1 x 21.2 mm)
+ * until the owner confirms the real measurements; they can be changed on the store "Label setup" panel.
+ */
+export const labelLayout = z
+  .object({
+    columns: z.number().int().min(1).max(20),
+    rows: z.number().int().min(1).max(40),
+    labelWidth: mm(A4.width).min(10),
+    labelHeight: mm(A4.height).min(8),
+    marginTop: mm(100),
+    marginLeft: mm(100),
+    columnGap: mm(50),
+    rowGap: mm(50),
+    padding: mm(10),
+    dpi: z.number().int().min(100).max(1200),
+    barHeight: mm(50).min(3),
+    brandFontPt: pt,
+    digitsFontPt: pt,
+    nameFontPt: pt,
+    mrpFontPt: pt,
+    showBrand: z.boolean(),
+    showBarcode: z.boolean(),
+    showDigits: z.boolean(),
+    showName: z.boolean(),
+    showMrp: z.boolean(),
+    showTaxNote: z.boolean(),
+  })
+  .strict()
+  .refine((l) => l.marginLeft + l.columns * l.labelWidth + (l.columns - 1) * l.columnGap <= A4.width + 0.01, {
+    message: "The columns do not fit across an A4 sheet (210 mm)",
+    path: ["columns"],
+  })
+  .refine((l) => l.marginTop + l.rows * l.labelHeight + (l.rows - 1) * l.rowGap <= A4.height + 0.01, {
+    message: "The rows do not fit down an A4 sheet (297 mm)",
+    path: ["rows"],
+  });
+
+export type LabelLayout = z.infer<typeof labelLayout>;
+
+export const DEFAULT_LABEL_LAYOUT: LabelLayout = {
+  columns: 5,
+  rows: 13,
+  labelWidth: 38.1,
+  labelHeight: 21.2,
+  marginTop: 10.7,
+  marginLeft: 4.65,
+  columnGap: 2.5,
+  rowGap: 0,
+  padding: 1,
+  dpi: 203,
+  barHeight: 7,
+  brandFontPt: 6,
+  digitsFontPt: 5.5,
+  nameFontPt: 5,
+  mrpFontPt: 6.5,
+  showBrand: true,
+  showBarcode: true,
+  showDigits: true,
+  showName: true,
+  showMrp: true,
+  showTaxNote: false,
+};
+
+const ids = z
+  .string()
+  .regex(/^\d+(,\d+)*$/)
+  .transform((s) => [...new Set(s.split(",").map(Number))])
+  .refine((a) => a.length <= 500, "Too many sizes");
+
+export const itemsQuery = z.object({
+  variantIds: ids,
+  locationId: z.coerce.number().int().positive().optional(),
+});
+
+export const searchQuery = z.object({ q: z.string().trim().min(1).max(64) });

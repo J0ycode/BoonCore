@@ -4,6 +4,8 @@ import { prisma } from "../../lib/prisma.js";
 import { nextNumber } from "../../lib/sequence.js";
 import { applyStockChange, MAIN_LOCATION_CODE, syncLocationWebsiteStock } from "../../lib/stock.js";
 import { HttpError } from "../../middleware/error.js";
+import { notifyInBackground } from "../security/notify.js";
+import { notifyTransferReceived, notifyTransferSent } from "../stock-requests/notify.js";
 import type {
   adjustBody,
   levelsQuery,
@@ -36,7 +38,9 @@ const transferInclude = {
   fromLocation: { select: locationSelect },
   toLocation: { select: locationSelect },
   createdBy: { select: { id: true, name: true } },
-  items: { select: { id: true, qty: true, variant: { select: variantSelect } }, orderBy: { id: "asc" } },
+  receivedBy: { select: { id: true, name: true } },
+  request: { select: { id: true, number: true, type: true } },
+  items: { select: { id: true, qty: true, receivedQty: true, variant: { select: variantSelect } }, orderBy: { id: "asc" } },
 } satisfies Prisma.StockTransferInclude;
 
 const isUniqueViolation = (err: unknown) =>
@@ -286,25 +290,24 @@ const allowedFrom: Record<TransferAction, string[]> = {
 /** Moves a transfer to its next status and applies the matching stock changes in one transaction. */
 export async function advanceTransfer(id: number, action: TransferAction, userId: number) {
   await prisma.$transaction((tx) => applyTransferAction(tx, id, action, userId));
+  if (action === "send") notifyInBackground(() => notifyTransferSent(id, userId));
+  if (action === "receive") notifyInBackground(() => notifyTransferReceived(id, userId));
   return getTransfer(id);
 }
 
 /** The status change and stock moves of advanceTransfer, inside the caller's transaction. */
-async function applyTransferAction(tx: Prisma.TransactionClient, id: number, action: TransferAction, userId: number) {
+export async function applyTransferAction(tx: Prisma.TransactionClient, id: number, action: TransferAction, userId: number) {
   const transfer = await tx.stockTransfer.findUnique({ where: { id }, include: { items: true } });
   if (!transfer) throw new HttpError(404, "Transfer not found");
   const from = transfer.status;
   if (!allowedFrom[action].includes(from)) {
     throw new HttpError(409, `This transfer is ${from.toLowerCase()} and cannot be changed that way`);
   }
+  if (action === "receive") return void (await receiveTransfer(tx, transfer, userId));
 
   const now = new Date();
   const data: Prisma.StockTransferUpdateManyMutationInput =
-    action === "send"
-      ? { status: "SENT", sentAt: now }
-      : action === "receive"
-        ? { status: "RECEIVED", receivedAt: now }
-        : { status: "CANCELLED", cancelledAt: now };
+    action === "send" ? { status: "SENT", sentAt: now } : { status: "CANCELLED", cancelledAt: now };
   // Conditional on the status just read, so two concurrent clicks cannot both apply the stock changes.
   const { count } = await tx.stockTransfer.updateMany({ where: { id, status: from }, data });
   if (count === 0) throw new HttpError(409, "The transfer was changed by someone else. Reload and try again");
@@ -312,11 +315,9 @@ async function applyTransferAction(tx: Prisma.TransactionClient, id: number, act
   const step =
     action === "send"
       ? { locationId: transfer.fromLocationId, sign: -1, reason: "TRANSFER_OUT" as const }
-      : action === "receive"
-        ? { locationId: transfer.toLocationId, sign: 1, reason: "TRANSFER_IN" as const }
-        : from === "SENT"
-          ? { locationId: transfer.fromLocationId, sign: 1, reason: "TRANSFER_IN" as const }
-          : null;
+      : from === "SENT"
+        ? { locationId: transfer.fromLocationId, sign: 1, reason: "TRANSFER_IN" as const }
+        : null;
   if (!step) return;
   // Fixed variant order keeps row locks in a consistent order across concurrent transactions.
   for (const item of [...transfer.items].sort((a, b) => a.variantId - b.variantId)) {
@@ -331,4 +332,63 @@ async function applyTransferAction(tx: Prisma.TransactionClient, id: number, act
       userId,
     });
   }
+}
+
+export type ReceiveLine = { itemId: number; receivedQty: number };
+type LoadedTransfer = Prisma.StockTransferGetPayload<{ include: { items: true } }>;
+
+/**
+ * Confirms receipt of a SENT transfer. Only the confirmed pieces are added at the destination; without `lines` every
+ * line arrived in full. Pieces short of what was sent were already taken from the source on send and are written off:
+ * the receiveNote explains them and the movement note records the shortage. Conditional on SENT, so a second confirm
+ * gets 409. A linked request becomes FULFILLED.
+ */
+export async function receiveTransfer(
+  tx: Prisma.TransactionClient,
+  transfer: LoadedTransfer,
+  userId: number,
+  input: { lines?: ReceiveLine[]; note?: string | null } = {},
+) {
+  if (transfer.status !== "SENT") {
+    throw new HttpError(409, `This transfer is ${transfer.status.toLowerCase()} and cannot be received`);
+  }
+  const given = new Map((input.lines ?? []).map((l) => [l.itemId, l.receivedQty]));
+  for (const itemId of given.keys()) {
+    if (!transfer.items.some((i) => i.id === itemId)) throw new HttpError(400, "A line does not belong to this transfer");
+  }
+  const lines = transfer.items.map((item) => {
+    const receivedQty = given.get(item.id) ?? item.qty;
+    if (receivedQty > item.qty) throw new HttpError(400, "Received quantity cannot be more than was sent");
+    return { item, receivedQty };
+  });
+  const short = lines.reduce((s, l) => s + l.item.qty - l.receivedQty, 0);
+  const note = input.note?.trim() || null;
+  if (short > 0 && !note) throw new HttpError(400, "Add a note about the missing or damaged pieces");
+
+  const { count } = await tx.stockTransfer.updateMany({
+    where: { id: transfer.id, status: "SENT" },
+    data: { status: "RECEIVED", receivedAt: new Date(), receivedById: userId, receiveNote: note },
+  });
+  if (count === 0) throw new HttpError(409, "This transfer was already received. Reload to see it");
+
+  for (const { item, receivedQty } of [...lines].sort((a, b) => a.item.variantId - b.item.variantId)) {
+    await tx.stockTransferItem.update({ where: { id: item.id }, data: { receivedQty } });
+    await applyStockChange(tx, {
+      variantId: item.variantId,
+      locationId: transfer.toLocationId,
+      delta: receivedQty,
+      reason: "TRANSFER_IN",
+      refType: "transfer",
+      refId: transfer.id,
+      note: receivedQty < item.qty ? `${transfer.number}, ${item.qty - receivedQty} short` : transfer.number,
+      userId,
+    });
+  }
+  if (transfer.requestId) {
+    await tx.stockRequest.updateMany({
+      where: { id: transfer.requestId, status: { in: ["APPROVED", "PARTIAL"] } },
+      data: { status: "FULFILLED", fulfilledAt: new Date() },
+    });
+  }
+  return { short };
 }

@@ -105,6 +105,7 @@ model ProductVariant {
   posFavourites PosFavourite[]
   purchaseItems PurchaseBillItem[]
   supplierMaps  SupplierItemMap[]
+  requestLines  StockRequestLine[]
 
   @@index([productId])
   @@index([ageBand])
@@ -224,6 +225,11 @@ model User {
   notificationReads     NotificationRead[]
   purchaseBillsUploaded PurchaseBill[]      @relation("PurchaseBillUploader")
   purchaseBillsVerified PurchaseBill[]      @relation("PurchaseBillVerifier")
+  transfersReceived     StockTransfer[]     @relation("TransferReceivedBy")
+  stockRequestsCreated  StockRequest[]      @relation("StockRequestCreatedBy")
+  stockRequestsDecided  StockRequest[]      @relation("StockRequestDecidedBy")
+  orderPicksPicked      OrderPick[]         @relation("OrderPickPickedBy")
+  orderPicksHanded      OrderPick[]         @relation("OrderPickHandedBy")
   /// argon2 hash of the 4-6 digit attendance kiosk PIN. Set by a DEVELOPER on the Roles page; never returned.
   attendancePinHash     String?
 }
@@ -373,6 +379,7 @@ model OrderItem {
   /// Online orders: where the stock was taken, [{ locationId, name, qty }], so staff know where to pick from.
   pickFrom       Json?
   posReturnItems PosReturnItem[]
+  picks          OrderPick[]
 
   @@index([orderId])
   @@index([variantId])
@@ -486,6 +493,9 @@ model Location {
   staff          StaffLocation[]
   attendance     Attendance[]
   purchaseBills  PurchaseBill[]
+  requestsOut    StockRequest[]   @relation("StockRequestFrom")
+  requestsIn     StockRequest[]   @relation("StockRequestTo")
+  orderPicks     OrderPick[]
 }
 
 /// quantity >= 0 is enforced by the DB check constraint InventoryLevel_quantity_nonnegative.
@@ -588,9 +598,18 @@ model StockTransfer {
   sentAt         DateTime?
   receivedAt     DateTime?
   cancelledAt    DateTime?
+  /// Who confirmed receipt, and their note on shortages or damage when fewer pieces arrived than were sent.
+  receivedById   Int?
+  receivedBy     User?               @relation("TransferReceivedBy", fields: [receivedById], references: [id], onDelete: SetNull)
+  receiveNote    String?
+  /// The shop request or return request this transfer fulfils.
+  requestId      Int?
+  request        StockRequest?       @relation(fields: [requestId], references: [id], onDelete: SetNull)
   items          StockTransferItem[]
 
   @@index([status, createdAt])
+  @@index([toLocationId, status])
+  @@index([requestId])
 }
 
 model StockTransferItem {
@@ -600,8 +619,87 @@ model StockTransferItem {
   variantId  Int
   variant    ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
   qty        Int
+  /// Pieces confirmed at the destination; set on receive. Less than qty means a shortage (written off, see receiveNote).
+  receivedQty Int?
 
   @@unique([transferId, variantId])
+}
+
+enum StockRequestType {
+  /// A shop asks the store for stock (from = source, MAIN unless the store picks another; to = the shop).
+  SHOP_REQUEST
+  /// The store asks a shop to send stock back to MAIN or on to another shop (from = the shop).
+  RETURN_REQUEST
+}
+
+enum StockRequestStatus {
+  OPEN
+  APPROVED
+  PARTIAL
+  DECLINED
+  CANCELLED
+  FULFILLED
+}
+
+/// number is SR-<id padded to 6>. Approving (or, for returns, the shop confirming) creates a SENT transfer linked here;
+/// receiving that transfer marks the request FULFILLED.
+model StockRequest {
+  id             Int                @id @default(autoincrement())
+  number         String             @unique
+  type           StockRequestType
+  status         StockRequestStatus @default(OPEN)
+  fromLocationId Int
+  fromLocation   Location           @relation("StockRequestFrom", fields: [fromLocationId], references: [id], onDelete: Cascade)
+  toLocationId   Int
+  toLocation     Location           @relation("StockRequestTo", fields: [toLocationId], references: [id], onDelete: Cascade)
+  note           String?
+  createdById    Int?
+  createdBy      User?              @relation("StockRequestCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt      DateTime           @default(now())
+  decidedById    Int?
+  decidedBy      User?              @relation("StockRequestDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt      DateTime?
+  /// Decline reason, or the note given when approving / sending.
+  decisionNote   String?
+  fulfilledAt    DateTime?
+  lines          StockRequestLine[]
+  transfers      StockTransfer[]
+
+  @@index([type, status, createdAt])
+  @@index([fromLocationId, status])
+  @@index([toLocationId, status])
+}
+
+model StockRequestLine {
+  id        Int            @id @default(autoincrement())
+  requestId Int
+  request   StockRequest   @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  variantId Int
+  variant   ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  qty       Int
+  /// Pieces actually put on the transfer.
+  sentQty   Int            @default(0)
+
+  @@unique([requestId, variantId])
+}
+
+/// Pick status of a website order line at one shop (OrderItem.pickFrom). Stock was taken at checkout; this is status only.
+model OrderPick {
+  id             Int       @id @default(autoincrement())
+  orderItemId    Int
+  orderItem      OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  locationId     Int
+  location       Location  @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  qty            Int
+  pickedAt       DateTime?
+  pickedById     Int?
+  pickedBy       User?     @relation("OrderPickPickedBy", fields: [pickedById], references: [id], onDelete: SetNull)
+  handedOverAt   DateTime?
+  handedOverById Int?
+  handedOverBy   User?     @relation("OrderPickHandedBy", fields: [handedOverById], references: [id], onDelete: SetNull)
+
+  @@unique([orderItemId, locationId])
+  @@index([locationId])
 }
 
 // ---------------------------------------------------------------- Fulfilment, messaging, invoices (phase 5)
@@ -1206,10 +1304,15 @@ model SecurityAlert {
   ip          String?
   app         String
   summary     String
+  /// SHOP_STOCK and STORE_STOCK: the shop the event is about. Shop staff see only their own shops' events.
+  locationId  Int?
+  /// SHOP_STOCK and STORE_STOCK: the page in the POS or store app the notification opens.
+  link        String?
   reads       NotificationRead[]
 
   @@index([createdAt])
   @@index([category, createdAt])
+  @@index([category, locationId, createdAt])
 }
 
 /// Per-user read state of a notification: owner and developer read independently.
@@ -1235,10 +1338,21 @@ model PushSubscription {
   auth       String
   userAgent  String?
   categories String[]  @default(["SALE", "LOGIN", "SECURITY"])
+  /// MOBILE keeps receiving after sign-out (the installed web app); DESKTOP only while its session lasts.
+  deviceClass      PushDeviceClass @default(DESKTOP)
+  /// Browser and OS for display, e.g. "Chrome on Android". Derived from the user agent.
+  uaFamily         String?
+  /// DESKTOP: end of the staff session last seen from this device. Pushes stop after it; null counts as ended.
+  sessionExpiresAt DateTime?
   createdAt  DateTime  @default(now())
   lastUsedAt DateTime?
 
   @@index([userId])
+}
+
+enum PushDeviceClass {
+  MOBILE
+  DESKTOP
 }
 
 /// Dealer a purchase bill comes from. Extraction matches on GSTIN first, then by trigram name similarity.

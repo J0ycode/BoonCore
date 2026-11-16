@@ -203,7 +203,7 @@ export async function findCustomer(phone: string) {
   const customer = await prisma.customer.findUnique({ where: { phone }, select: { id: true, name: true, phone: true } });
   if (!customer) return null;
   const paid = { customerId: customer.id, paidAt: { not: null } } satisfies Prisma.OrderWhereInput;
-  const [recent, spend, refunds] = await Promise.all([
+  const [recent, spend, refunds, shopVisits, lastShop] = await Promise.all([
     prisma.order.findMany({
       where: paid,
       orderBy: { createdAt: "desc" },
@@ -212,10 +212,21 @@ export async function findCustomer(phone: string) {
     }),
     prisma.order.aggregate({ where: paid, _sum: { total: true }, _count: true }),
     prisma.posReturn.aggregate({ where: { order: { customerId: customer.id } }, _sum: { refundAmount: true } }),
+    prisma.order.count({ where: { ...paid, channel: "POS" } }),
+    prisma.posSale.findFirst({
+      where: { order: paid },
+      orderBy: { order: { createdAt: "desc" } },
+      select: { order: { select: { createdAt: true } }, location: { select: { name: true } } },
+    }),
   ]);
   return {
     ...customer,
     billCount: spend._count,
+    /** Paid shop bills (one per visit) and paid website orders, counted apart. */
+    shopVisits,
+    onlineOrders: spend._count - shopVisits,
+    lastVisit: lastShop ? { at: lastShop.order.createdAt, shop: lastShop.location.name } : null,
+    /** Everything paid, shop and website, less refunds on returns. */
     totalSpend: (spend._sum.total ?? 0) - (refunds._sum.refundAmount ?? 0),
     recent,
   };

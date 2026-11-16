@@ -119,7 +119,7 @@ async function registration() {
   return pushSupported() ? ((await navigator.serviceWorker.getRegistration()) ?? null) : null
 }
 
-/** This device's push subscription endpoint, or null. Sent with sign-out so the server forgets the device. */
+/** This device's push subscription endpoint, or null. */
 export async function currentPushEndpoint(): Promise<string | null> {
   try {
     return (await (await registration())?.pushManager.getSubscription())?.endpoint ?? null
@@ -128,9 +128,57 @@ export async function currentPushEndpoint(): Promise<string | null> {
   }
 }
 
+/** Phones (the installed web app) keep notifications after sign-out; computers get them only while signed in. */
+export type DeviceClass = 'MOBILE' | 'DESKTOP'
+type NavigatorLike = { userAgent: string; maxTouchPoints?: number; userAgentData?: { mobile?: boolean } }
+
+export function detectDeviceClass(nav: NavigatorLike | undefined = typeof navigator === 'undefined' ? undefined : navigator): DeviceClass {
+  if (!nav) return 'DESKTOP'
+  if (typeof nav.userAgentData?.mobile === 'boolean' && nav.userAgentData.mobile) return 'MOBILE'
+  if (/Android|iPhone|iPad|iPod|Mobile/.test(nav.userAgent)) return 'MOBILE'
+  // iPadOS reports a desktop Mac user agent; only the touch screen gives it away.
+  if (/Macintosh/.test(nav.userAgent) && (nav.maxTouchPoints ?? 0) > 1) return 'MOBILE'
+  return 'DESKTOP'
+}
+
+export const deviceClassText = (deviceClass: DeviceClass) =>
+  deviceClass === 'MOBILE' ? 'This phone keeps notifications after logout' : 'This computer gets notifications only while signed in'
+
+/** iPhone/iPad Safari outside the installed web app, where iOS offers no web push at all. */
+export function needsHomeScreenForPush(
+  nav: NavigatorLike | undefined = typeof navigator === 'undefined' ? undefined : navigator,
+  standalone: boolean = typeof window !== 'undefined' &&
+    (window.matchMedia?.('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true),
+): boolean {
+  if (!nav) return false
+  const ios = /iPhone|iPad|iPod/.test(nav.userAgent) || (/Macintosh/.test(nav.userAgent) && (nav.maxTouchPoints ?? 0) > 1)
+  return ios && !standalone
+}
+
+export const HOME_SCREEN_PUSH_TEXT = 'Add Boon Baby to your Home Screen to get notifications on this iPhone.'
+
+/** The endpoint to send with sign-out: computers only, so a phone's installed web app keeps its notifications. */
+export async function signOutPushEndpoint(): Promise<string | null> {
+  return detectDeviceClass() === 'DESKTOP' ? currentPushEndpoint() : null
+}
+
+/** Login-page "Turn off notifications on this device": works signed out, then unsubscribes the browser. */
+export async function forgetThisDevice(): Promise<void> {
+  const sub = await (await registration())?.pushManager.getSubscription()
+  if (!sub) return
+  await fetch(`${API}/push/subscribe-by-endpoint`, {
+    method: 'DELETE',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ endpoint: sub.endpoint }),
+  })
+  await sub.unsubscribe()
+  setState({ status: 'off', categories: [] })
+}
+
 /** on: this device is registered. off: it could be. blocked: the browser denied notifications. unavailable: no push. */
 export type PushStatus = 'unknown' | 'on' | 'off' | 'blocked' | 'unavailable'
-export type PushState = { status: PushStatus; categories: NotificationCategory[] }
+export type PushState = { status: PushStatus; categories: NotificationCategory[]; deviceClass?: DeviceClass }
 
 let state: PushState = { status: 'unknown', categories: [] }
 const listeners = new Set<() => void>()
@@ -145,14 +193,31 @@ export function subscribePushState(listener: () => void) {
   return () => listeners.delete(listener)
 }
 
-export async function refreshPushState(): Promise<PushState> {
-  const reg = await registration().catch(() => null)
-  if (!reg) return setState({ status: 'unavailable', categories: [] })
-  if (Notification.permission === 'denied') return setState({ status: 'blocked', categories: [] })
-  const sub = await reg.pushManager.getSubscription().catch(() => null)
-  if (!sub) return setState({ status: 'off', categories: [] })
-  const device = await call<{ subscribed: boolean; categories: NotificationCategory[] }>('POST', '/push/device', { endpoint: sub.endpoint })
-  return setState(device.subscribed ? { status: 'on', categories: device.categories } : { status: 'off', categories: [] })
+type DeviceReply = { categories: NotificationCategory[]; deviceClass: DeviceClass }
+let refreshing: Promise<PushState> | null = null
+
+/**
+ * Reads this device's state and pings the server with its endpoint, so a computer receives until this session ends.
+ * Runs when the signed-in app loads (also right after sign-in); concurrent callers share one request.
+ */
+export function refreshPushState(): Promise<PushState> {
+  refreshing ??= (async () => {
+    const reg = await registration().catch(() => null)
+    if (!reg) return setState({ status: 'unavailable', categories: [] })
+    if (Notification.permission === 'denied') return setState({ status: 'blocked', categories: [] })
+    const sub = await reg.pushManager.getSubscription().catch(() => null)
+    if (!sub) return setState({ status: 'off', categories: [] })
+    try {
+      const device = await call<DeviceReply>('PUT', '/push/device', { endpoint: sub.endpoint, deviceClass: detectDeviceClass() })
+      return setState({ status: 'on', categories: device.categories, deviceClass: device.deviceClass })
+    } catch {
+      // 404: this browser's subscription belongs to no one here (or another account); it can be turned on again.
+      return setState({ status: 'off', categories: [] })
+    }
+  })().finally(() => {
+    refreshing = null
+  })
+  return refreshing
 }
 
 /** Asks for permission (call from a click), subscribes and registers the device with the chosen categories. */
@@ -166,8 +231,8 @@ export async function enablePush(categories?: NotificationCategory[]): Promise<P
   const sub =
     (await reg.pushManager.getSubscription()) ??
     (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: vapidKeyBytes(publicKey) }))
-  const saved = await call<{ categories: NotificationCategory[] }>('POST', '/push/subscribe', { ...sub.toJSON(), categories })
-  return setState({ status: 'on', categories: saved.categories })
+  const saved = await call<DeviceReply>('POST', '/push/subscribe', { ...sub.toJSON(), categories, deviceClass: detectDeviceClass() })
+  return setState({ status: 'on', categories: saved.categories, deviceClass: saved.deviceClass })
 }
 
 export async function disablePush(): Promise<PushState> {
@@ -186,6 +251,6 @@ export async function setPushCategory(category: NotificationCategory, on: boolea
   if (!next.length) return disablePush()
   const endpoint = await currentPushEndpoint()
   if (!endpoint) return refreshPushState()
-  const saved = await call<{ categories: NotificationCategory[] }>('PUT', '/push/device', { endpoint, categories: next })
-  return setState({ status: 'on', categories: saved.categories })
+  const saved = await call<DeviceReply>('PUT', '/push/device', { endpoint, categories: next })
+  return setState({ status: 'on', categories: saved.categories, deviceClass: saved.deviceClass })
 }

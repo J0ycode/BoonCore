@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react'
-import { Badge, Icon, Spinner } from '@boon/ui'
+import { Badge, CameraScanButton, Icon, Spinner } from '@boon/ui'
 import { formatPaise } from '../../lib/format.ts'
 import { errorMessage } from '../../lib/forms.ts'
 import { searchProducts, type ProductHit } from '../../lib/pos.ts'
@@ -57,6 +57,11 @@ export function ScanBar({
       pick(items[activeIndex])
       return
     }
+    await lookup(q)
+  }
+
+  /** Adds the exact barcode/SKU match (USB scan + Enter, or the camera), or explains why nothing was added. */
+  const lookup = async (q: string) => {
     try {
       const found = await queryClient.fetchQuery({ queryKey: searchKey(q), queryFn: () => searchProducts(shopId, q) })
       const exact = found.items.find((i) => i.variantId === found.exactVariantId)
@@ -111,6 +116,14 @@ export function ScanBar({
         <button type="submit" className="h-14 rounded-xl bg-night px-5 font-semibold text-white hover:bg-night-hover">
           Add
         </button>
+        <CameraScanButton
+          label="Camera"
+          className="h-14"
+          onScan={(code) => {
+            onTermChange(code)
+            void lookup(code)
+          }}
+        />
       </form>
       <p role="status" aria-live="polite" className="sr-only">
         {open ? `${items.length} results. Use up and down arrows, Enter to add.` : ''}

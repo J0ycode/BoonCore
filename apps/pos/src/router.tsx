@@ -4,6 +4,8 @@ import { LoginPage } from './pages/LoginPage.tsx'
 import { NotFoundPage } from './pages/NotFoundPage.tsx'
 import { ChangePasswordPage } from './pages/account/ChangePasswordPage.tsx'
 import { AttendancePage } from './pages/attendance/AttendancePage.tsx'
+import { NotificationsPage } from './pages/stock/NotificationsPage.tsx'
+import { StockPage } from './pages/stock/StockPage.tsx'
 import { DayClosePage } from './pages/day/DayClosePage.tsx'
 import { ReceiptPage } from './pages/sales/ReceiptPage.tsx'
 import { SalesPage } from './pages/sales/SalesPage.tsx'
@@ -25,6 +27,8 @@ export const router = createBrowserRouter([
       { path: 'sales/:orderNo/return', element: <ReturnRedirect /> },
       { path: 'receipt/:orderNo', element: <ReceiptPage /> },
       { path: 'day', element: <DayClosePage /> },
+      { path: 'stock', element: <StockPage /> },
+      { path: 'notifications', element: <NotificationsPage /> },
       { path: 'attendance', element: <AttendancePage /> },
       { path: 'account/password', element: <ChangePasswordPage /> },
       { path: '*', element: <NotFoundPage /> },

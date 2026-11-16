@@ -1,7 +1,8 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { Badge, Button, ButtonLink, Card, EmptyState, ErrorState, LoadingState, Page } from '@boon/ui'
+import { Badge, Button, ButtonLink, CameraScanButton, Card, EmptyState, ErrorState, LoadingState, Page } from '@boon/ui'
+import { DiscountBadge } from '../../components/DiscountBadge.tsx'
 import { formatPaise } from '../../lib/format.ts'
 import {
   categoriesQueryKey,
@@ -54,6 +55,7 @@ export function ProductsPage() {
             <label htmlFor="store-product-search" className="sr-only">Search products</label>
             <input id="store-product-search" name="q" type="search" key={q} defaultValue={q} placeholder="Search by name, SKU or barcode" className={`${fieldClass} flex-1`} />
             <Button type="submit">Search</Button>
+            <CameraScanButton onScan={(code) => update({ q: code })} />
           </form>
           <label className="text-sm">
             <span className="sr-only">Category</span>
@@ -112,6 +114,7 @@ export function ProductsPage() {
                   <th scope="col" className="px-4 py-2">Category</th>
                   <th scope="col" className="px-4 py-2 text-right">Price</th>
                   <th scope="col" className="px-4 py-2">Stock by location</th>
+                  <th scope="col" className="px-4 py-2 text-right">Stock added</th>
                   <th scope="col" className="px-4 py-2 text-right">Website qty</th>
                   <th scope="col" className="px-4 py-2">Website</th>
                 </tr>
@@ -132,6 +135,7 @@ export function ProductsPage() {
                     <td className="px-4 py-2 text-right tabular-nums">
                       {formatPaise(p.price)}
                       {p.mrp > p.price && <div className="text-xs text-ink/50 line-through">{formatPaise(p.mrp)}</div>}
+                      <DiscountBadge mrp={p.mrp} price={p.price} />
                     </td>
                     <td className="px-4 py-2 text-xs">
                       <ul className="flex flex-wrap gap-x-3 gap-y-1">
@@ -141,6 +145,7 @@ export function ProductsPage() {
                         {p.stock.every((s) => s.qty === 0) && <li className="text-ink/50">No stock</li>}
                       </ul>
                     </td>
+                    <td className="px-4 py-2 text-right tabular-nums">{p.stockAdded}</td>
                     <td className="px-4 py-2 text-right tabular-nums">
                       {p.totalStock}
                       <div className="text-xs text-ink/60">{p.websiteReserve === 0 ? 'Full stock online' : `${p.websiteReserve} kept back`}</div>

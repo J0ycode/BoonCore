@@ -122,6 +122,15 @@ export async function createBill(files: { buffer: Buffer; originalname: string }
   }
 }
 
+/** A DRAFT typed in by hand: no pages, nothing to read, so it is ready for editing at once. */
+export async function createManualBill(userId: number) {
+  const main = await prisma.location.findUnique({ where: { code: MAIN_LOCATION_CODE }, select: { id: true } });
+  return prisma.purchaseBill.create({
+    data: { files: [] as unknown as Prisma.InputJsonValue, uploadedById: userId, locationId: main?.id ?? null, extractStatus: "DONE" },
+    select: { id: true, status: true, extractStatus: true },
+  });
+}
+
 async function draftOrThrow(tx: Tx | typeof prisma, id: number) {
   const bill = await tx.purchaseBill.findUnique({ where: { id }, select: { id: true, status: true, extractStatus: true, supplierId: true } });
   if (!bill) throw new HttpError(404, "Bill not found");
@@ -217,6 +226,8 @@ export async function updateBill(id: number, input: BillInput) {
 /** Queues the bill to be read again (e.g. after picking the dealer, so their learnt layout applies). */
 export async function reextractBill(id: number) {
   await draftOrThrow(prisma, id);
+  const { files } = await prisma.purchaseBill.findUniqueOrThrow({ where: { id }, select: { files: true } });
+  if (!filesOf(files).length) throw new HttpError(400, "This bill was entered by hand, so there is nothing to read");
   await prisma.purchaseBill.update({ where: { id }, data: { extractStatus: "PENDING", extractError: null } });
   enqueueExtraction(id);
 }

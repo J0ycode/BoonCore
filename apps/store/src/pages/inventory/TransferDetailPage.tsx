@@ -207,7 +207,12 @@ function ExistingTransfer({ id }: { id: number }) {
                   <tr key={item.id} className="border-b border-ink/5 last:border-0">
                     <td className="px-4 py-2 font-medium">{variantName(item.variant)}</td>
                     <td className="px-4 py-2 font-mono text-xs text-ink/70">{item.variant.sku}</td>
-                    <td className="px-4 py-2 text-right tabular-nums">{item.qty}</td>
+                    <td className="px-4 py-2 text-right tabular-nums">
+                      {item.qty}
+                      {item.receivedQty != null && item.receivedQty < item.qty && (
+                        <span className="block text-xs text-critical">{item.receivedQty} received</span>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -221,7 +226,9 @@ function ExistingTransfer({ id }: { id: number }) {
               <div><dt className="text-ink/60">To</dt><dd className="font-medium">{t.toLocation.name}</dd></div>
               <div><dt className="text-ink/60">Created</dt><dd>{formatDateTime(t.createdAt)} by {t.createdBy.name}</dd></div>
               {t.sentAt && <div><dt className="text-ink/60">Sent</dt><dd>{formatDateTime(t.sentAt)}</dd></div>}
-              {t.receivedAt && <div><dt className="text-ink/60">Received</dt><dd>{formatDateTime(t.receivedAt)}</dd></div>}
+              {t.receivedAt && <div><dt className="text-ink/60">Received</dt><dd>{formatDateTime(t.receivedAt)}{t.receivedBy && ` by ${t.receivedBy.name}`}</dd></div>}
+              {t.receiveNote && <div><dt className="text-ink/60">Receipt note</dt><dd className="whitespace-pre-line">{t.receiveNote}</dd></div>}
+              {t.request && <div><dt className="text-ink/60">For request</dt><dd>{t.request.number}</dd></div>}
               {t.cancelledAt && <div><dt className="text-ink/60">Cancelled</dt><dd>{formatDateTime(t.cancelledAt)}</dd></div>}
               {t.note && <div><dt className="text-ink/60">Note</dt><dd className="whitespace-pre-line">{t.note}</dd></div>}
             </dl>

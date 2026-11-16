@@ -96,10 +96,15 @@ const postalAddress = (street: string) => ({ "@type": "PostalAddress", streetAdd
 
 const LANGUAGE_NAMES: Record<string, string> = { en: "English", hi: "Hindi" };
 
-export function homeDescription(freeDeliveryThresholdPaise: number) {
+/** The home state for local search. Shops and copy say "in Kerala" so Google ties the brand to the region. */
+export const homeRegion = () => setting("seo.region")?.trim() || "Kerala";
+
+export function homeDescription(freeDeliveryThresholdPaise: number, region = homeRegion()) {
   const delivery = freeDeliveryThresholdPaise > 0 ? `Free delivery over ${inr(freeDeliveryThresholdPaise)}.` : "Delivery across India.";
-  return `Shop Boon Baby for baby clothing, baby care, toys and maternity essentials online in India. Soft, safe picks for babies and mums. ${delivery}`;
+  return `Boon Baby is a baby shop in ${region} for baby clothing, baby care, toys and maternity essentials. Shop online or visit our stores. ${delivery}`;
 }
+
+export const homeTitle = (region = homeRegion()) => `Baby Shop in ${region} — Baby Clothes & Essentials | ${SITE}`;
 
 async function homeMeta(): Promise<PageMeta> {
   const url = canonicalFor("/");
@@ -133,11 +138,14 @@ async function homeMeta(): Promise<PageMeta> {
   if (google) verification.push(["google-site-verification", google]);
   if (bing) verification.push(["msvalidate.01", bing]);
 
+  const region = homeRegion();
   const shops = stores.filter((s) => s.address?.trim());
   const storeNodes = shops.map((s) => ({
       "@context": "https://schema.org",
-      "@type": "Store",
+      "@type": ["Store", "ClothingStore"],
       name: `${SITE} — ${s.name}`,
+      description: `Baby clothing, baby care and maternity essentials at ${SITE} ${s.name}, ${region}.`,
+      areaServed: { "@type": "State", name: region },
       url,
       image: logoUrl(),
       address: postalAddress(s.address!.trim()),
@@ -146,7 +154,7 @@ async function homeMeta(): Promise<PageMeta> {
     }));
 
   const categoryLinks = categories.map((c) => ({ name: c.name, path: `/c/${encodeURIComponent(c.slug)}` }));
-  const body = pageBody(`${SITE} — baby clothing, care and essentials`, [
+  const body = pageBody(`${SITE} — baby shop in ${region} for baby clothing, care and essentials`, [
     paragraph(introText || HOME_INTRO),
     section("Shop by category", linkItems(categoryLinks)),
     section("Collections", linkItems(collections.map((c) => ({ name: c.name, path: `/collections/${encodeURIComponent(c.slug)}` })))),
@@ -156,8 +164,8 @@ async function homeMeta(): Promise<PageMeta> {
   ]);
 
   return base({
-    title: `${SITE} — Baby Clothing, Care & Essentials Online in India`,
-    description: homeDescription(commerce().freeDeliveryThresholdPaise),
+    title: setting("seo.homeTitle")?.trim() || homeTitle(region),
+    description: setting("seo.homeDescription")?.trim() || homeDescription(commerce().freeDeliveryThresholdPaise, region),
     canonical: url,
     meta: verification,
     body,
@@ -175,13 +183,14 @@ async function homeMeta(): Promise<PageMeta> {
           contactPoint: {
             "@type": "ContactPoint",
             contactType: "customer service",
-            areaServed: "IN",
+            areaServed: ["IN", region],
             ...(phone && { telephone: phone }),
             ...(email && { email }),
             ...(languages.length && { availableLanguage: languages }),
           },
         }),
         ...(address && { address: postalAddress(address) }),
+        areaServed: [{ "@type": "State", name: region }, { "@type": "Country", name: "India" }],
       },
       {
         "@context": "https://schema.org",

@@ -12,6 +12,7 @@ import {
   purchasesQueryKey,
   STATUS_LABEL,
   uploadBill,
+  createManualBill,
   uploadProblems,
   type BillListItem,
   type BillStatus,
@@ -40,6 +41,13 @@ function UploadPanel() {
   const problems = files.length ? uploadProblems(files) : []
   const upload = useMutation({
     mutationFn: () => uploadBill(files),
+    onSuccess: ({ bill }) => {
+      void queryClient.invalidateQueries({ queryKey: purchasesQueryKey })
+      navigate(`/purchase-bills/${bill.id}`)
+    },
+  })
+  const manual = useMutation({
+    mutationFn: createManualBill,
     onSuccess: ({ bill }) => {
       void queryClient.invalidateQueries({ queryKey: purchasesQueryKey })
       navigate(`/purchase-bills/${bill.id}`)
@@ -97,9 +105,14 @@ function UploadPanel() {
           </Banner>
         )}
         {upload.isError && <Banner tone="critical">{errorMessage(upload.error, 'The bill could not be uploaded. Try again.')}</Banner>}
-        <div>
+        {manual.isError && <Banner tone="critical">{errorMessage(manual.error, 'Could not start a new bill. Try again.')}</Banner>}
+        <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" variant="primary" disabled={!files.length || problems.length > 0} loading={upload.isPending} loadingLabel="Uploading…">
             Upload and read bill
+          </Button>
+          <span className="text-sm text-ink/60">or</span>
+          <Button onClick={() => manual.mutate()} loading={manual.isPending} loadingLabel="Starting…" disabled={upload.isPending}>
+            Enter bill manually
           </Button>
         </div>
       </form>

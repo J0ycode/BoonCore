@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { barcodeProblem } from "../../lib/barcode.js";
 
 const paise = z.number().int().min(0).max(100_000_000);
 const optionalText = (max: number) =>
@@ -32,7 +33,7 @@ export const variantInput = z
     ageBand: z.enum(["NEWBORN", "M0_3", "M3_6", "M6_12", "M12_24", "Y2_4", "Y4_PLUS", "MOM"]).nullish(),
     mrp: paise,
     price: paise,
-    barcode: optionalText(64),
+    barcode: optionalText(48).refine((b) => !b || !barcodeProblem(b), { message: "Barcode is not a valid EAN-13 or Code 128 code" }),
     isActive: z.boolean().default(true),
     sortOrder: z.number().int().min(0).max(10_000).default(0),
   })

@@ -1,4 +1,4 @@
-import { currentPushEndpoint } from '@boon/ui'
+import { signOutPushEndpoint } from '@boon/ui'
 
 export type StaffRole = 'DEVELOPER' | 'OWNER' | 'STORE_STAFF' | 'STAFF'
 /** allowedLocationIds: shops a STAFF member may use; null means every location. */
@@ -68,8 +68,8 @@ export async function fetchMe(): Promise<StaffUser | null> {
 export const login = async (username: string, password: string) =>
   (await request<{ user: StaffUser }>('POST', '/auth/login', { username, password })).user
 
-// Sends this device's push endpoint (if any) so its notifications stop on sign-out.
-export const logout = async () => request<void>('POST', '/auth/logout', { pushEndpoint: (await currentPushEndpoint()) ?? undefined })
+// A computer sends its push endpoint so its notifications stop on sign-out; a phone keeps them.
+export const logout = async () => request<void>('POST', '/auth/logout', { pushEndpoint: (await signOutPushEndpoint()) ?? undefined })
 
 export const fetchOtpRequests = async () =>
   (await request<{ requests: OtpRequest[] }>('GET', '/otp-requests')).requests

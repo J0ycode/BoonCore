@@ -48,8 +48,8 @@ export function tabFilter(tab: Exclude<ProductsTab, 'from-store'>): { active: bo
   return { active: true, websiteStatus: tab === 'live' ? 'LIVE' : tab === 'drafts' ? 'DRAFT' : 'NOT_LISTED' }
 }
 
-/** Whole-percent discount of price against MRP, 0 when there is none. */
-export const discountPercent = (price: number, mrp: number) => (mrp > price && mrp > 0 ? Math.round(((mrp - price) / mrp) * 100) : 0)
+/** Whole-percent discount of price against MRP; lives in @boon/ui so the store editor uses the same rule. */
+export { discountPercent } from '@boon/ui'
 
 /** "Keep back for shops" as shown to staff. */
 export const reserveLabel = (reserve: number) => (reserve === 0 ? 'Not applicable (full stock online)' : `${reserve} kept back for shops`)

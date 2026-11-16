@@ -64,9 +64,26 @@ export function CustomerBox({
         {found && (
           <div>
             <p className="font-semibold">{found.name}</p>
-            <p className="text-ink/70">
-              {found.billCount} bills · spent {formatPaise(found.totalSpend)}
-            </p>
+            <p className="font-mono text-xs text-ink/70">{found.phone}</p>
+            <dl className="mt-1.5 grid grid-cols-3 gap-2 rounded-lg bg-mist/60 p-2 text-center">
+              <div>
+                <dt className="text-[11px] text-ink/60">Shop visits</dt>
+                <dd className="font-semibold tabular-nums">{found.shopVisits}</dd>
+              </div>
+              <div>
+                <dt className="text-[11px] text-ink/60">Online orders</dt>
+                <dd className="font-semibold tabular-nums">{found.onlineOrders}</dd>
+              </div>
+              <div>
+                <dt className="text-[11px] text-ink/60">Total purchase</dt>
+                <dd className="font-semibold tabular-nums">{formatPaise(found.totalSpend)}</dd>
+              </div>
+            </dl>
+            {found.lastVisit && (
+              <p className="mt-1 text-xs text-ink/70">
+                Last visit {formatIst(found.lastVisit.at)} at {found.lastVisit.shop}
+              </p>
+            )}
             {found.recent.length > 0 && (
               <ul className="mt-1 space-y-0.5 text-xs text-ink/70">
                 {found.recent.map((b) => (

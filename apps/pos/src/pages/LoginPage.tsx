@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
 import { Navigate, useLocation } from 'react-router'
-import { AuthLayout, Banner, Button, Field, Input } from '@boon/ui'
+import { AuthLayout, Banner, Button, Field, ForgetDeviceNotifications, Input } from '@boon/ui'
 import { ApiError, fetchMe, login, meQueryKey } from '../lib/api.ts'
 
 function errorMessage(err: unknown): string {
@@ -66,6 +66,7 @@ export function LoginPage() {
           Sign in
         </Button>
       </form>
+      <ForgetDeviceNotifications />
     </AuthLayout>
   )
 }

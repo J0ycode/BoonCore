@@ -13,6 +13,10 @@ import { LowStockPage } from './pages/inventory/LowStockPage.tsx'
 import { MovementsPage } from './pages/inventory/MovementsPage.tsx'
 import { TransferDetailPage } from './pages/inventory/TransferDetailPage.tsx'
 import { TransfersPage } from './pages/inventory/TransfersPage.tsx'
+import { StoreNotificationsPage } from './pages/requests/NotificationsPage.tsx'
+import { ReturnRequestPage } from './pages/requests/ReturnRequestPage.tsx'
+import { LabelPrintPage } from './pages/labels/LabelPrintPage.tsx'
+import { LabelsPage } from './pages/labels/LabelsPage.tsx'
 import { ProductEditPage } from './pages/products/ProductEditPage.tsx'
 import { ProductsPage } from './pages/products/ProductsPage.tsx'
 import { PurchaseBillPage } from './pages/purchases/PurchaseBillPage.tsx'
@@ -21,6 +25,8 @@ import { SuppliersPage } from './pages/purchases/SuppliersPage.tsx'
 
 export const router = createBrowserRouter([
   { path: 'login', element: <LoginPage /> },
+  // Print-only window (no app chrome): reads the job the Print labels page left in localStorage.
+  { path: 'labels/print', element: <LabelPrintPage /> },
   {
     element: <Layout />,
     children: [
@@ -31,11 +37,14 @@ export const router = createBrowserRouter([
         children: [
           { path: 'transfers', element: <TransfersPage /> },
           { path: 'transfers/:id', element: <TransferDetailPage /> },
+          { path: 'notifications', element: <StoreNotificationsPage /> },
+          { path: 'notifications/return-request', element: <ReturnRequestPage /> },
           { path: 'movements', element: <MovementsPage /> },
           { path: 'locations', element: <LocationsPage /> },
           { path: 'products', element: <ProductsPage /> },
           { path: 'products/new', element: <ProductEditPage /> },
           { path: 'products/:id', element: <ProductEditPage /> },
+          { path: 'labels', element: <LabelsPage /> },
         ],
       },
       {

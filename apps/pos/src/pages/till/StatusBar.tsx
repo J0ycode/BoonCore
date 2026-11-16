@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router'
 import { Icon, roleLabel } from '@boon/ui'
 import { ShiftCheckOut } from '../../components/ShiftCheckOut.tsx'
+import { StockBell } from '../../components/StockBell.tsx'
 import type { StaffUser } from '../../lib/api.ts'
 import { setShopId } from '../../lib/shop.ts'
 import type { Shop } from '../../lib/pos.ts'
@@ -109,8 +110,9 @@ export function StatusBar({
           </div>
         )}
       </dl>
-      <div className="ml-auto">
+      <div className="ml-auto flex items-center gap-1">
         <ShiftCheckOut user={user} tone="dark" />
+        <StockBell shopId={shop.id} tone="dark" />
       </div>
       <nav aria-label="Till" className="flex flex-wrap items-center gap-1">
         <Link to="/sales" className={linkClass}>
@@ -121,6 +123,9 @@ export function StatusBar({
         </button>
         <Link to="/day" className={linkClass}>
           <Icon name="dayClose" className="size-4" /> Day close
+        </Link>
+        <Link to="/stock" className={linkClass}>
+          <Icon name="stock" className="size-4" /> Stock
         </Link>
         <Link to="/attendance" className={linkClass}>
           <Icon name="check" className="size-4" /> Attendance

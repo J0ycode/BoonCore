@@ -4,6 +4,7 @@ import { prisma } from "../../lib/prisma.js";
 import { submitBody, submitToWebsite } from "../admin-products/pipeline.js";
 import { idParam, listQuery, productBody } from "../admin-products/schema.js";
 import { categoryTree, createProduct, getProduct, listProducts, updateProduct } from "../admin-products/service.js";
+import { productStockSummary, stockAddedByProduct } from "./stock.js";
 
 /**
  * Store system product master, mounted at /api/admin/store-products for the catalog roles (see app.ts).
@@ -28,12 +29,14 @@ async function stockByLocation(productIds: number[]) {
 
 storeProductsRouter.get("/", async (req, res) => {
   const page = await listProducts(listQuery.parse(req.query));
-  const [stock, locations] = await Promise.all([
+  const [stock, added, locations] = await Promise.all([
     stockByLocation(page.items.map((p) => p.id)),
+    stockAddedByProduct(page.items.map((p) => p.id)),
     prisma.location.findMany({ where: { active: true }, orderBy: { id: "asc" }, select: { id: true, name: true, code: true } }),
   ]);
   const items = page.items.map((p) => ({
     ...p,
+    stockAdded: added.get(p.id) ?? 0,
     stock: locations.map((l) => ({ locationId: l.id, code: l.code, name: l.name, qty: stock.get(p.id)?.get(l.id) ?? 0 })),
   }));
   res.json({ ...page, items });
@@ -52,6 +55,12 @@ storeProductsRouter.post("/send-to-website", async (req, res) => {
 storeProductsRouter.get("/:id", async (req, res) => {
   const { id } = idParam.parse(req.params);
   res.json({ product: await getProduct(id) });
+});
+
+storeProductsRouter.get("/:id/stock-summary", async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  await getProduct(id);
+  res.json(await productStockSummary(id));
 });
 
 storeProductsRouter.post("/", async (req, res) => {

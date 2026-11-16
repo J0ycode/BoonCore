@@ -157,8 +157,8 @@ describe("web push", () => {
   it("sends the alert to developer devices when keys are set and drops 410 subscriptions", async () => {
     setKeys();
     const devUser = await prisma.user.findUniqueOrThrow({ where: { username: dev } });
-    await prisma.pushSubscription.upsert({ where: { endpoint: endpoint(20) }, update: {}, create: { userId: devUser.id, endpoint: endpoint(20), ...keys } });
-    await prisma.pushSubscription.create({ data: { userId: devUser.id, endpoint: endpoint(21), ...keys } });
+    await prisma.pushSubscription.upsert({ where: { endpoint: endpoint(20) }, update: { deviceClass: "MOBILE" }, create: { userId: devUser.id, endpoint: endpoint(20), ...keys, deviceClass: "MOBILE" } });
+    await prisma.pushSubscription.create({ data: { userId: devUser.id, endpoint: endpoint(21), ...keys, deviceClass: "MOBILE" } });
     webpush.sendNotification.mockImplementation(async (sub: { endpoint: string }) => {
       if (sub.endpoint === endpoint(21)) throw Object.assign(new Error("gone"), { statusCode: 410 });
       return { statusCode: 201 };

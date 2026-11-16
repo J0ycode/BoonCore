@@ -13,6 +13,9 @@ import {
   toggleCategory,
   unreadBadge,
   vapidKeyBytes,
+  detectDeviceClass,
+  deviceClassText,
+  needsHomeScreenForPush,
 } from './securityAlerts.ts'
 
 const memoryStorage = () => {
@@ -134,5 +137,33 @@ describe('vapidKeyBytes', () => {
   it('decodes unpadded base64url', () => {
     expect([...vapidKeyBytes('-_8')]).toEqual([0xfb, 0xff])
     expect([...vapidKeyBytes('AQID')]).toEqual([1, 2, 3])
+  })
+})
+
+describe('device class and iPhone push', () => {
+  const iphone = { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Safari/604.1' }
+  const ipad = { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15', maxTouchPoints: 5 }
+  const mac = { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15', maxTouchPoints: 0 }
+  const android = { userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36' }
+
+  it('classes phones and iPads as MOBILE and computers as DESKTOP', () => {
+    expect(detectDeviceClass(iphone)).toBe('MOBILE')
+    expect(detectDeviceClass(ipad)).toBe('MOBILE')
+    expect(detectDeviceClass(android)).toBe('MOBILE')
+    expect(detectDeviceClass({ ...mac, userAgentData: { mobile: false } })).toBe('DESKTOP')
+    expect(detectDeviceClass(undefined)).toBe('DESKTOP')
+  })
+
+  it('asks iPhone and iPad Safari to add to Home Screen, but not the installed app or other devices', () => {
+    expect(needsHomeScreenForPush(iphone, false)).toBe(true)
+    expect(needsHomeScreenForPush(ipad, false)).toBe(true)
+    expect(needsHomeScreenForPush(iphone, true)).toBe(false)
+    expect(needsHomeScreenForPush(android, false)).toBe(false)
+    expect(needsHomeScreenForPush(mac, false)).toBe(false)
+  })
+
+  it('explains what each device class does after logout', () => {
+    expect(deviceClassText('MOBILE')).toMatch(/after logout/)
+    expect(deviceClassText('DESKTOP')).toMatch(/only while signed in/)
   })
 })

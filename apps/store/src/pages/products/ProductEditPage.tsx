@@ -1,9 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { Badge, Banner, Button, Card, controlClass, ErrorState, LoadingState, Page, PageLayout } from '@boon/ui'
+import { Badge, Banner, Button, ButtonLink, Card, controlClass, ErrorState, LoadingState, Page, PageLayout } from '@boon/ui'
+import { DiscountBadge } from '../../components/DiscountBadge.tsx'
+import { LabelPreview } from '../../components/LabelPreview.tsx'
 import { formatPaise, parseRupees } from '../../lib/format.ts'
 import { inventoryQueryKey } from '../../lib/inventory.ts'
+import { fetchLabelLayout, labelLayoutQueryKey, regenerateBarcode, type LabelLayout } from '../../lib/labels.ts'
 import {
   AGE_BANDS,
   GENDERS,
@@ -22,6 +25,7 @@ import {
   type ProductInput,
 } from '../../lib/products.ts'
 import { SendToWebsiteDialog } from './SendToWebsiteDialog.tsx'
+import { StockAddedCard } from './StockAddedCard.tsx'
 
 const fieldClass = `${controlClass} mt-1 w-full py-2`
 const cellInput = 'w-full rounded-md border border-line-strong bg-white px-2 py-1 text-sm'
@@ -177,7 +181,7 @@ function ProductForm({ product }: { product?: Product }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const formId = useId()
-  const [initial] = useState(() => toForm(product))
+  const [initial, setInitial] = useState(() => toForm(product))
   const [form, setForm] = useState(initial)
   const [formError, setFormError] = useState<string | null>(null)
   const categories = useQuery({ queryKey: categoriesQueryKey, queryFn: fetchCategories, staleTime: 60_000 })
@@ -210,6 +214,18 @@ function ProductForm({ product }: { product?: Product }) {
     save.mutate(input)
   }
 
+  // A new barcode is saved straight away, so it goes into both the form and its saved copy (not an unsaved change).
+  const regenerate = useMutation({
+    mutationFn: (variantId: number) => regenerateBarcode(variantId),
+    onSuccess: ({ variantId, barcode }) => {
+      const patch = (f: FormState) => ({ ...f, variants: f.variants.map((v) => (v.id === variantId ? { ...v, barcode } : v)) })
+      setInitial(patch)
+      setForm(patch)
+      queryClient.invalidateQueries({ queryKey: productsQueryKey })
+    },
+  })
+  const labelLayout = useQuery({ queryKey: labelLayoutQueryKey, queryFn: fetchLabelLayout, staleTime: 60_000 })
+
   const error = formError ?? (save.error ? save.error.message : null)
 
   return (
@@ -225,7 +241,14 @@ function ProductForm({ product }: { product?: Product }) {
           </>
         )
       }
-      secondaryActions={product?.isActive && <Button disabled={dirty} onClick={() => setSending(true)}>Send to website</Button>}
+      secondaryActions={
+        product && (
+          <>
+            <ButtonLink to={`/labels?variants=${product.variants.map((v) => v.id).join(',')}`}>Print labels</ButtonLink>
+            {product.isActive && <Button disabled={dirty} onClick={() => setSending(true)}>Send to website</Button>}
+          </>
+        )
+      }
     >
       {product && (
         <SendToWebsiteDialog
@@ -255,9 +278,14 @@ function ProductForm({ product }: { product?: Product }) {
                 flush
                 actions={<Button variant="plain" onClick={() => set('variants', [...form.variants, blankVariant()])}>Add size</Button>}
               >
+                {regenerate.isError && <div className="px-4 pt-3"><Banner title="Could not change the barcode">{regenerate.error.message}</Banner></div>}
                 <VariantsTable
                   rows={form.variants}
                   onChange={setVariant}
+                  regenerating={regenerate.isPending ? regenerate.variables : undefined}
+                  onRegenerate={(row) => {
+                    if (row.id !== undefined && window.confirm(`Give ${row.label || 'this size'} a new barcode? Labels already printed with the old one will stop scanning.`)) regenerate.mutate(row.id)
+                  }}
                   onMove={(index, by) => {
                     const next = [...form.variants]
                     const [row] = next.splice(index, 1)
@@ -268,12 +296,24 @@ function ProductForm({ product }: { product?: Product }) {
                 />
                 <p className="border-t border-line px-4 py-3 text-xs text-ink/60">
                   New sizes start with 0 stock. Receive or adjust stock from Stock. Removed sizes with sales or stock history are deactivated instead.
+                  Leave the barcode empty to get an automatic one on save; type a supplier barcode to keep theirs.
                 </p>
+              </Card>
+
+              <Card title="Labels" subtitle="How each size's label prints with the current label setup">
+                {labelLayout.isPending ? (
+                  <p className="text-sm text-ink/60">Loading the label setup…</p>
+                ) : labelLayout.isError ? (
+                  <ErrorState message={labelLayout.error.message} onRetry={() => void labelLayout.refetch()} />
+                ) : (
+                  <LabelPreviews rows={form.variants} name={form.name} layout={labelLayout.data.layout} />
+                )}
               </Card>
             </div>
           }
           aside={
             <div className="space-y-4">
+              {product && <StockAddedCard product={product} />}
               <Card title="Status">
                 <label className="flex items-center gap-2 text-sm">
                   <input type="checkbox" checked={form.isActive} onChange={(e) => set('isActive', e.target.checked)} />
@@ -390,21 +430,48 @@ function ProductForm({ product }: { product?: Product }) {
   )
 }
 
+function LabelPreviews({ rows, name, layout }: { rows: VariantRow[]; name: string; layout: LabelLayout }) {
+  if (rows.length === 0) return <p className="text-sm text-ink/60">Add a size to see its label.</p>
+  return (
+    <ul className="grid gap-4 sm:grid-cols-2">
+      {rows.map((v, i) => (
+        <li key={v.rowKey} className="space-y-2">
+          <LabelPreview
+            layout={layout}
+            scale={2}
+            title={`Label preview for ${v.label || `size ${i + 1}`}`}
+            item={{ variantId: v.id ?? 0, productId: 0, productName: name.trim() || 'Product name', label: v.label.trim(), sku: v.sku, mrp: parseRupees(v.mrp) ?? 0, barcode: v.barcode.trim() || null, stock: v.stock }}
+          />
+          {v.id !== undefined ? (
+            <ButtonLink size="sm" to={`/labels?variants=${v.id}`}>Print labels for this size</ButtonLink>
+          ) : (
+            <p className="text-xs text-ink/60">Save to get the barcode and print labels.</p>
+          )}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 function VariantsTable({
   rows,
   onChange,
   onMove,
   onRemove,
+  onRegenerate,
+  regenerating,
 }: {
   rows: VariantRow[]
   onChange: (rowKey: string, changes: Partial<VariantRow>) => void
+  onRegenerate: (row: VariantRow) => void
+  regenerating?: number
   onMove: (index: number, by: -1 | 1) => void
   onRemove: (rowKey: string) => void
 }) {
   if (rows.length === 0) return <p className="px-4 py-6 text-sm text-ink/60">No sizes. Add at least one before saving.</p>
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[56rem] text-left text-sm">
+      <table className="w-full min-w-[64rem] text-left text-sm">
         <caption className="sr-only">Sizes</caption>
         <thead className="border-b border-line bg-mist/70 text-xs font-semibold text-ink/70">
           <tr>
@@ -413,6 +480,7 @@ function VariantsTable({
             <th scope="col" className="px-3 py-2">Age</th>
             <th scope="col" className="px-3 py-2">MRP (₹)</th>
             <th scope="col" className="px-3 py-2">Price (₹)</th>
+            <th scope="col" className="px-3 py-2">Discount</th>
             <th scope="col" className="px-3 py-2">Barcode</th>
             <th scope="col" className="px-3 py-2">Active</th>
             <th scope="col" className="px-3 py-2 text-right">Total stock</th>
@@ -446,7 +514,15 @@ function VariantsTable({
                 </td>
                 <td className="px-3 py-2"><input aria-label={`${n} MRP in rupees`} inputMode="decimal" {...text('mrp')} /></td>
                 <td className="px-3 py-2"><input aria-label={`${n} price in rupees`} inputMode="decimal" {...text('price')} /></td>
-                <td className="px-3 py-2"><input aria-label={`${n} barcode`} {...text('barcode')} /></td>
+                <td className="px-3 py-2" aria-live="polite"><DiscountBadge mrp={parseRupees(v.mrp)} price={parseRupees(v.price)} /></td>
+                <td className="px-3 py-2">
+                  <input aria-label={`${n} barcode`} placeholder="Automatic" {...text('barcode')} />
+                  {v.id !== undefined && (
+                    <Button variant="plain" size="sm" className="mt-1" loading={regenerating === v.id} loadingLabel="Changing…" onClick={() => onRegenerate(v)}>
+                      New barcode
+                    </Button>
+                  )}
+                </td>
                 <td className="px-3 py-2 text-center">
                   <input
                     type="checkbox"

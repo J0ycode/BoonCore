@@ -59,6 +59,9 @@ export const SERVICE_SETTINGS = {
   "brand.email": { env: ["BRAND_EMAIL"], kind: "email", group: "brand", label: "Customer service email" },
   "brand.address": { env: ["BRAND_ADDRESS"], kind: "text", group: "brand", label: "Business address (street, city, PIN)" },
   "brand.languages": { env: ["BRAND_LANGUAGES"], kind: "languages", group: "brand", label: "Support languages (en, hi)" },
+  "seo.homeTitle": { env: ["SEO_HOME_TITLE"], kind: "text", group: "brand", label: "Homepage title in Google (about 50–60 characters)" },
+  "seo.homeDescription": { env: ["SEO_HOME_DESCRIPTION"], kind: "text", group: "brand", label: "Homepage description in Google (about 120–160 characters)" },
+  "seo.region": { env: ["SEO_REGION"], kind: "text", group: "brand", label: "Home state or region for local search (e.g. Kerala)" },
 } as const satisfies Record<string, Def>;
 
 export type SettingKey = keyof typeof SERVICE_SETTINGS;

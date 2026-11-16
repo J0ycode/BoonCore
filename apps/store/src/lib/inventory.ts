@@ -79,7 +79,11 @@ export type TransferListItem = {
 }
 export type Transfer = Omit<TransferListItem, '_count'> & {
   createdBy: { id: number; name: string }
-  items: { id: number; qty: number; variant: VariantRef }[]
+  /** Set when a shop confirmed receipt on the POS; receivedQty below qty is a shortage explained by receiveNote. */
+  receivedBy?: { id: number; name: string } | null
+  receiveNote?: string | null
+  request?: { id: number; number: string; type: 'SHOP_REQUEST' | 'RETURN_REQUEST' } | null
+  items: { id: number; qty: number; receivedQty?: number | null; variant: VariantRef }[]
 }
 export type TransferInput = {
   fromLocationId: number

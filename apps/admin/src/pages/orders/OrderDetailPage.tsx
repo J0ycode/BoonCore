@@ -15,6 +15,7 @@ import {
   logOrderMessage,
   orderQueryKey,
   ordersQueryKey,
+  pickStatusText,
   saveOrderNote,
   statusLabels,
   templateLabels,
@@ -217,7 +218,15 @@ function ItemsCard({ order }: { order: Order }) {
                   <div className="font-medium">{i.productName}</div>
                   <div className="text-xs text-ink/60">{i.variantLabel} · <span className="font-mono">{i.sku}</span></div>
                   {i.pickFrom && i.pickFrom.length > 0 && (
-                    <div className="text-xs text-ink/70">Pick from: {i.pickFrom.map((p) => `${p.name} × ${p.qty}`).join(', ')}</div>
+                    <div className="text-xs text-ink/70">
+                      Pick from:{' '}
+                      {i.pickFrom
+                        .map((p) => {
+                          const pick = i.picks?.find((k) => k.locationId === p.locationId)
+                          return `${p.name} × ${p.qty}${pick ? ` (${pickStatusText(pick)})` : ''}`
+                        })
+                        .join(', ')}
+                    </div>
                   )}
                 </td>
                 <td className="px-4 py-2 text-right tabular-nums">{formatPaise(i.price)}</td>

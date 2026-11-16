@@ -11,6 +11,7 @@ import { otpMessageText } from "../auth/otpSender.js";
 import { detectApp } from "../dev/apps.js";
 import { loginIpBrake, recordFailedStaffLogin } from "../security/alerts.js";
 import { notifyInBackground, notifyStaffLogin } from "../security/notify.js";
+import { forgetAllDevices } from "../security/push.js";
 
 /** The silent per-IP anti-bot brake (see LoginIpBrake). Exported so tests can reset it. */
 export const loginIpLimiter = loginIpBrake;
@@ -85,6 +86,8 @@ adminRouter.post("/auth/password", async (req, res) => {
     where: { id: user.id },
     data: { passwordHash: await argon2.hash(newPassword), tokenVersion: { increment: 1 } },
   });
+  // A new password also ends notifications on every device, phones included; this device can turn them on again.
+  await forgetAllDevices(updated.id);
   setSession(res, "staff", updated.id, updated.tokenVersion);
   res.status(204).end();
 });
@@ -92,10 +95,10 @@ adminRouter.post("/auth/password", async (req, res) => {
 const logoutBody = z.object({ pushEndpoint: z.string().max(1000).optional() }).optional();
 
 adminRouter.post("/auth/logout", async (req, res) => {
-  // Signing out stops this device's notifications when the app sends its push endpoint.
+  // A computer stops getting notifications on sign-out when the app sends its push endpoint; phones keep them.
   const pushEndpoint = logoutBody.safeParse(req.body).data?.pushEndpoint;
   if (pushEndpoint) {
-    await prisma.pushSubscription.deleteMany({ where: { endpoint: pushEndpoint, userId: req.staff!.id } });
+    await prisma.pushSubscription.deleteMany({ where: { endpoint: pushEndpoint, userId: req.staff!.id, deviceClass: "DESKTOP" } });
   }
   // Bumping tokenVersion revokes this token even if a copy of it outlives the cookie.
   await prisma.user.update({ where: { id: req.staff!.id }, data: { tokenVersion: { increment: 1 } } });

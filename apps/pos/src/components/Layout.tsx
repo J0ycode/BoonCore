@@ -6,6 +6,7 @@ import { canUsePos } from '../lib/access.ts'
 import { fetchShops, shopsQueryKey, type Shop } from '../lib/pos.ts'
 import { NoAppAccess } from './NoAccess.tsx'
 import { ShiftCheckOut } from './ShiftCheckOut.tsx'
+import { StockBell } from './StockBell.tsx'
 import { setShopId, useShopId } from '../lib/shop.ts'
 
 /** Every POS page outside the till; the till's own StatusBar carries the same links. */
@@ -13,6 +14,7 @@ export const nav: ShellNavItem[] = [
   { to: '/', label: 'Till', icon: 'till', end: true },
   { to: '/sales', label: 'Sales', icon: 'receipt' },
   { to: '/day', label: 'Day close', icon: 'dayClose' },
+  { to: '/stock', label: 'Stock', icon: 'stock' },
   { to: '/attendance', label: 'Attendance', icon: 'check' },
 ]
 
@@ -117,6 +119,7 @@ export function Layout() {
       topBarExtra={
         <>
           <ShiftCheckOut user={me.data} />
+          {shop && <StockBell shopId={shop.id} />}
           {shop && (
           <div className="flex min-w-0 items-center gap-1 rounded-lg bg-mist py-1 pr-1 pl-3">
             <span className="hidden max-w-40 truncate text-sm font-semibold sm:inline">{shop.name}</span>

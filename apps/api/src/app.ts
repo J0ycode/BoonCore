@@ -33,8 +33,10 @@ import { paymentsRouter } from "./modules/payments/routes.js";
 import { posRouter } from "./modules/pos/routes.js";
 import { purchaseBillsRouter } from "./modules/purchase-bills/routes.js";
 import { reviewsRouter } from "./modules/reviews/routes.js";
-import { notificationsRouter, securityRouter } from "./modules/security/routes.js";
+import { notificationsRouter, publicPushRouter, securityRouter } from "./modules/security/routes.js";
 import { seoRouter } from "./modules/seo/routes.js";
+import { posStockRouter, storeStockRouter } from "./modules/stock-requests/routes.js";
+import { labelsRouter } from "./modules/labels/routes.js";
 import { storeProductsRouter } from "./modules/store-products/routes.js";
 
 export function createApp() {
@@ -90,6 +92,7 @@ export function createApp() {
   app.use("/api/admin", deletesRouter);
   app.use("/api/admin/products", requireStaff, requireRole(...access.catalog), adminProductsRouter);
   app.use("/api/admin/store-products", requireStaff, requireRole(...access.catalog), storeProductsRouter);
+  app.use("/api/admin/labels", requireStaff, requireRole(...access.catalog), labelsRouter);
   app.use("/api/admin/inventory", requireStaff, requireRole(...access.stockView), adminInventoryRouter);
   app.use("/api/admin/orders", requireStaff, requireRole(...access.full), adminOrdersRouter);
   app.use("/api/admin/settings", requireStaff, requireRole(...access.full), adminSettingsRouter);
@@ -99,11 +102,15 @@ export function createApp() {
   app.use("/api/admin/ops", requireStaff, requireRole(...access.full), opsRouter);
   app.use("/api/admin/activity", requireStaff, requireRole(...access.full), activityRouter);
   app.use("/api/admin/dev", requireStaff, requireRole(...access.dev), adminDevRouter);
+  app.use("/api/admin/pos/stock", requireStaff, requireRole(...access.pos), posStockRouter);
   app.use("/api/admin/pos", requireStaff, requireRole(...access.pos), posRouter);
+  app.use("/api/admin/stock-requests", requireStaff, requireRole(...access.catalog), storeStockRouter);
   // Dealer bills, OCR drafts and stock-in from bills: owner and developer only (store staff never see bills).
   app.use("/api/admin/purchase-bills", requireStaff, requireRole(...access.full), purchaseBillsRouter);
   app.use("/api/admin/attendance", requireStaff, attendanceRouter);
   app.use("/api/admin/security", requireStaff, requireRole(...access.admin), securityRouter);
+  // Signed out on purpose: a login page turns off this device's notifications by its endpoint (the capability).
+  app.use("/api/admin/notifications/push/subscribe-by-endpoint", publicPushRouter);
   app.use("/api/admin/notifications", requireStaff, requireRole(...access.full), notificationsRouter);
   app.use("/api/admin", adminRouter);
   app.use("/api", accountRouter);

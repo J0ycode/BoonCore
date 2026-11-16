@@ -5,6 +5,7 @@ import type { StaffRole } from "../../generated/prisma/enums.js";
 import { hasFullAccess } from "../../lib/access.js";
 import { prisma } from "../../lib/prisma.js";
 import { HttpError } from "../../middleware/error.js";
+import { forgetAllDevices } from "../security/push.js";
 import type { staffCreateBody, staffUpdateBody } from "./schema.js";
 
 type Tx = Prisma.TransactionClient;
@@ -182,7 +183,11 @@ export async function updateStaff(
         },
         select: { tokenVersion: true },
       });
-      if (endSessions) tokenVersion = updated.tokenVersion;
+      if (endSessions) {
+        tokenVersion = updated.tokenVersion;
+        // Ended sessions or deactivation also end notifications on every device, phones included.
+        await forgetAllDevices(id, tx);
+      }
     });
   } catch (err) {
     rethrowDuplicate(err);
@@ -198,6 +203,7 @@ export async function resetPassword(actor: Actor, id: number, password: string) 
   const passwordHash = await argon2.hash(password);
   const updated = await prisma.user.updateMany({ where: { id }, data: { passwordHash, tokenVersion: { increment: 1 } } });
   if (updated.count === 0) throw new HttpError(404, "Staff member not found");
+  await forgetAllDevices(id);
   return (await prisma.user.findUniqueOrThrow({ where: { id }, select: { tokenVersion: true } })).tokenVersion;
 }
 
@@ -207,5 +213,6 @@ export async function signOutStaff(actor: Actor, id: number) {
   if (!target) throw new HttpError(404, "Staff member not found");
   assertMayManage(actor, target.role);
   const updated = await prisma.user.update({ where: { id }, data: { tokenVersion: { increment: 1 } }, select: { tokenVersion: true } });
+  await forgetAllDevices(id);
   return updated.tokenVersion;
 }

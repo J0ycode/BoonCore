@@ -7,6 +7,7 @@ import { filesOf, MAX_BILL_BYTES, MAX_BILL_FILES, readBillFile } from "./files.j
 import { billBody, billsQuery, discardBody, fileParam, idParam, supplierBody, suppliersQuery } from "./schema.js";
 import {
   createBill,
+  createManualBill,
   discardBill,
   getBill,
   listBills,
@@ -71,6 +72,12 @@ purchaseBillsRouter.post("/", receiveFiles, async (req, res) => {
   if (!files.length) throw new HttpError(400, "Choose a photo or PDF of the bill");
   const bill = await createBill(files, req.staff!.id);
   await audit(req, { action: "purchase.bill_uploaded", targetType: "purchase_bill", targetId: bill.id, fields: ["files"] });
+  res.status(201).json({ bill });
+});
+
+purchaseBillsRouter.post("/manual", async (req, res) => {
+  const bill = await createManualBill(req.staff!.id);
+  await audit(req, { action: "purchase.bill_created_manual", targetType: "purchase_bill", targetId: bill.id, fields: [] });
   res.status(201).json({ bill });
 });
 

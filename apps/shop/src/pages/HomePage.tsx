@@ -4,7 +4,7 @@ import { BannerCarousel } from '../components/BannerCarousel.tsx'
 import { CategoryTiles, HomeSections, NewsletterBand, TrustStrip } from '../components/HomeSections.tsx'
 import { ProductCarousel } from '../components/ProductCarousel.tsx'
 import { useCategories, useCollections } from '../lib/api.ts'
-import { useCmsHome, useDocumentMeta } from '../lib/cms.ts'
+import { useCmsHome, useHomeMeta } from '../lib/cms.ts'
 
 const slides = [
   {
@@ -114,7 +114,7 @@ function DefaultSections() {
 /** CMS banners and sections when the owner has set them up; otherwise (or if the CMS fails) the built-in layout. */
 export function HomePage() {
   const cms = useCmsHome()
-  useDocumentMeta('Boon Baby', 'Clothing, care and everyday essentials for babies and mums.')
+  useHomeMeta()
 
   if (cms.isPending) {
     return (

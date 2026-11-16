@@ -140,6 +140,8 @@ export function uploadBill(files: File[]) {
   for (const f of files) form.append('files', f)
   return request<{ bill: { id: number } }>('POST', '/purchase-bills', form)
 }
+/** Starts an empty draft for a bill typed in by hand (no photo or PDF). */
+export const createManualBill = () => request<{ bill: { id: number } }>('POST', '/purchase-bills/manual')
 export const saveBill = async (id: number, input: BillInput) => (await request<{ bill: Bill }>('PUT', `/purchase-bills/${id}`, input)).bill
 export const verifyBill = async (id: number) => (await request<{ bill: Bill }>('POST', `/purchase-bills/${id}/verify`)).bill
 export const discardBill = async (id: number, reason: string) => (await request<{ bill: Bill }>('POST', `/purchase-bills/${id}/discard`, { reason })).bill

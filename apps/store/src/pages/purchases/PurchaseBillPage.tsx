@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { Banner, Button, Card, Dialog, ErrorState, Field, FieldGroup, Input, LoadingState, Page, Select, Spinner, Textarea } from '@boon/ui'
+import { Banner, Button, ButtonLink, Card, Dialog, ErrorState, Field, FieldGroup, Input, LoadingState, Page, Select, Spinner, Textarea } from '@boon/ui'
 import { formatDateTime, formatPaise, parseRupees } from '../../lib/format.ts'
 import {
   billFileUrl,
@@ -234,7 +234,9 @@ function DraftForm({ bill }: { bill: Bill }) {
       <div className="flex flex-wrap gap-2">
         <Button variant="primary" disabled={problems.length > 0 || busy} onClick={() => setConfirming(true)}>Verify & add stock</Button>
         <Button onClick={() => save.mutate()} loading={save.isPending} loadingLabel="Saving…" disabled={busy}>Save draft</Button>
-        <Button onClick={() => reread.mutate()} loading={reread.isPending} loadingLabel="Starting…" disabled={busy}>Read bill again</Button>
+        {bill.files.length > 0 && (
+          <Button onClick={() => reread.mutate()} loading={reread.isPending} loadingLabel="Starting…" disabled={busy}>Read bill again</Button>
+        )}
         <Button variant="critical" onClick={() => setDiscarding(true)} disabled={busy}>Discard</Button>
       </div>
       {reread.isError && <Banner tone="critical">{errorMessage(reread.error)}</Banner>}
@@ -280,6 +282,7 @@ function BillRecord({ bill }: { bill: Bill }) {
       {bill.status === 'VERIFIED' && (
         <Banner tone="success" title="Stock added">
           By {bill.verifiedBy?.name ?? 'staff'}{bill.verifiedAt ? ` on ${formatDateTime(bill.verifiedAt)}` : ''} into {bill.location?.name ?? '—'}.
+          <div className="mt-2"><ButtonLink size="sm" to={`/labels?bill=${bill.id}`}>Print labels</ButtonLink></div>
         </Banner>
       )}
       <Card title="Items" flush>
@@ -337,8 +340,8 @@ export function PurchaseBillPage() {
       ) : bill.isError || !b ? (
         <ErrorState message={errorMessage(bill.error, 'Could not load this bill.')} onRetry={() => bill.refetch()} />
       ) : (
-        <div className="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-          <div className="xl:sticky xl:top-4 xl:self-start"><BillViewer bill={b} /></div>
+        <div className={b.files.length > 0 ? 'grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]' : 'grid gap-6'}>
+          {b.files.length > 0 && <div className="xl:sticky xl:top-4 xl:self-start"><BillViewer bill={b} /></div>}
           {b.status === 'DRAFT' && isReading(b.extractStatus) ? (
             <Card>
               <div className="flex items-center gap-3 py-10" role="status">

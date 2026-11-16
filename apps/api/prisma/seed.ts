@@ -1,6 +1,7 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { config } from "dotenv";
 import { PrismaClient, type AgeBand, type Gender, type MessageTemplateKey } from "../src/generated/prisma/client.js";
+import { backfillBarcodes } from "../src/lib/barcode.js";
 import { DEFAULT_TEMPLATES } from "../src/modules/admin-settings/templates.js";
 import { defaultPages } from "../src/modules/cms/defaults.js";
 
@@ -224,6 +225,9 @@ async function main() {
         .map((v) => ({ variantId: v.id, locationId: main.id, delta: v.stock + RESERVE, reason: "ADJUST" as const, note: "Demo seed" })),
     });
   }
+
+  // Seeded sizes get generated in-store EAN-13 barcodes, the same as sizes added in the store system.
+  await backfillBarcodes(prisma);
 
   // Upserted so re-seeding keeps usage counts on existing coupons.
   const coupons = [

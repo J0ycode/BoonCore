@@ -38,6 +38,8 @@ export type ProductListItem = {
   /** Pooled website stock over all sizes: every active location minus the reserve per size. */
   totalStock: number
   stock: { locationId: number; code: string; name: string; qty: number }[]
+  /** Units ever received or added (not transfers between our locations). */
+  stockAdded: number
   updatedAt: string
 }
 
@@ -118,6 +120,24 @@ export function fetchProducts(params: ProductListParams) {
 }
 
 export const fetchProduct = async (id: number) => (await request<{ product: Product }>('GET', `/store-products/${id}`)).product
+
+/** Units that came in (purchase bills, receipts, positive adjustments; never transfers between our locations) and units sold. */
+export type StockSummary = {
+  totalAdded: number
+  totalSold: number
+  sizes: { variantId: number; label: string; added: number; sold: number }[]
+  recent: {
+    id: number
+    at: string
+    qty: number
+    size: string
+    location: { id: number; name: string; code: string }
+    by: string | null
+    source: { kind: 'PURCHASE_BILL'; billId: number; billNo: string | null } | { kind: 'RECEIVE' | 'ADJUST'; note: string | null }
+  }[]
+}
+export const stockSummaryQueryKey = (id: number) => ['store', 'products', id, 'stock-summary'] as const
+export const fetchStockSummary = (id: number) => request<StockSummary>('GET', `/store-products/${id}/stock-summary`)
 
 export const fetchCategories = async () =>
   (await request<{ categories: CategoryNode[] }>('GET', '/store-products/categories')).categories

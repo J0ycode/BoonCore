@@ -192,6 +192,8 @@ export async function sendPush(
       categories: { has: category },
       user: { role: { in: [...CATEGORY_ROLES[category]] }, active: true },
       ...(excludeUserId ? { userId: { not: excludeUserId } } : {}),
+      // Phones keep receiving after sign-out; computers only while their staff session lasts.
+      OR: [{ deviceClass: "MOBILE" }, { sessionExpiresAt: { gt: new Date() } }],
     },
   });
   const now = Date.now();
@@ -201,3 +203,7 @@ export async function sendPush(
   const results = await Promise.all(allowed.map((s) => deliver(s, payload, config)));
   return { ...(await settle(results)), held, skipped: false };
 }
+
+/** Removes every device of a user, phones included: a password change, ended sessions or deactivation. */
+export const forgetAllDevices = (userId: number, db: Pick<typeof prisma, "pushSubscription"> = prisma) =>
+  db.pushSubscription.deleteMany({ where: { userId } });

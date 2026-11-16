@@ -31,6 +31,23 @@ export type OrderItem = {
   qty: number
   /** Where checkout took the stock, for picking. Null on orders from before pooled website stock. */
   pickFrom: { locationId: number; name: string; qty: number }[] | null
+  /** Shop pick status per location, marked on the POS Stock page. */
+  picks?: OrderPick[]
+}
+
+export type OrderPick = {
+  locationId: number
+  pickedAt: string | null
+  handedOverAt: string | null
+  pickedBy: { name: string } | null
+  handedOverBy: { name: string } | null
+}
+
+/** "Picked by Asha", "Handed over by Ravi" or "Not picked yet" for one pick location of an order line. */
+export function pickStatusText(pick: OrderPick | undefined): string {
+  if (pick?.handedOverAt) return `Handed over${pick.handedOverBy ? ` by ${pick.handedOverBy.name}` : ''}`
+  if (pick?.pickedAt) return `Picked${pick.pickedBy ? ` by ${pick.pickedBy.name}` : ''}`
+  return 'Not picked yet'
 }
 
 export type MessageLog = {

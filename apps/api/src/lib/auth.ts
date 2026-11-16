@@ -20,6 +20,7 @@ const sessions = {
   staff: { cookie: "bb_staff", audience: "staff", path: "/api/admin", maxAgeMs: 12 * 3600_000, secret: staffJwtSecret },
 } as const;
 type Kind = keyof typeof sessions;
+export const STAFF_SESSION_MAX_AGE_MS = sessions.staff.maxAgeMs;
 
 const cookieOptions = (kind: Kind): CookieOptions => ({
   httpOnly: true,
@@ -48,7 +49,7 @@ export function clearSession(res: Response, kind: Kind) {
 }
 
 /** Returns the subject id and token version of a valid session cookie, or null. */
-function readSession(cookies: Record<string, string> | undefined, kind: Kind): { id: number; ver: number } | null {
+function readSession(cookies: Record<string, string> | undefined, kind: Kind): { id: number; ver: number; exp?: number } | null {
   const s = sessions[kind];
   const token = cookies?.[s.cookie];
   if (!token) return null;
@@ -57,7 +58,8 @@ function readSession(cookies: Record<string, string> | undefined, kind: Kind): {
     if (typeof payload !== "object") return null;
     const id = Number(payload.sub);
     const ver = typeof payload.ver === "number" ? payload.ver : 0;
-    return Number.isInteger(id) && id > 0 ? { id, ver } : null;
+    const exp = typeof payload.exp === "number" ? payload.exp : undefined;
+    return Number.isInteger(id) && id > 0 ? { id, ver, exp } : null;
   } catch {
     return null;
   }
@@ -101,6 +103,8 @@ export const requireStaff: RequestHandler = async (req, res, next) => {
     throw new HttpError(401, "Staff login required");
   }
   req.staff = { id: user.id, name: user.name, username: user.username, role: user.role, canSendOtp: user.canSendOtp };
+  // When this staff session ends; desktop push subscriptions stop at that time.
+  res.locals.staffSessionExpiresAt = new Date(session?.exp ? session.exp * 1000 : Date.now() + STAFF_SESSION_MAX_AGE_MS);
   // "Last seen" for ops: at most one write per user per 5 minutes, and never blocking the request.
   const now = new Date();
   if (!user.lastSeenAt || now.getTime() - user.lastSeenAt.getTime() > LAST_SEEN_INTERVAL_MS) {

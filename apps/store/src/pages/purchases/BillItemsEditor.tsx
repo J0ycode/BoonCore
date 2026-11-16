@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
-import { Badge, Banner, Button, Checkbox, Dialog, Field, FieldGroup, Input, Select } from '@boon/ui'
+import { Badge, Banner, Button, CameraScanButton, Checkbox, Dialog, Field, FieldGroup, Input, Select } from '@boon/ui'
+import { DiscountBadge } from '../../components/DiscountBadge.tsx'
 import { formatPaise, parseRupees } from '../../lib/format.ts'
 import { searchVariants } from '../../lib/inventory.ts'
 import { categoriesQueryKey, createProduct, DEFAULT_RESERVE, fetchCategories, productsQueryKey } from '../../lib/products.ts'
@@ -124,8 +125,9 @@ function NewProductForm({ item, onCreated }: { item: DraftItem; onCreated: (p: P
         <Field label="SKU"><Input value={sku} onChange={(e) => setSku(e.target.value)} maxLength={64} /></Field>
         <Field label="MRP (₹)"><Input inputMode="decimal" value={mrp} onChange={(e) => setMrp(e.target.value)} /></Field>
         <Field label="Selling price (₹)"><Input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
-        <Field label="Barcode (optional)"><Input value={barcode} onChange={(e) => setBarcode(e.target.value)} maxLength={64} /></Field>
+        <Field label="Barcode (optional)" help="Leave empty for an automatic barcode."><Input value={barcode} onChange={(e) => setBarcode(e.target.value)} maxLength={64} /></Field>
       </FieldGroup>
+      <p aria-live="polite"><DiscountBadge mrp={parseRupees(mrp)} price={parseRupees(price)} /></p>
       <p className="text-xs text-ink/60">More sizes, photos and the website listing can be added later on the Products page.</p>
       {create.isError && <Banner tone="critical">{errorMessage(create.error, 'The product could not be created.')}</Banner>}
       <div>
@@ -177,6 +179,12 @@ function MatchDialog({ item, suggestions, onPick, onClose }: { item: DraftItem; 
           <label htmlFor="variant-search" className="sr-only">Search products</label>
           <Input id="variant-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, SKU or barcode" />
           <Button type="submit">Search</Button>
+          <CameraScanButton
+            onScan={(code) => {
+              setQ(code)
+              setSubmitted(code)
+            }}
+          />
         </form>
         {search.isFetching && <p className="text-sm text-ink/60">Searching…</p>}
         {search.isError && <Banner tone="critical">Could not search products.</Banner>}
@@ -270,6 +278,7 @@ export function BillItemsEditor({
                   <td className="px-2 py-2">
                     <MoneyCell key={`s${i.sellingPrice}`} label={`Line ${i.line} selling price`} value={i.sellingPrice} onChange={(v) => set(i.key, { sellingPrice: v })} />
                     <Checkbox className="mt-1 text-xs" label="Update" checked={i.updatePrice} disabled={disabled || !i.variantId} onChange={(e) => set(i.key, { updatePrice: e.target.checked })} />
+                    <div className="mt-1" aria-live="polite"><DiscountBadge mrp={i.mrp} price={i.sellingPrice} /></div>
                   </td>
                   <td className="px-2 py-2">
                     {i.variantId ? (

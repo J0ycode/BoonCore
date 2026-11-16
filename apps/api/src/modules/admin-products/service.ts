@@ -1,4 +1,5 @@
 import { Prisma } from "../../generated/prisma/client.js";
+import { nextBarcode } from "../../lib/barcode.js";
 import { removeImageFiles, sniffImage, storeImage, type ProcessedImage } from "../../lib/images.js";
 import { prisma } from "../../lib/prisma.js";
 import { syncProductWebsiteStock } from "../../lib/stock.js";
@@ -82,7 +83,8 @@ function variantData(v: ProductInput["variants"][number]) {
     ageBand: v.ageBand ?? null,
     mrp: v.mrp,
     price: v.price,
-    barcode: v.barcode ?? null,
+    // An empty barcode never clears one already stored: sizes keep their generated or supplier code.
+    ...(v.barcode ? { barcode: v.barcode } : {}),
     isActive: v.isActive,
     sortOrder: v.sortOrder,
   };
@@ -202,7 +204,11 @@ export async function createProduct(input: ProductInput) {
           categoryId,
           ...headlinePrice(input.variants),
           collections: { connect: collections },
-          variants: { create: input.variants.map((v) => ({ ...variantData(v), stock: 0 })) },
+          variants: {
+            create: await Promise.all(
+              input.variants.map(async (v) => ({ ...variantData(v), barcode: v.barcode || (await nextBarcode(tx)), stock: 0 })),
+            ),
+          },
         },
         select: { id: true },
       });
@@ -246,7 +252,8 @@ export async function updateProduct(id: number, input: ProductInput) {
       }
 
       for (const v of input.variants) {
-        if (v.id === undefined) await tx.productVariant.create({ data: { ...variantData(v), stock: 0, productId: id } });
+        if (v.id === undefined)
+          await tx.productVariant.create({ data: { ...variantData(v), barcode: v.barcode || (await nextBarcode(tx)), stock: 0, productId: id } });
         else await tx.productVariant.update({ where: { id: v.id }, data: variantData(v) });
       }
 

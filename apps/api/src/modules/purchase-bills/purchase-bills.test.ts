@@ -111,7 +111,18 @@ describe("purchase bills: access", () => {
       expect((await a.get("/api/admin/purchase-bills/1/files/0")).status).toBe(403);
       expect((await a.post("/api/admin/purchase-bills/1/verify")).status).toBe(403);
       expect((await a.put("/api/admin/purchase-bills/1").send({ items: [] })).status).toBe(403);
+      expect((await a.post("/api/admin/purchase-bills/manual")).status).toBe(403);
     }
+  });
+
+  it("starts a hand-typed draft with no pages that is editable at once and cannot be re-read", async () => {
+    const res = await agents.owner.post("/api/admin/purchase-bills/manual").expect(201);
+    expect(res.body.bill).toMatchObject({ status: "DRAFT", extractStatus: "DONE" });
+    const id = res.body.bill.id;
+    const got = await agents.owner.get(`/api/admin/purchase-bills/${id}`).expect(200);
+    expect(got.body.bill.files).toEqual([]);
+    expect((await agents.owner.post(`/api/admin/purchase-bills/${id}/extract`)).status).toBe(400);
+    await agents.owner.post(`/api/admin/purchase-bills/${id}/discard`).send({ reason: "test manual bill" }).expect(200);
   });
 });
 

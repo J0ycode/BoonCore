@@ -11,6 +11,7 @@ import { logSystemActivity } from "../activity/log.js";
 import { cashfreeApi, CashfreeError, MIN_ORDER_EXPIRY_MINUTES, requireCashfree } from "../payments/cashfree.js";
 import { quoteCart } from "./pricing.js";
 import { notifyInBackground, notifyOrderPaid } from "../security/notify.js";
+import { notifyOrderPicks } from "../stock-requests/notify.js";
 
 const orderNoFor = (id: number, at: Date) => `BB-${at.getFullYear()}-${String(id).padStart(6, "0")}`;
 const inr = (paise: number) => `₹${(paise / 100).toFixed(2)}`;
@@ -279,6 +280,7 @@ export async function syncPaymentStatus(orderNo: string) {
   const result = await prisma.$transaction((tx) => markOrderPaid(tx, orderNo, Math.round(cfOrder.order_amount * 100), null));
   if (result === "paid") {
     notifyInBackground(() => notifyOrderPaid(orderNo));
+    notifyInBackground(() => notifyOrderPicks(orderNo));
     await sendOrderConfirmation(orderNo);
   }
   return result === "paid" || result === "already";

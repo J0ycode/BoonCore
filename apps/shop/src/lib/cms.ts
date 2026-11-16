@@ -99,5 +99,41 @@ export function useDocumentMeta(title: string | undefined, description?: string)
   }, [title, description])
 }
 
+/** What the server rendered for the page the visitor landed on, read once before React touches the head. */
+const landing =
+  typeof document === 'undefined'
+    ? null
+    : {
+        path: location.pathname,
+        title: document.title,
+        description: document.querySelector<HTMLMetaElement>('meta[name="description"]')?.content ?? '',
+      }
+
+/** Defaults matching the server's homepage copy; owners can override both in ops, which the server then renders. */
+const HOME_TITLE = 'Baby Shop in Kerala — Baby Clothes & Essentials | Boon Baby'
+const HOME_DESCRIPTION =
+  'Boon Baby is a baby shop in Kerala for baby clothing, baby care, toys and maternity essentials. Shop online or visit our stores.'
+
+/**
+ * Homepage head: keeps the server's title and description (including any ops override) when the visit started on
+ * the homepage, so the rendered page Google reads matches the HTML; otherwise uses the defaults.
+ */
+export function useHomeMeta() {
+  useEffect(() => {
+    const fromServer = landing?.path === '/' && landing.title
+    const title = fromServer ? landing.title : HOME_TITLE
+    const description = fromServer ? landing.description || HOME_DESCRIPTION : HOME_DESCRIPTION
+    const prevTitle = document.title
+    document.title = title
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="description"]')
+    const prevDescription = meta?.content
+    if (meta) meta.content = description
+    return () => {
+      document.title = prevTitle
+      if (meta && prevDescription !== undefined) meta.content = prevDescription
+    }
+  }, [])
+}
+
 const dateFormat = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' })
 export const formatPostDate = (iso: string) => dateFormat.format(new Date(iso))
