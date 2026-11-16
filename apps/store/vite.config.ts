@@ -2,6 +2,7 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { appPwa } from '@boon/ui/vite-pwa'
+import { vendorChunks } from '@boon/ui/vite-chunks'
 
 export default defineConfig({
   plugins: [
@@ -17,6 +18,7 @@ export default defineConfig({
       categories: ['business', 'productivity'],
     }),
   ],
+  build: { rolldownOptions: { output: { codeSplitting: vendorChunks } } },
   server: {
     port: 5175,
     strictPort: true,

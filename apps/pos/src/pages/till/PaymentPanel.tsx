@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { Button } from '@boon/ui'
 import type { PayMode, PayState, Settlement } from '../../lib/bill.ts'
 import { formatPaise, parseRupees } from '../../lib/format.ts'
@@ -24,15 +23,14 @@ export function toPayState(t: PayText): PayState {
   }
 }
 
-type PadTarget = 'tendered' | PaymentMethod
+type AmountTarget = 'tendered' | PaymentMethod
 const MODES: { value: PayMode; label: string }[] = [...paymentMethods, { value: 'SPLIT', label: 'Split' }]
-const KEYS = ['7', '8', '9', '4', '5', '6', '1', '2', '3', '00', '0', '.'] as const
 const QUICK_CASH = [10_000, 20_000, 50_000, 200_000]
 const rupees = (paise: number) => String(paise / 100)
 
 /**
- * Inline payment: Cash / UPI / Card / Split, an on-screen keypad for the focused amount, quick-cash buttons and the
- * change due. In a return with nothing to pay it asks how the refund is paid instead.
+ * Inline payment: Cash / UPI / Card / Split, amounts typed on the keyboard (Enter completes), quick-cash buttons and
+ * the change due. In a return with nothing to pay it asks how the refund is paid instead.
  */
 export function PaymentPanel({
   due,
@@ -64,30 +62,28 @@ export function PaymentPanel({
   completeLabel: string
   onComplete: () => void
 }) {
-  const [target, setTarget] = useState<PadTarget>('tendered')
-  const padTarget: PadTarget = pay.mode === 'SPLIT' ? (target === 'tendered' ? 'CASH' : target) : 'tendered'
-  const usesPad = pay.mode === 'CASH' || pay.mode === 'SPLIT'
-
-  const readTarget = (t: PadTarget) => (t === 'tendered' ? pay.tendered : pay.split[t])
-  const writeTarget = (t: PadTarget, value: string) =>
+  const readTarget = (t: AmountTarget) => (t === 'tendered' ? pay.tendered : pay.split[t])
+  const writeTarget = (t: AmountTarget, value: string) =>
     onPay(t === 'tendered' ? { ...pay, tendered: value } : { ...pay, split: { ...pay.split, [t]: value } })
-  const press = (key: string) => {
-    const cur = readTarget(padTarget)
-    if (key === 'back') writeTarget(padTarget, cur.slice(0, -1))
-    else if (key === 'clear') writeTarget(padTarget, '')
-    else if (!(key === '.' && cur.includes('.')) && cur.length < 10) writeTarget(padTarget, cur + key)
-  }
 
-  const amountField = (t: PadTarget, label: string) => (
+  const amountField = (t: AmountTarget, label: string) => (
     <label className="block text-sm">
       <span className="mb-1 block font-medium">{label}</span>
       <input
         value={readTarget(t)}
         onChange={(e) => writeTarget(t, e.target.value)}
-        onFocus={() => setTarget(t)}
+        onKeyDown={(e) => {
+          // Enter completes the sale from the amount box, the same as the Complete button.
+          if (e.key === 'Enter' && !blocker && !completing) {
+            e.preventDefault()
+            onComplete()
+          }
+        }}
         inputMode="decimal"
+        enterKeyHint="done"
+        maxLength={10}
         placeholder={t === 'tendered' ? `${formatPaise(due)} (exact)` : '0'}
-        className={`${fieldClass} h-12 w-full text-lg tabular-nums ${padTarget === t ? 'ring-2 ring-indigo' : ''}`}
+        className={`${fieldClass} h-12 w-full text-lg tabular-nums`}
       />
     </label>
   )
@@ -140,23 +136,8 @@ export function PaymentPanel({
           {pay.mode === 'SPLIT' && (parseRupees(pay.split.UPI) ?? 0) > 0 && refField('UPI')}
           {pay.mode === 'SPLIT' && (parseRupees(pay.split.CARD) ?? 0) > 0 && refField('CARD')}
 
-          {usesPad && (
-            <div className="grid grid-cols-[1fr_auto] gap-2">
-              <div className="grid grid-cols-3 gap-1" role="group" aria-label="Keypad">
-                {KEYS.map((k) => (
-                  <button key={k} type="button" onClick={() => press(k)} className="min-h-11 rounded-lg border border-line bg-mist text-lg font-semibold hover:bg-line">
-                    {k}
-                  </button>
-                ))}
-                <button type="button" onClick={() => press('back')} aria-label="Delete last digit" className="min-h-11 rounded-lg border border-line bg-mist font-semibold hover:bg-line">
-                  ⌫
-                </button>
-                <button type="button" onClick={() => press('clear')} className="col-span-2 min-h-11 rounded-lg border border-line bg-mist text-sm font-semibold hover:bg-line">
-                  Clear
-                </button>
-              </div>
-              {pay.mode === 'CASH' && (
-                <div className="flex flex-col gap-1" role="group" aria-label="Quick cash">
+          {pay.mode === 'CASH' && (
+                <div className="grid grid-cols-5 gap-1" role="group" aria-label="Quick cash">
                   <button type="button" onClick={() => onPay({ ...pay, tendered: '' })} className="min-h-11 rounded-lg border border-line-strong px-3 text-sm font-semibold hover:border-night">
                     Exact
                   </button>
@@ -166,8 +147,6 @@ export function PaymentPanel({
                     </button>
                   ))}
                 </div>
-              )}
-            </div>
           )}
 
           <div aria-live="polite" aria-atomic="true" className="rounded-lg bg-mist px-3 py-2">

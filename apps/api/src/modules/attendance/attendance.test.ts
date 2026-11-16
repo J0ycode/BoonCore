@@ -65,6 +65,8 @@ beforeAll(async () => {
   ids.c = await kiosk(KIOSK_USERS.c, "att Kiosk C", "STORE_STAFF");
   ids.off = await kiosk(KIOSK_USERS.off, "att Kiosk Off", "STAFF", false);
   await prisma.staffLocation.create({ data: { userId: ids.staff, locationId: ids.shop } });
+  // STORE_STAFF mark at warehouses and their assigned shops only.
+  await prisma.staffLocation.create({ data: { userId: ids.store, locationId: ids.other } });
   for (const key of Object.keys(USERS) as (keyof typeof USERS)[]) {
     agents[key] = request.agent(app);
     await agents[key].post("/api/admin/auth/login").send({ username: USERS[key], password }).expect(200);
@@ -99,10 +101,12 @@ describe("attendance", () => {
     expect((await agents.staff.post("/api/admin/attendance/me/check-out").send({})).status).toBe(409);
   });
 
-  it("lets store staff mark from the store app at any active location, MAIN first", async () => {
+  it("lets store staff mark from the store app at warehouses and their assigned shops, MAIN first", async () => {
     const me = await agents.store.get("/api/admin/attendance/me").expect(200);
     const codes = me.body.locations.map((l: { code: string }) => l.code);
-    expect(codes).toEqual(expect.arrayContaining([SHOP, OTHER]));
+    expect(codes).toContain(OTHER);
+    expect(codes).not.toContain(SHOP);
+    expect((await agents.store.post("/api/admin/attendance/me/check-in").send({ locationId: ids.shop })).status).toBe(403);
     if (codes.includes("MAIN")) expect(codes[0]).toBe("MAIN");
     const res = await agents.store.post("/api/admin/attendance/me/check-in").send({ locationId: ids.other }).expect(201);
     storeRecord = res.body.id;
@@ -182,6 +186,11 @@ describe("attendance kiosk", () => {
     reauthLimiter.reset();
     // Assigned here, not in the top-level setup, so the shop report above only sees att-staff.
     await prisma.staffLocation.create({ data: { userId: ids.a, locationId: ids.shop } });
+    // No assignment means no shop, so the kiosk people and the store caller are assigned where they are marked.
+    await prisma.staffLocation.createMany({
+      data: [ids.b, ids.c, ids.store].flatMap((userId) => [ids.shop, ids.other].map((locationId) => ({ userId, locationId }))),
+      skipDuplicates: true,
+    });
   });
 
   afterAll(async () => {

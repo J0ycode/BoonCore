@@ -77,6 +77,50 @@ export async function compressBillImage(buf: Buffer, kind: Exclude<BillFileKind,
   }
 }
 
+/** Archive thumbnails fit inside this box: sharp enough for a 2x-density grid tile, a few KB each. */
+export const BILL_THUMB_BOX = { width: 360, height: 480 } as const;
+
+/** Rasterises a PDF's first page at low DPI with poppler's pdftoppm. Null when pdftoppm is missing or fails. */
+async function pdfFirstPage(pdf: Buffer): Promise<Buffer | null> {
+  if (!(await hasBinary("pdftoppm", "-v"))) return null;
+  const base = path.join(tmpdir(), `bill-thumb-${randomUUID()}`);
+  try {
+    await writeFile(`${base}.pdf`, pdf);
+    // No output root with -singlefile writes the PNG to stdout.
+    return await runBinary("pdftoppm", ["-r", "60", "-png", "-f", "1", "-l", "1", "-singlefile", `${base}.pdf`], 30_000);
+  } catch {
+    return null;
+  } finally {
+    await unlink(`${base}.pdf`).catch(() => undefined);
+  }
+}
+
+/** Small WebP of a stored page for the archive grid; null when the page cannot be pictured (a PDF without pdftoppm). */
+export async function billThumbnail(buf: Buffer, mime: StoredBillFile["mime"]): Promise<Buffer | null> {
+  const source = mime === "application/pdf" ? await pdfFirstPage(buf) : buf;
+  if (!source) return null;
+  try {
+    return await sharp(source, { limitInputPixels: MAX_INPUT_PIXELS })
+      .resize({ ...BILL_THUMB_BOX, fit: "inside", withoutEnlargement: true })
+      .flatten({ background: "#ffffff" })
+      .webp({ quality: 70, effort: 4 })
+      .toBuffer();
+  } catch {
+    return null;
+  }
+}
+
+/** Writes the first page's thumbnail and returns its key, or null when there is none to make. */
+export async function storeBillThumbnail(first: StoredBillFile | undefined): Promise<string | null> {
+  if (!first) return null;
+  const thumb = await billThumbnail(await readBillFile(first.key), first.mime);
+  if (!thumb) return null;
+  const key = `${randomUUID()}.webp`;
+  await mkdir(billDir(), { recursive: true });
+  await writeFile(path.join(billDir(), key), thumb, { flag: "wx" });
+  return key;
+}
+
 /** Validates and stores the uploaded pages. Returns the stored file list; nothing is written when any file is bad. */
 export async function storeBillFiles(files: { buffer: Buffer; originalname: string }[]): Promise<StoredBillFile[]> {
   const prepared: { buf: Buffer; ext: "webp" | "pdf"; name: string }[] = [];

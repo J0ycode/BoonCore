@@ -4,13 +4,37 @@ import { audit } from "../../lib/audit.js";
 import { prisma } from "../../lib/prisma.js";
 import { HttpError } from "../../middleware/error.js";
 import { filesOf, MAX_BILL_BYTES, MAX_BILL_FILES, readBillFile } from "./files.js";
-import { billBody, billsQuery, discardBody, fileParam, idParam, supplierBody, suppliersQuery } from "./schema.js";
+import {
+  archiveTree,
+  billsCsv,
+  billThumb,
+  deleteFolder,
+  fileBills,
+  listBills,
+  listFolders,
+  saveFolder,
+  setBillNotes,
+  streamBillsZip,
+} from "./archive.js";
+import {
+  billBody,
+  billsQuery,
+  discardBody,
+  fileParam,
+  folderBillsBody,
+  folderBody,
+  folderDeleteQuery,
+  idParam,
+  notesBody,
+  supplierBody,
+  suppliersQuery,
+  zipBody,
+} from "./schema.js";
 import {
   createBill,
   createManualBill,
   discardBill,
   getBill,
-  listBills,
   listSuppliers,
   reextractBill,
   saveSupplier,
@@ -64,7 +88,67 @@ purchaseBillsRouter.put("/suppliers/:id", async (req, res) => {
 });
 
 purchaseBillsRouter.get("/", async (req, res) => {
+  res.set("Cache-Control", "no-store");
   res.json(await listBills(billsQuery.parse(req.query)));
+});
+
+/** Counts for the archive's automatic folders (supplier, year/month, status, location) and the custom folders. */
+purchaseBillsRouter.get("/archive", async (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json(await archiveTree());
+});
+
+/** The filtered list as CSV (same filters and sort as the list, up to CSV_MAX_ROWS). */
+purchaseBillsRouter.get("/export.csv", async (req, res) => {
+  const { csv, rows } = await billsCsv(billsQuery.parse(req.query));
+  await audit(req, { action: "purchase.export", targetType: "purchase_bill", fields: ["csv", `rows:${rows}`] });
+  res.set({
+    "Content-Type": "text/csv; charset=utf-8",
+    "Content-Disposition": `attachment; filename="purchase-bills-${new Date().toISOString().slice(0, 10)}.csv"`,
+    "Cache-Control": "private, no-store",
+  });
+  res.send(csv);
+});
+
+/** The selected bills' files as one ZIP, streamed. POST so the id list is a validated body, not a long URL. */
+purchaseBillsRouter.post("/download.zip", async (req, res) => {
+  const { billIds } = zipBody.parse(req.body);
+  await audit(req, { action: "purchase.export", targetType: "purchase_bill", fields: ["zip", `bills:${billIds.length}`] });
+  await streamBillsZip(billIds, res);
+});
+
+purchaseBillsRouter.get("/folders", async (_req, res) => {
+  res.json({ items: await listFolders() });
+});
+
+purchaseBillsRouter.post("/folders", async (req, res) => {
+  const folder = await saveFolder(folderBody.parse(req.body).name);
+  await audit(req, { action: "purchase.folder_created", targetType: "bill_folder", targetId: folder.id, fields: ["name"] });
+  res.status(201).json({ folder });
+});
+
+purchaseBillsRouter.put("/folders/:id", async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const folder = await saveFolder(folderBody.parse(req.body).name, id);
+  await audit(req, { action: "purchase.folder_renamed", targetType: "bill_folder", targetId: id, fields: ["name"] });
+  res.json({ folder });
+});
+
+purchaseBillsRouter.delete("/folders/:id", async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const { removeBills } = folderDeleteQuery.parse(req.query);
+  const result = await deleteFolder(id, removeBills ?? false);
+  await audit(req, { action: "purchase.folder_deleted", targetType: "bill_folder", targetId: id, fields: result.removedFromFolder ? ["bills"] : [] });
+  res.json(result);
+});
+
+/** Files bills into a folder, or takes them out with `remove: true`. */
+purchaseBillsRouter.post("/folders/:id/bills", async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const { billIds, remove } = folderBillsBody.parse(req.body);
+  const result = await fileBills(id, billIds, remove);
+  await audit(req, { action: "purchase.bill_foldered", targetType: "bill_folder", targetId: id, fields: [remove ? "removed" : "added", `bills:${billIds.length}`] });
+  res.json(result);
 });
 
 purchaseBillsRouter.post("/", receiveFiles, async (req, res) => {
@@ -101,6 +185,23 @@ purchaseBillsRouter.get("/:id/files/:index", async (req, res) => {
     "Content-Disposition": `inline; filename="bill-${id}-${index + 1}.${file.mime === "application/pdf" ? "pdf" : "webp"}"`,
   });
   res.send(body);
+});
+
+/** First-page thumbnail for the archive grid. Private cache only: the browser may keep it, shared caches may not. */
+purchaseBillsRouter.get("/:id/thumb", async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const body = await billThumb(id);
+  res.set({ "Content-Type": "image/webp", "Cache-Control": "private, max-age=86400" });
+  res.send(body);
+});
+
+/** The owner's note on a bill; allowed in any status (a verified bill can still be annotated). */
+purchaseBillsRouter.put("/:id/notes", async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const { notes } = notesBody.parse(req.body);
+  await setBillNotes(id, notes);
+  await audit(req, { action: "purchase.bill_updated", targetType: "purchase_bill", targetId: id, fields: ["notes"] });
+  res.json({ bill: await getBill(id) });
 });
 
 purchaseBillsRouter.put("/:id", async (req, res) => {

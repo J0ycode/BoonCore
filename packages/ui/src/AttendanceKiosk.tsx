@@ -1,11 +1,11 @@
-import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import {
   PIN_MAX,
+  PIN_MIN,
+  cleanPin,
   istTime,
   kioskTile,
   pinComplete,
-  pinInput,
-  pinKeyFromKeyboard,
   type AttendanceRecord,
   type KioskAction,
   type KioskList,
@@ -31,36 +31,36 @@ type AttendanceKioskProps = {
   toolbar?: ReactNode
 }
 
-const PAD_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'clear', '0', 'back'] as const
-const padLabel: Record<string, string> = { clear: 'Clear', back: 'Delete' }
-const padAria: Record<string, string> = { clear: 'Clear PIN', back: 'Delete last digit' }
-
-/** Numeric keypad with masked dots. Typing digits, Backspace and Delete on a keyboard works too (see the sheet). */
-export function PinPad({ value, onChange, disabled }: { value: string; onChange: (pin: string) => void; disabled?: boolean }) {
+/**
+ * Masked PIN box typed on the keyboard (no on-screen keypad): digits only, 4 to 6 long. Enter submits the sheet's
+ * form and Escape closes its dialog.
+ */
+export function PinInput({ label, value, onChange, disabled }: { label: string; value: string; onChange: (pin: string) => void; disabled?: boolean }) {
+  const id = useId()
   return (
-    <div>
-      <div aria-hidden="true" className="mb-3 flex justify-center gap-3">
-        {Array.from({ length: PIN_MAX }, (_, i) => (
-          <span key={i} className={`size-3.5 rounded-full border-2 border-night ${i < value.length ? 'bg-night' : 'bg-white'}`} />
-        ))}
-      </div>
-      <p className="sr-only" aria-live="polite">
-        {value.length === 0 ? 'No PIN digits entered' : `${value.length} PIN digits entered`}
+    <div className="grid gap-1">
+      <label htmlFor={id} className="text-sm font-medium">
+        {label}
+      </label>
+      <input
+        id={id}
+        type="password"
+        inputMode="numeric"
+        autoComplete="off"
+        enterKeyHint="done"
+        pattern={`\\d{${PIN_MIN},${PIN_MAX}}`}
+        minLength={PIN_MIN}
+        maxLength={PIN_MAX}
+        autoFocus
+        disabled={disabled}
+        value={value}
+        onChange={(e) => onChange(cleanPin(e.target.value))}
+        aria-describedby={`${id}-help`}
+        className="w-full max-w-56 rounded-lg border px-3 py-2 text-center font-mono text-xl tracking-[0.5em]"
+      />
+      <p id={`${id}-help`} className="text-xs text-ink/60">
+        {PIN_MIN} to {PIN_MAX} digits
       </p>
-      <div role="group" aria-label="PIN keypad" className="mx-auto grid max-w-72 grid-cols-3 gap-2">
-        {PAD_KEYS.map((key) => (
-          <button
-            key={key}
-            type="button"
-            disabled={disabled}
-            aria-label={padAria[key]}
-            onClick={() => onChange(pinInput(value, key))}
-            className="min-h-14 rounded-xl border border-line-strong bg-white text-xl font-semibold text-ink shadow-card transition-colors hover:bg-mist active:bg-line/60 disabled:opacity-50"
-          >
-            {padLabel[key] ?? key}
-          </button>
-        ))}
-      </div>
     </div>
   )
 }
@@ -96,20 +96,9 @@ function KioskSheet({ person, action, requirePin, onMark, onDone, onCancel }: {
     }
   }
 
-  // Keyboard users can type the PIN anywhere in the sheet except the note field.
-  const onKeyDown = (e: KeyboardEvent<HTMLFormElement>) => {
-    if (!requirePin || noPin || e.target instanceof HTMLInputElement) return
-    const key = pinKeyFromKeyboard(e.key)
-    if (key) {
-      e.preventDefault()
-      setPin((p) => pinInput(p, key))
-    }
-  }
-
   return (
     <form
       className="space-y-4"
-      onKeyDown={onKeyDown}
       onSubmit={(e) => {
         e.preventDefault()
         void submit()
@@ -133,10 +122,7 @@ function KioskSheet({ person, action, requirePin, onMark, onDone, onCancel }: {
         <Input value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} />
       </Field>
       {requirePin && !noPin && (
-        <fieldset>
-          <legend className="mb-2 text-sm font-medium">{person.name}&rsquo;s PIN</legend>
-          <PinPad value={pin} onChange={setPin} disabled={busy} />
-        </fieldset>
+        <PinInput label={`${person.name}\u2019s PIN`} value={pin} onChange={setPin} disabled={busy} />
       )}
       <div className="flex justify-end gap-2">
         <Button size="lg" onClick={onCancel} disabled={busy}>

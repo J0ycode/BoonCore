@@ -14,7 +14,6 @@ const ACTIONS: { type: CashType; label: string }[] = [
   { type: 'PAY_IN', label: 'Add cash in' },
   { type: 'WITHDRAWAL', label: 'Withdraw cash' },
 ]
-const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', '.'] as const
 
 function EntryForm({ type, shopId, staff, onDone, onCancel }: { type: CashType; shopId: number; staff: boolean; onDone: () => void; onCancel: () => void }) {
   const [category, setCategory] = useState<string>(CASH_CATEGORIES[type][0].value)
@@ -39,9 +38,6 @@ function EntryForm({ type, shopId, staff, onDone, onCancel }: { type: CashType; 
   })
   const approvalError = save.error instanceof ApiError && save.error.details.approvalFailed === true ? save.error : null
   const formError = save.error && !needsApproval(save.error) && !approvalError ? save.error : null
-
-  const press = (k: (typeof KEYS)[number] | 'back') =>
-    setAmountText((t) => (k === 'back' ? t.slice(0, -1) : k === '.' && t.includes('.') ? t : `${t}${k}`.slice(0, 10)))
 
   return (
     <>
@@ -69,7 +65,8 @@ function EntryForm({ type, shopId, staff, onDone, onCancel }: { type: CashType; 
           </div>
           {errors.category && <p className="mt-1 text-critical">{errors.category}</p>}
         </fieldset>
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+        {/* Typed on the keyboard: Enter saves (form submit), Escape closes the dialog. */}
+        <div>
           <div className="space-y-2">
             <label className="block">
               <span className="mb-1 block font-medium">Amount (₹)</span>
@@ -77,6 +74,8 @@ function EntryForm({ type, shopId, staff, onDone, onCancel }: { type: CashType; 
                 value={amountText}
                 onChange={(e) => setAmountText(e.target.value)}
                 inputMode="decimal"
+                enterKeyHint="done"
+                maxLength={10}
                 autoFocus
                 aria-invalid={!!errors.amount}
                 aria-describedby={errors.amount ? 'cash-amount-error' : undefined}
@@ -105,16 +104,6 @@ function EntryForm({ type, shopId, staff, onDone, onCancel }: { type: CashType; 
                 {errors.note}
               </p>
             )}
-          </div>
-          <div role="group" aria-label="Amount keypad" className="grid grid-cols-3 gap-1 self-start">
-            {KEYS.map((k) => (
-              <button key={k} type="button" onClick={() => press(k)} className="size-12 rounded-lg border border-line bg-mist font-mono text-base hover:bg-line/60">
-                {k}
-              </button>
-            ))}
-            <button type="button" onClick={() => press('back')} aria-label="Delete last digit" className="col-span-3 h-11 rounded-lg border border-line bg-mist hover:bg-line/60">
-              ⌫
-            </button>
           </div>
         </div>
         {type === 'WITHDRAWAL' && staff && <p className="text-ink/70">An owner must approve a withdrawal with their login ID and password.</p>}
@@ -247,7 +236,7 @@ export function CashDrawerDialog({ open, onClose, shop, user, day }: { open: boo
               key={form}
               type={form}
               shopId={shop.id}
-              staff={user.role === 'STAFF'}
+              staff={user.role === 'STAFF' || user.role === 'STORE_STAFF'}
               onCancel={() => setForm(null)}
               onDone={() => {
                 setForm(null)

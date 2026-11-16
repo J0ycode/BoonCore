@@ -49,8 +49,8 @@ async function upload(agent: Agent, file: Buffer, name: string) {
 }
 
 async function cleanup() {
-  const bills = await prisma.purchaseBill.findMany({ where: { uploadedBy: { username: { startsWith: "p7pb-" } } }, select: { files: true } });
-  await removeBillFiles(bills.flatMap((b) => filesOf(b.files)));
+  const bills = await prisma.purchaseBill.findMany({ where: { uploadedBy: { username: { startsWith: "p7pb-" } } }, select: { files: true, thumb: true } });
+  await removeBillFiles(bills.flatMap((b) => [...filesOf(b.files), ...(b.thumb ? [{ key: b.thumb }] : [])]));
   await prisma.stockMovement.deleteMany({ where: { variant: { product: { slug: SLUG } } } });
   await prisma.purchaseBill.deleteMany({ where: { uploadedBy: { username: { startsWith: "p7pb-" } } } });
   await prisma.supplier.deleteMany({ where: { OR: [{ gstin: GSTIN }, { name: { startsWith: "p7pb" } }] } });

@@ -1,30 +1,50 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Navigate, Outlet, useLocation } from 'react-router'
-import { developerNav } from '@boon/dev-dashboard'
-import { AppShell, ErrorState, FullPageState, LoadingState, roleLabel, type IconName, type ShellNavSection } from '@boon/ui'
+import { developerNav } from '@boon/dev-dashboard/nav'
+import { AppShell, ErrorState, FullPageState, LoadingState, badgesQuery, roleLabel, withPrefetch, type ShellNavItem, type ShellNavSection } from '@boon/ui'
 import { canUse, homePath, type Area } from '../lib/access.ts'
-import { fetchMe, logout, meQueryKey } from '../lib/api.ts'
+import { fetchMe, logout, meQueryKey, type StaffUser } from '../lib/api.ts'
+import { preloads } from '../pages.ts'
 import { NoAppAccess } from './NoAccess.tsx'
 
-const nav: { to: string; label: string; area: Area; icon: IconName; end?: boolean }[] = [
+/** Badge keys match GET /api/admin/badges?app=admin. */
+const nav: (ShellNavItem & { area: Area })[] = [
   { to: '/', label: 'Home', area: 'dashboard', icon: 'home', end: true },
-  { to: '/orders', label: 'Orders', area: 'orders', icon: 'orders' },
+  { to: '/orders', label: 'Orders', area: 'orders', icon: 'orders', badgeKey: 'orders' },
   { to: '/products', label: 'Products', area: 'products', icon: 'products' },
-  { to: '/otp-requests', label: 'OTP requests', area: 'otp', icon: 'otp' },
+  { to: '/products?tab=from-store', label: 'From store', area: 'products', icon: 'inventory', badgeKey: 'fromStore' },
+  { to: '/otp-requests', label: 'OTP requests', area: 'otp', icon: 'otp', badgeKey: 'otp' },
   { to: '/settings', label: 'Settings', area: 'settings', icon: 'settings' },
 ]
 
-const contentNav: { to: string; label: string; icon: IconName }[] = [
+const contentNav: ShellNavItem[] = [
   { to: '/content/banners', label: 'Banners', icon: 'content' },
   { to: '/content/homepage', label: 'Homepage', icon: 'homepage' },
   { to: '/content/pages', label: 'Pages', icon: 'pages' },
   { to: '/content/blog', label: 'Blog', icon: 'blog' },
 ]
 
+/** The menu for this user's role, in order. */
+export function adminSections(user: StaffUser): ShellNavSection[] {
+  const sections: ShellNavSection[] = [{ id: 'main', items: nav.filter((item) => canUse(user, item.area)).map(({ area: _area, ...item }) => item) }]
+  if (canUse(user, 'content')) sections.push({ id: 'content', label: 'Content', items: contentNav })
+  if (canUse(user, 'developer')) sections.push({ id: 'developer', label: 'Developer', items: developerNav })
+  return sections
+}
+
+/** Phone bottom bar (4 tabs, then More): Orders, Products, From store, Content. */
+export function adminTabs(sections: ShellNavSection[]): ShellNavItem[] {
+  const all = sections.flatMap((s) => s.items)
+  const content = all.find((i) => i.to === '/content/banners')
+  const picks = ['/orders', '/products', '/products?tab=from-store'].flatMap((to) => all.filter((i) => i.to === to))
+  return [...picks, ...(content ? [{ ...content, label: 'Content' }] : []), ...all.filter((i) => i.to === '/otp-requests' || i.to === '/')].slice(0, 4)
+}
+
 export function Layout() {
   const location = useLocation()
   const queryClient = useQueryClient()
   const me = useQuery({ queryKey: meQueryKey, queryFn: fetchMe })
+  const badges = useQuery(badgesQuery('admin', undefined, !!me.data && !!homePath(me.data)))
   const signOut = useMutation({
     mutationFn: logout,
     onSettled: () => {
@@ -54,15 +74,15 @@ export function Layout() {
     return <NoAppAccess name={me.data.name} />
   }
   const user = me.data
-  const sections: ShellNavSection[] = [{ id: 'main', items: nav.filter((item) => canUse(user, item.area)) }]
-  if (canUse(user, 'content')) sections.push({ id: 'content', label: 'Content', items: contentNav })
-  if (canUse(user, 'developer')) sections.push({ id: 'developer', label: 'Developer', items: developerNav })
+  const sections = withPrefetch(adminSections(user), preloads)
 
   return (
     <AppShell
       appName="Website admin"
       navLabel="Main"
       sections={sections}
+      tabs={adminTabs(sections)}
+      badges={badges.data}
       user={{ name: user.name, role: roleLabel(user.role) }}
       onLogout={() => signOut.mutate()}
       loggingOut={signOut.isPending}

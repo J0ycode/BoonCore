@@ -144,17 +144,8 @@ export function kioskTile(today: KioskToday | null): { label: string; tone: Badg
 export const PIN_MIN = 4
 export const PIN_MAX = 6
 
-/** Next PIN after a keypad press: a digit appends (up to PIN_MAX), "back" removes one, "clear" empties. Other keys do nothing. */
-export function pinInput(pin: string, key: string): string {
-  if (/^\d$/.test(key)) return pin.length < PIN_MAX ? pin + key : pin
-  if (key === 'back') return pin.slice(0, -1)
-  if (key === 'clear') return ''
-  return pin
-}
-
-/** Keyboard key to keypad key: digits, Backspace and Delete. */
-export const pinKeyFromKeyboard = (key: string) =>
-  /^\d$/.test(key) ? key : key === 'Backspace' ? 'back' : key === 'Delete' ? 'clear' : null
+/** What the PIN box keeps from typed or pasted text: digits only, at most PIN_MAX. */
+export const cleanPin = (raw: string) => raw.replace(/\D/g, '').slice(0, PIN_MAX)
 
 export const pinComplete = (pin: string) => pin.length >= PIN_MIN && pin.length <= PIN_MAX && /^\d+$/.test(pin)
 

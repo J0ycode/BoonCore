@@ -245,6 +245,15 @@ const istDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year
 /** Today's date in India as YYYY-MM-DD. */
 export const todayIst = () => istDay.format(new Date())
 
+/** Shop staff see bills from today and the 6 days before (the API clamps the same way). */
+export const LIMITED_SALES_DAYS = 7
+/** The first day a shop staff member may see, as YYYY-MM-DD. */
+export const salesWindowStart = (today = todayIst()) => {
+  const d = new Date(`${today}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() - (LIMITED_SALES_DAYS - 1))
+  return d.toISOString().slice(0, 10)
+}
+
 const istDateTime = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })
 export const formatIst = (iso: string) => istDateTime.format(new Date(iso))
 const istTime = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', timeStyle: 'short' })

@@ -24,6 +24,7 @@ import {
   type SupplierInput,
 } from '../../lib/purchases.ts'
 import { errorMessage, useLocations } from '../inventory/shared.tsx'
+import { BillFiling } from './BillFiling.tsx'
 import { BillItemsEditor } from './BillItemsEditor.tsx'
 import { BillStatusBadge } from './PurchaseBillsPage.tsx'
 
@@ -354,6 +355,7 @@ export function PurchaseBillPage() {
           ) : (
             <BillRecord bill={b} />
           )}
+          <BillFiling bill={b} />
         </div>
       )}
     </Page>

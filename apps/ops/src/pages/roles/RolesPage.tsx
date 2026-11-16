@@ -189,7 +189,7 @@ function RoleForm({ staff, isSelf, onDone }: { staff?: Staff; isSelf: boolean; o
       <fieldset>
         <legend className="text-sm font-medium">Assigned shops</legend>
         <p className="text-sm text-ink/60">
-          Only Staff are restricted by this: they sell at and see stock for these shops (none ticked = any shop). Other roles work at every shop.
+          Staff and Store staff use the POS only at these shops (none ticked = no shop until an owner approves a Shop access request). Owners and developers work at every shop.
         </p>
         {locations.isPending ? (
           <LoadingState label="Loading shops…" />

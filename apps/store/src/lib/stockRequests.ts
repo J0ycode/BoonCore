@@ -55,7 +55,6 @@ export function approvePlan(lines: { id: number; qty: number }[], edits: Record<
 }
 
 /** Nav label with the unread count, e.g. "Notifications (3)"; capped at 99+. */
-export const notificationsNavLabel = (unread: number) => (unread > 0 ? `Notifications (${unread > 99 ? '99+' : unread})` : 'Notifications')
 
 export const requestStatusLabel: Record<RequestStatus, string> = {
   OPEN: 'Open',

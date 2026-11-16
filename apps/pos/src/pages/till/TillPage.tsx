@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { Banner, Button, Dialog, LoadingState } from '@boon/ui'
-import { useShop, useSignOut } from '../../components/Layout.tsx'
+import { useShop } from '../../components/Layout.tsx'
 import { Receipt } from '../../components/Receipt.tsx'
 import { ApiError, fetchMe, meQueryKey, needsApproval } from '../../lib/api.ts'
 import {
@@ -56,7 +56,7 @@ import { emptyPayText, PaymentPanel, toPayState } from './PaymentPanel.tsx'
 import { QuickItems } from './QuickItems.tsx'
 import { ReturnPanel } from './ReturnPanel.tsx'
 import { ScanBar } from './ScanBar.tsx'
-import { StatusBar, useOnline } from './StatusBar.tsx'
+import { TillToolbar, useOnline } from './TillToolbar.tsx'
 import { SummaryPanel } from './SummaryPanel.tsx'
 
 type DialogKind = null | 'help' | 'held' | 'line' | 'approval' | 'counter' | 'reprint' | 'confirmNew' | 'cash'
@@ -79,15 +79,15 @@ function parseDiscount(type: 'FLAT' | 'PERCENT', text: string): { value: BillDis
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
 
 /**
- * The till: one full-screen billing workspace. Scan/search, quick items and the bill on the left; customer, summary
- * and inline payment on the right; function-key hints at the bottom. The open bill and held bills live on this device
+ * The till: the billing workspace inside the shared POS shell (same menu as every POS page, compact density).
+ * Scan/search, quick items and the bill on the left; customer, summary and inline payment on the right; function-key
+ * hints at the bottom. On phones it stacks (scan, bill, then payment) with a sticky Pay button. The open bill and held bills live on this device
  * (localStorage), so a reload never loses them. Return mode turns the same screen into returns and exchanges.
  */
 export function TillPage() {
   const shop = useShop()
   const me = useQuery({ queryKey: meQueryKey, queryFn: fetchMe })
   const queryClient = useQueryClient()
-  const signOut = useSignOut()
   const online = useOnline()
   const counter = useCounterName()
   const [params, setParams] = useSearchParams()
@@ -154,7 +154,7 @@ export function TillPage() {
   const due = totals.total - credit
   const refund = retValue === null ? 0 : retValue - credit
   const settlement = settle(toPayState(pay), due)
-  const capped = user?.role === 'STAFF'
+  const capped = user?.role === 'STAFF' || user?.role === 'STORE_STAFF'
   const approvalNeeded = !!settings && needsOwnerApproval(lines, totals, settings, capped)
   const selectedIndex = Math.max(0, lines.findIndex((l) => l.variantId === selectedId))
   const activePicks = picks.filter((p) => p.qty > 0)
@@ -422,10 +422,9 @@ export function TillPage() {
   const showDayBanner = day.data && !day.data.opened && !day.data.closed
 
   return (
-    <div className="flex h-dvh flex-col bg-mist text-ink">
-      <StatusBar
-        shop={shop}
-        user={user}
+    // Fills the space under the shell's app bar on tablets and desktops; on phones the page scrolls instead.
+    <div className="flex flex-col gap-2 text-ink md:h-[calc(100dvh-4.25rem)]">
+      <TillToolbar
         counter={counter}
         billNo={settingsQuery.data?.nextBillNo ?? null}
         returnMode={returnMode}
@@ -433,10 +432,9 @@ export function TillPage() {
         onToggleReturn={toggleReturn}
         onReprint={() => setDialog('reprint')}
         onCash={() => setDialog('cash')}
-        onSignOut={() => signOut.mutate()}
       />
 
-      <main id="main" className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(360px,400px)] gap-3 p-3 xl:grid-cols-[minmax(0,1fr)_460px]">
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_minmax(300px,360px)] lg:grid-cols-[minmax(0,1fr)_minmax(360px,400px)] xl:grid-cols-[minmax(0,1fr)_460px]">
         <div className="flex min-h-0 flex-col gap-3">
           {showDayBanner && (
             <section aria-label="Opening float" className="rounded-lg border border-warning/30 bg-warning-bg px-3 py-2.5">
@@ -489,7 +487,7 @@ export function TillPage() {
           )}
         </div>
 
-        <aside aria-label="Customer and payment" className="flex min-h-0 flex-col gap-3 overflow-y-auto">
+        <aside id="payment" aria-label="Customer and payment" className="flex min-h-0 scroll-mt-16 flex-col gap-3 md:overflow-y-auto">
           {done ? (
             <section aria-labelledby="done-heading" className="flex flex-col gap-3 rounded-xl border border-line bg-white p-3">
               <h2 id="done-heading" className="text-lg font-semibold text-success">
@@ -559,9 +557,25 @@ export function TillPage() {
             </>
           )}
         </aside>
-      </main>
+      </div>
 
-      <nav aria-label="Shortcuts" className="flex gap-1 overflow-x-auto border-t border-line bg-white px-2 py-1.5 print:hidden">
+      {!done && (
+        // Phones: the bill is long and payment sits below it, so a Pay button stays in reach above the tab bar.
+        <div className="sticky bottom-[var(--shell-bottom,0px)] z-20 -mx-2 border-t border-line bg-white/95 px-2 py-2 backdrop-blur md:hidden print:hidden">
+          <Button
+            variant="primary"
+            size="lg"
+            className="w-full justify-between"
+            disabled={lines.length === 0 && !returnMode}
+            onClick={() => document.getElementById('payment')?.scrollIntoView({ block: 'start' })}
+          >
+            <span>Pay</span>
+            <span className="tabular-nums">{formatPaise(refund > 0 ? refund : due)}</span>
+          </Button>
+        </div>
+      )}
+
+      <nav aria-label="Shortcuts" className="hidden gap-1 overflow-x-auto rounded-card border border-line bg-surface px-2 py-1 md:flex print:hidden">
         {SHORTCUT_HELP.map((s) => (
           <button
             key={s.key}

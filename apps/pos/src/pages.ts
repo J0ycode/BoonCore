@@ -1,0 +1,21 @@
+import { lazyPage } from '@boon/ui'
+
+/** Every page in its own chunk; nav links preload them on hover, focus or touch. */
+export const pages = {
+  ChangePasswordPage: lazyPage(() => import('./pages/account/ChangePasswordPage.tsx'), 'ChangePasswordPage'),
+  AttendancePage: lazyPage(() => import('./pages/attendance/AttendancePage.tsx'), 'AttendancePage'),
+  NotificationsPage: lazyPage(() => import('./pages/stock/NotificationsPage.tsx'), 'NotificationsPage'),
+  StockPage: lazyPage(() => import('./pages/stock/StockPage.tsx'), 'StockPage'),
+  DayClosePage: lazyPage(() => import('./pages/day/DayClosePage.tsx'), 'DayClosePage'),
+  ReceiptPage: lazyPage(() => import('./pages/sales/ReceiptPage.tsx'), 'ReceiptPage'),
+  SalesPage: lazyPage(() => import('./pages/sales/SalesPage.tsx'), 'SalesPage'),
+}
+
+/** Nav path to the chunk it opens. */
+export const preloads: Record<string, () => unknown> = {
+  '/stock': pages.StockPage.preload,
+  '/sales': pages.SalesPage.preload,
+  '/attendance': pages.AttendancePage.preload,
+  '/day': pages.DayClosePage.preload,
+  '/notifications': pages.NotificationsPage.preload,
+}

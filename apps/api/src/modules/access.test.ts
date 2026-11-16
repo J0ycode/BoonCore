@@ -116,8 +116,9 @@ const developerOnly: Endpoint[] = ["staff", "opsSettings", "vault", "audit", "de
 const matrix: Record<keyof typeof users, Endpoint[]> = {
   developer: everything,
   owner: everything.filter((e) => !developerOnly.includes(e)),
-  storeStaff: ["products", "movements", "levels", "me"],
-  storeOtp: ["products", "movements", "levels", "otp", "me"],
+  // STORE_STAFF may open the POS (their shop list is limited to assigned shops, here none).
+  storeStaff: ["products", "movements", "levels", "posShops", "me"],
+  storeOtp: ["products", "movements", "levels", "posShops", "otp", "me"],
   staff: ["levels", "posShops", "me"],
   staffAny: ["levels", "posShops", "me"],
 };
@@ -148,9 +149,10 @@ describe("STAFF shop restriction", () => {
   it("me returns allowedLocationIds", async () => {
     const me = async (u: string) => (await (await login(u)).get(endpoints.me)).body.user;
     expect(await me(users.staff)).toMatchObject({ role: "STAFF", canSendOtp: false, allowedLocationIds: [shopA] });
-    expect((await me(users.staffAny)).allowedLocationIds).toEqual(expect.arrayContaining([shopA, shopB]));
+    // No assignment means no POS shop (until an owner approves a shop access request).
+    expect((await me(users.staffAny)).allowedLocationIds).toEqual([]);
     expect(await me(users.owner)).toMatchObject({ role: "OWNER", allowedLocationIds: null });
-    expect(await me(users.storeOtp)).toMatchObject({ canSendOtp: true, allowedLocationIds: null });
+    expect(await me(users.storeOtp)).toMatchObject({ canSendOtp: true, allowedLocationIds: [] });
   });
 
   it("pos lists only allowed shops and rejects other shops on every endpoint", async () => {
@@ -171,7 +173,8 @@ describe("STAFF shop restriction", () => {
     expect((await agent.post(`/api/admin/pos/sales/${saleB}/returns`).send(ret)).status).toBe(403);
 
     const any = await login(users.staffAny);
-    expect((await any.get(`/api/admin/pos/sales/${saleB}/receipt`)).status).toBe(200);
+    expect((await any.get("/api/admin/pos/shops")).body.items).toEqual([]);
+    expect((await any.get(`/api/admin/pos/sales/${saleB}/receipt`)).status).toBe(403);
   });
 
   it("inventory filters lists to allowed shops and rejects other shops", async () => {

@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
-import { Link, useSearchParams } from 'react-router'
-import { Banner, Button, Card, DeleteButton, EmptyState, ErrorState, LoadingState, Page } from '@boon/ui'
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router'
+import { Banner, Button, Card, DeleteButton, EmptyState, ErrorState, Page, ResponsiveTable, Tabs, Toolbar, useDebounced } from '@boon/ui'
 import { BulkOrderDeleteDialog, OrderDeleteDialog } from '../../components/OrderDeleteDialog.tsx'
 import type { BulkResult } from '../../lib/deletes.ts'
 import { formatDateTime, formatPaise } from '../../lib/format.ts'
@@ -41,10 +41,12 @@ export function OrdersListPage() {
     placeholderData: keepPreviousData,
   })
   const update = (changes: Record<string, string | undefined>) => setParams(nextParams(params, changes))
-  const onSearch = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    update({ q: String(new FormData(e.currentTarget).get('q') ?? '').trim() || undefined })
-  }
+  // The search box writes to the URL once typing pauses, so each keystroke does not hit the API.
+  const [draft, setDraft] = useState(q)
+  const settled = useDebounced(draft.trim())
+  useEffect(() => {
+    if (settled !== q) setParams((p) => nextParams(p, { q: settled || undefined }), { replace: true })
+  }, [settled, q, setParams])
   const data = orders.data
   const filtered = Boolean(q || status || channel || from || to)
   const queryClient = useQueryClient()
@@ -66,60 +68,41 @@ export function OrdersListPage() {
   const refresh = () => queryClient.invalidateQueries({ queryKey: ordersQueryKey })
 
   return (
-    <Page title="Orders">
+    <Page
+      title="Orders"
+      tabs={<Tabs label="Order status" items={tabs.map((t) => ({ id: t.value ?? 'ALL', label: t.label }))} value={status ?? 'ALL'} onChange={(id) => update({ status: id === 'ALL' ? undefined : id })} />}
+    >
       <Card flush>
-        <nav aria-label="Order status" className="flex gap-1 overflow-x-auto border-b border-line px-2 pt-2">
-          {tabs.map((t) => {
-            const active = t.value === status
-            return (
-              <button
-                key={t.label}
-                type="button"
-                aria-current={active ? 'page' : undefined}
-                onClick={() => update({ status: t.value })}
-                className={`whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium ${
-                  active ? 'border-night text-ink' : 'border-transparent text-ink/60 hover:text-ink'
-                }`}
-              >
-                {t.label}
-              </button>
-            )
-          })}
-        </nav>
-        <div className="flex flex-wrap items-end gap-3 border-b border-line p-4">
-          <form role="search" onSubmit={onSearch} className="flex min-w-64 flex-1 gap-2">
-            <label htmlFor="order-search" className="sr-only">Search orders</label>
-            <input
-              id="order-search"
-              name="q"
-              type="search"
-              key={q}
-              defaultValue={q}
-              placeholder="Order number, phone or name"
-              className={`${fieldClass} flex-1`}
-            />
-            <Button type="submit">Search</Button>
-          </form>
-          <label className="text-sm">
-            <span className="sr-only">Channel</span>
-            <select className={fieldClass} value={channel ?? ''} onChange={(e) => update({ channel: e.target.value || undefined })}>
-              <option value="">Any channel</option>
-              {channels.map((c) => (
-                <option key={c.value} value={c.value}>{c.label}</option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col text-xs text-ink/60">
-            From
-            <input type="date" className={fieldClass} value={from ?? ''} max={to} onChange={(e) => update({ from: e.target.value || undefined })} />
-          </label>
-          <label className="flex flex-col text-xs text-ink/60">
-            To
-            <input type="date" className={fieldClass} value={to ?? ''} min={from} onChange={(e) => update({ to: e.target.value || undefined })} />
-          </label>
-          {filtered && (
-            <Button variant="plain" onClick={() => setParams(new URLSearchParams())}>Clear filters</Button>
-          )}
+        <div className="border-b border-line p-4">
+          <Toolbar
+            search={draft}
+            onSearch={setDraft}
+            searchLabel="Search orders"
+            searchPlaceholder="Order number, phone or name"
+            activeFilters={[channel, from, to].filter(Boolean).length}
+            onClearFilters={() => update({ channel: undefined, from: undefined, to: undefined })}
+            filters={
+              <>
+                <label className="grid gap-1 text-sm sm:flex sm:items-center">
+                  <span className="font-medium sm:sr-only">Channel</span>
+                  <select className={fieldClass} value={channel ?? ''} onChange={(e) => update({ channel: e.target.value || undefined })}>
+                    <option value="">Any channel</option>
+                    {channels.map((c) => (
+                      <option key={c.value} value={c.value}>{c.label}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="grid gap-1 text-sm sm:flex sm:items-center sm:gap-2">
+                  <span className="font-medium sm:text-xs sm:font-normal sm:text-muted">From</span>
+                  <input type="date" className={fieldClass} value={from ?? ''} max={to} onChange={(e) => update({ from: e.target.value || undefined })} />
+                </label>
+                <label className="grid gap-1 text-sm sm:flex sm:items-center sm:gap-2">
+                  <span className="font-medium sm:text-xs sm:font-normal sm:text-muted">To</span>
+                  <input type="date" className={fieldClass} value={to ?? ''} min={from} onChange={(e) => update({ to: e.target.value || undefined })} />
+                </label>
+              </>
+            }
+          />
         </div>
         {notice && (
           <div className="border-b border-line p-4">
@@ -135,81 +118,75 @@ export function OrdersListPage() {
             </Banner>
           </div>
         )}
-        {chosen.length > 0 && (
-          <div className="flex flex-wrap items-center gap-3 border-b border-line bg-mist/60 px-4 py-2 text-sm" role="region" aria-label="Selected orders">
-            <span>{chosen.length} selected</span>
-            <Button size="sm" variant="critical" icon="trash" disabled={chosen.length > BULK_MAX} onClick={() => setBulkOpen(true)}>
-              Delete selected
-            </Button>
-            {chosen.length > BULK_MAX && <span className="text-ink/70">Select at most {BULK_MAX} at a time.</span>}
-            <Button size="sm" variant="plain" onClick={() => setSelected(new Set())}>Clear selection</Button>
+        {visible.size > 0 && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-mist/60 px-4 py-1.5 text-sm" role="region" aria-label="Selected orders">
+            <label className="flex min-h-11 items-center gap-2 sm:min-h-9">
+              <input type="checkbox" checked={allChosen} onChange={(e) => setSelected(e.target.checked ? new Set(visible) : new Set())} />
+              {chosen.length > 0 ? `${chosen.length} selected` : 'Select all orders on this page'}
+            </label>
+            {chosen.length > 0 && (
+              <>
+                <Button size="sm" variant="critical" icon="trash" disabled={chosen.length > BULK_MAX} onClick={() => setBulkOpen(true)}>
+                  Delete selected
+                </Button>
+                {chosen.length > BULK_MAX && <span className="text-ink/70">Select at most {BULK_MAX} at a time.</span>}
+                <Button size="sm" variant="plain" onClick={() => setSelected(new Set())}>Clear selection</Button>
+              </>
+            )}
           </div>
         )}
-        {orders.isPending ? (
-          <LoadingState label="Loading orders…" />
-        ) : orders.isError ? (
+        {orders.isError && !data ? (
           <ErrorState onRetry={() => orders.refetch()} />
         ) : data && data.items.length === 0 ? (
           <EmptyState heading={filtered ? 'No orders match these filters' : 'No orders yet'}>
             {filtered ? 'Try a different search or clear the filters.' : 'Orders from the website appear here once customers check out.'}
           </EmptyState>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <caption className="sr-only">Orders</caption>
-              <thead className="border-b border-line bg-mist/70 text-xs font-semibold text-ink/70">
-                <tr>
-                  <th scope="col" className="w-10 px-4 py-2">
-                    <input
-                      type="checkbox"
-                      aria-label="Select all orders on this page"
-                      checked={allChosen}
-                      onChange={(e) => setSelected(e.target.checked ? new Set(visible) : new Set())}
-                    />
-                  </th>
-                  <th scope="col" className="px-4 py-2">Order</th>
-                  <th scope="col" className="px-4 py-2">Date</th>
-                  <th scope="col" className="px-4 py-2">Customer</th>
-                  <th scope="col" className="px-4 py-2">Status</th>
-                  <th scope="col" className="px-4 py-2">Channel</th>
-                  <th scope="col" className="px-4 py-2 text-right">Items</th>
-                  <th scope="col" className="px-4 py-2 text-right">Total</th>
-                  <th scope="col" className="w-12 px-2 py-2"><span className="sr-only">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {data?.items.map((o) => (
-                  <tr key={o.orderNo} className="border-b border-ink/5 last:border-0 hover:bg-mist/60">
-                    <td className="px-4 py-2">
-                      <input
-                        type="checkbox"
-                        aria-label={`Select order ${o.orderNo}`}
-                        checked={selected.has(o.orderNo)}
-                        onChange={(e) => toggle(o.orderNo, e.target.checked)}
-                      />
-                    </td>
-                    <td className="px-4 py-2">
-                      <Link to={`/orders/${encodeURIComponent(o.orderNo)}`} className="font-medium text-ink hover:underline">
-                        {o.orderNo}
-                      </Link>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-2 text-ink/70">{formatDateTime(o.createdAt)}</td>
-                    <td className="px-4 py-2">
-                      <div>{o.shipName}</div>
-                      <div className="text-xs text-ink/60">{o.shipPhone} · {o.shipCity}</div>
-                    </td>
-                    <td className="px-4 py-2"><OrderStatusBadge status={o.status} /></td>
-                    <td className="px-4 py-2 text-ink/80">{o.channel === 'POS' ? 'In store' : 'Online'}</td>
-                    <td className="px-4 py-2 text-right tabular-nums">{o.itemCount}</td>
-                    <td className="px-4 py-2 text-right tabular-nums">{formatPaise(o.total)}</td>
-                    <td className="px-2 py-1 text-right">
-                      <DeleteButton name={`order ${o.orderNo}`} onClick={() => setDeleting(o.orderNo)} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ResponsiveTable
+            label="Orders"
+            rows={data?.items}
+            rowKey={(o) => o.orderNo}
+            loading={orders.isPending}
+            stale={orders.isPlaceholderData}
+            rowHref={(o) => `/orders/${encodeURIComponent(o.orderNo)}`}
+            columns={[
+              { id: 'order', header: 'Order', cell: (o) => o.orderNo },
+              { id: 'date', header: 'Date', cell: (o) => <span className="whitespace-nowrap text-muted">{formatDateTime(o.createdAt)}</span> },
+              {
+                id: 'customer',
+                header: 'Customer',
+                cell: (o) => (
+                  <>
+                    <div>{o.shipName}</div>
+                    <div className="text-xs text-muted">{o.shipPhone} · {o.shipCity}</div>
+                  </>
+                ),
+              },
+              { id: 'status', header: 'Status', cell: (o) => <OrderStatusBadge status={o.status} /> },
+              { id: 'channel', header: 'Channel', cell: (o) => (o.channel === 'POS' ? 'In store' : 'Online') },
+              { id: 'items', header: 'Items', numeric: true, cell: (o) => o.itemCount },
+              { id: 'total', header: 'Total', numeric: true, cell: (o) => formatPaise(o.total) },
+            ]}
+            card={{
+              primary: (o) => `${o.orderNo} · ${o.shipName}`,
+              secondary: (o) => `${formatDateTime(o.createdAt)} · ${o.itemCount} ${o.itemCount === 1 ? 'item' : 'items'} · ${o.channel === 'POS' ? 'In store' : 'Online'}`,
+              trailing: (o) => (
+                <>
+                  <span className="font-semibold">{formatPaise(o.total)}</span>
+                  <OrderStatusBadge status={o.status} />
+                </>
+              ),
+            }}
+            rowActions={(o) => (
+              <div className="flex items-center">
+                <label className="inline-flex size-11 items-center justify-center sm:size-9">
+                  <input type="checkbox" aria-label={`Select order ${o.orderNo}`} checked={selected.has(o.orderNo)} onChange={(e) => toggle(o.orderNo, e.target.checked)} />
+                </label>
+                <DeleteButton name={`order ${o.orderNo}`} onClick={() => setDeleting(o.orderNo)} />
+              </div>
+            )}
+            rowActionsLabel="Select or delete"
+          />
         )}
         {data && (
           <Pagination page={page} total={data.total} pageSize={data.pageSize} noun="orders" onPage={(p) => update({ page: String(p) })} />

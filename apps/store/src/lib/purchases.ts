@@ -1,4 +1,4 @@
-import { request, type StaffUser } from './api.ts'
+import { ApiError, request, type StaffUser } from './api.ts'
 
 /** Purchase bills are owner/developer only; the API enforces the same rule (403 for STORE_STAFF and STAFF). */
 export const canManagePurchases = (user: StaffUser) => user.role === 'OWNER' || user.role === 'DEVELOPER'
@@ -29,8 +29,16 @@ export type BillListItem = {
   confidence: number | null
   createdAt: string
   itemCount: number
-  supplier: { id: number; name: string } | null
+  supplier: { id: number; name: string; gstin: string | null } | null
   location: { id: number; name: string; code: string } | null
+  verifiedAt: string | null
+  pageCount: number
+  hasThumb: boolean
+  duplicateOfId: number | null
+  notes: string | null
+  uploadedBy: { id: number; name: string }
+  verifiedBy: { id: number; name: string } | null
+  folders: { id: number; name: string }[]
 }
 
 export type CellField = 'description' | 'hsn' | 'qty' | 'rate' | 'mrp' | 'discountPct' | 'taxPct' | 'amount'
@@ -104,6 +112,9 @@ export type Bill = {
   verifiedBy: { id: number; name: string } | null
   files: { index: number; mime: string; bytes: number; name: string }[]
   items: BillItem[]
+  notes: string | null
+  hasThumb: boolean
+  folders: { id: number; name: string }[]
 }
 
 export type BillItemInput = Omit<BillItem, 'id' | 'variant'>
@@ -119,7 +130,6 @@ export type BillInput = {
   items: BillItemInput[]
 }
 
-export type BillListParams = { q?: string; status?: BillStatus; supplierId?: number; page?: number; pageSize?: number }
 type Page<T> = { items: T[]; total: number; page: number; pageSize: number }
 
 export const purchasesQueryKey = ['store', 'purchase-bills'] as const
@@ -133,7 +143,6 @@ const qs = (params: Record<string, string | number | undefined>) => {
   return out ? `?${out}` : ''
 }
 
-export const fetchBills = (params: BillListParams) => request<Page<BillListItem>>('GET', `/purchase-bills${qs(params)}`)
 export const fetchBill = async (id: number) => (await request<{ bill: Bill }>('GET', `/purchase-bills/${id}`)).bill
 export function uploadBill(files: File[]) {
   const form = new FormData()
@@ -147,6 +156,65 @@ export const verifyBill = async (id: number) => (await request<{ bill: Bill }>('
 export const discardBill = async (id: number, reason: string) => (await request<{ bill: Bill }>('POST', `/purchase-bills/${id}/discard`, { reason })).bill
 export const rereadBill = (id: number) => request<{ ok: true }>('POST', `/purchase-bills/${id}/extract`)
 export const billFileUrl = (id: number, index: number) => `/api/admin/purchase-bills/${id}/files/${index}`
+/** First-page thumbnail (authed, privately cached). Only for bills with `hasThumb`. */
+export const billThumbUrl = (id: number) => `/api/admin/purchase-bills/${id}/thumb`
+export const saveBillNotes = async (id: number, notes: string) => (await request<{ bill: Bill }>('PUT', `/purchase-bills/${id}/notes`, { notes })).bill
+
+// ---------------------------------------------------------------- Archive and folders
+
+export type BillFolder = { id: number; name: string; count: number; createdAt: string }
+export type Named = { id: number; name: string; count: number }
+export type ArchiveSummary = {
+  total: number
+  status: { status: BillStatus; count: number }[]
+  suppliers: Named[]
+  noSupplier: number
+  locations: Named[]
+  years: { year: number; count: number; months: { month: number; count: number }[] }[]
+  folders: BillFolder[]
+  uploaders: Named[]
+  verifiers: Named[]
+}
+
+export const archiveQueryKey = ['store', 'purchase-bills', 'archive'] as const
+export const fetchArchive = () => request<ArchiveSummary>('GET', '/purchase-bills/archive')
+/** The filtered bill list; `query` comes from billFilters.apiQuery. */
+export const fetchBillPage = (query: string) => request<Page<BillListItem>>('GET', `/purchase-bills${query}`)
+export const billsCsvUrl = (query: string) => `/api/admin/purchase-bills/export.csv${query}`
+export const foldersQueryKey = ['store', 'purchase-bills', 'folders'] as const
+export const fetchFolders = async () => (await request<{ items: BillFolder[] }>('GET', '/purchase-bills/folders')).items
+export const createFolder = (name: string) => request<{ folder: { id: number; name: string } }>('POST', '/purchase-bills/folders', { name })
+export const renameFolder = (id: number, name: string) => request<{ folder: { id: number; name: string } }>('PUT', `/purchase-bills/folders/${id}`, { name })
+export const deleteFolder = (id: number, removeBills = false) =>
+  request<{ removedFromFolder: number }>('DELETE', `/purchase-bills/folders/${id}${removeBills ? '?removeBills=1' : ''}`)
+export const fileBills = (folderId: number, billIds: number[], remove = false) =>
+  request<{ changed: number }>('POST', `/purchase-bills/folders/${folderId}/bills`, { billIds, remove })
+
+/** The bulk ZIP limit the API enforces (bills per download). */
+export const MAX_ZIP_BILLS = 200
+
+/** Downloads the selected bills' files as one ZIP (a POST, so it is fetched and saved rather than linked). */
+export async function downloadBillsZip(billIds: number[]) {
+  const res = await fetch('/api/admin/purchase-bills/download.zip', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ billIds }),
+  })
+  if (!res.ok) {
+    const data = (await res.json().catch(() => null)) as { error?: string } | null
+    throw new ApiError(res.status, data?.error ?? res.statusText)
+  }
+  const url = URL.createObjectURL(await res.blob())
+  const a = document.createElement('a')
+  a.href = url
+  a.download = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'purchase-bills.zip'
+  document.body.append(a)
+  a.click()
+  a.remove()
+  // Give the browser a moment to start the download before the blob goes.
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
 
 export const fetchSuppliers = async (q?: string) => (await request<{ items: Supplier[] }>('GET', `/purchase-bills/suppliers${qs({ q })}`)).items
 export const createSupplier = (input: SupplierInput) => request<{ supplier: Supplier }>('POST', '/purchase-bills/suppliers', input)

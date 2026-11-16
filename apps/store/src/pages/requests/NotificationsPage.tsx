@@ -1,19 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { Badge, Banner, Button, ButtonLink, Card, EmptyState, ErrorState, LoadingState, Page } from '@boon/ui'
+import { Banner, Button, Card, EmptyState, ErrorState, LoadingState, Page } from '@boon/ui'
 import { formatDateTime } from '../../lib/format.ts'
 import { inventoryQueryKey } from '../../lib/inventory.ts'
 import {
   approvePlan,
   approveRequest,
-  cancelReturnRequest,
   declineRequest,
   fetchStockRequests,
   fetchStoreNotifications,
   markAllStoreNotificationsRead,
   markStoreNotificationRead,
-  requestStatusLabel,
   stockRequestsKey,
   storeNotificationsKey,
   type StockRequest,
@@ -124,34 +122,10 @@ function ShopRequestCard({ req }: { req: StockRequest }) {
   )
 }
 
-function ReturnRequestRow({ req }: { req: StockRequest }) {
-  const refresh = useRefresh()
-  const cancel = useMutation({ mutationFn: () => cancelReturnRequest(req.id), onSuccess: refresh })
-  const asked = req.lines.reduce((s, l) => s + l.qty, 0)
-  const sent = req.lines.reduce((s, l) => s + l.sentQty, 0)
-  return (
-    <li className="flex flex-wrap items-center gap-3 py-2 text-sm">
-      <span className="min-w-0 flex-1">
-        <span className="font-medium">{req.number}</span> · {req.fromLocation.name} → {req.toLocation.name} · {sent > 0 ? `${sent} of ${asked}` : asked} pcs
-        <span className="ml-2"><Badge tone={req.status === 'DECLINED' ? 'critical' : req.status === 'OPEN' ? 'attention' : 'success'}>{requestStatusLabel[req.status]}</Badge></span>
-        {req.decisionNote && <span className="block text-ink/60">{req.decisionNote}</span>}
-        {req.transfers.map((t) => (
-          <Link key={t.id} to={`/transfers/${t.id}`} className="mr-2 inline-flex min-h-11 items-center text-indigo hover:underline">{t.number}</Link>
-        ))}
-      </span>
-      {req.status === 'OPEN' && (
-        <Button size="lg" loading={cancel.isPending} onClick={() => cancel.mutate()}>Cancel {req.number}</Button>
-      )}
-      {cancel.isError && <span className="basis-full"><Banner>{errorMessage(cancel.error)}</Banner></span>}
-    </li>
-  )
-}
-
 export function StoreNotificationsPage() {
   const queryClient = useQueryClient()
   const notes = useQuery({ queryKey: storeNotificationsKey, queryFn: fetchStoreNotifications, refetchInterval: 30_000 })
   const open = useQuery({ queryKey: [...stockRequestsKey, 'shop-open'], queryFn: () => fetchStockRequests({ type: 'SHOP_REQUEST', status: 'OPEN' }) })
-  const returns = useQuery({ queryKey: [...stockRequestsKey, 'returns'], queryFn: () => fetchStockRequests({ type: 'RETURN_REQUEST' }) })
   const refreshNotes = () => void queryClient.invalidateQueries({ queryKey: storeNotificationsKey })
   const readAll = useMutation({ mutationFn: markAllStoreNotificationsRead, onSuccess: refreshNotes })
   const readOne = useMutation({ mutationFn: markStoreNotificationRead, onSuccess: refreshNotes })
@@ -159,8 +133,7 @@ export function StoreNotificationsPage() {
   return (
     <Page
       title="Notifications"
-      subtitle="Shop requests, shop receipts and return requests"
-      primaryAction={<ButtonLink to="/notifications/return-request" variant="primary">Ask a shop to send back</ButtonLink>}
+      subtitle="Shop requests and shop receipts. Ask a shop to send stock back from Transfers."
     >
       <div className="space-y-6">
         <section aria-labelledby="shop-requests" className="space-y-3">
@@ -202,12 +175,6 @@ export function StoreNotificationsPage() {
           </ul>
         </Card>
 
-        <Card title="Return and move requests">
-          {returns.isPending && <LoadingState />}
-          {returns.isError && <ErrorState onRetry={() => returns.refetch()} />}
-          {returns.data?.items.length === 0 && <p className="text-sm text-ink/60">No return requests yet.</p>}
-          <ul className="divide-y divide-ink/5">{returns.data?.items.map((r) => <ReturnRequestRow key={r.id} req={r} />)}</ul>
-        </Card>
       </div>
     </Page>
   )

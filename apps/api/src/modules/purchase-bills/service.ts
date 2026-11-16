@@ -3,9 +3,9 @@ import { prisma } from "../../lib/prisma.js";
 import { applyStockChange, MAIN_LOCATION_CODE } from "../../lib/stock.js";
 import { HttpError } from "../../middleware/error.js";
 import { enqueueExtraction, type ExtractedJson } from "./extract.js";
-import { filesOf, removeBillFiles, storeBillFiles } from "./files.js";
+import { filesOf, removeBillFiles, storeBillFiles, storeBillThumbnail } from "./files.js";
 import type { z } from "zod";
-import type { BillInput, billsQuery, supplierBody } from "./schema.js";
+import type { BillInput, supplierBody } from "./schema.js";
 import { itemKey, learnTemplate, type VerifiedLine } from "./template.js";
 
 type Tx = Prisma.TransactionClient;
@@ -51,34 +51,6 @@ export async function saveSupplier(data: z.infer<typeof supplierBody>, id?: numb
 
 // ---------------------------------------------------------------- Bills
 
-const listSelect = {
-  id: true,
-  billNumber: true,
-  billDate: true,
-  total: true,
-  status: true,
-  extractStatus: true,
-  confidence: true,
-  createdAt: true,
-  supplier: { select: { id: true, name: true } },
-  location: { select: { id: true, name: true, code: true } },
-  _count: { select: { items: true } },
-} satisfies Prisma.PurchaseBillSelect;
-
-export async function listBills({ q, status, supplierId, from, to, page, pageSize }: z.infer<typeof billsQuery>) {
-  const where: Prisma.PurchaseBillWhereInput = {
-    ...(status && { status }),
-    ...(supplierId && { supplierId }),
-    ...((from || to) && { billDate: { ...(from && { gte: new Date(`${from}T00:00:00Z`) }), ...(to && { lte: new Date(`${to}T00:00:00Z`) }) } }),
-    ...(q && { OR: [{ billNumber: { contains: q, mode: "insensitive" } }, { supplier: { name: { contains: q, mode: "insensitive" } } }] }),
-  };
-  const [total, items] = await Promise.all([
-    prisma.purchaseBill.count({ where }),
-    prisma.purchaseBill.findMany({ where, select: listSelect, orderBy: { id: "desc" }, skip: (page - 1) * pageSize, take: pageSize }),
-  ]);
-  return { items: items.map(({ _count, ...b }) => ({ ...b, itemCount: _count.items })), total, page, pageSize };
-}
-
 export async function getBill(id: number) {
   const bill = await prisma.purchaseBill.findUnique({
     where: { id },
@@ -87,6 +59,7 @@ export async function getBill(id: number) {
       location: { select: { id: true, name: true, code: true, type: true } },
       uploadedBy: { select: { id: true, name: true } },
       verifiedBy: { select: { id: true, name: true } },
+      folders: { select: { folder: { select: { id: true, name: true } } }, orderBy: { folder: { name: "asc" } } },
       items: {
         orderBy: { line: "asc" },
         include: {
@@ -96,9 +69,11 @@ export async function getBill(id: number) {
     },
   });
   if (!bill) throw new HttpError(404, "Bill not found");
-  const { files, supplier, rawText, ...rest } = bill;
+  const { files, supplier, rawText, thumb, folders, ...rest } = bill;
   return {
     ...rest,
+    hasThumb: thumb !== null,
+    folders: folders.map((f) => f.folder),
     rawText,
     supplier: supplier && { id: supplier.id, name: supplier.name, gstin: supplier.gstin, phone: supplier.phone, address: supplier.address },
     files: filesOf(files).map((f, index) => ({ index, mime: f.mime, bytes: f.bytes, name: f.name })),
@@ -108,16 +83,23 @@ export async function getBill(id: number) {
 /** Stores the pages, creates the DRAFT and queues extraction. Receives into the main store room unless changed. */
 export async function createBill(files: { buffer: Buffer; originalname: string }[], userId: number) {
   const stored = await storeBillFiles(files);
+  const thumb = await storeBillThumbnail(stored[0]).catch(() => null);
   try {
     const main = await prisma.location.findUnique({ where: { code: MAIN_LOCATION_CODE }, select: { id: true } });
     const bill = await prisma.purchaseBill.create({
-      data: { files: stored as unknown as Prisma.InputJsonValue, uploadedById: userId, locationId: main?.id ?? null },
+      data: {
+        files: stored as unknown as Prisma.InputJsonValue,
+        pageCount: stored.length,
+        thumb,
+        uploadedById: userId,
+        locationId: main?.id ?? null,
+      },
       select: { id: true, status: true, extractStatus: true },
     });
     enqueueExtraction(bill.id);
     return bill;
   } catch (err) {
-    await removeBillFiles(stored);
+    await removeBillFiles(thumb ? [...stored, { key: thumb }] : stored);
     throw err;
   }
 }

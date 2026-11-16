@@ -230,6 +230,9 @@ model User {
   stockRequestsDecided  StockRequest[]      @relation("StockRequestDecidedBy")
   orderPicksPicked      OrderPick[]         @relation("OrderPickPickedBy")
   orderPicksHanded      OrderPick[]         @relation("OrderPickHandedBy")
+  shopAccessRequests    ShopAccessRequest[] @relation("ShopAccessRequester")
+  shopAccessDecided     ShopAccessRequest[] @relation("ShopAccessDecidedBy")
+  shopAccessRevoked     ShopAccessRequest[] @relation("ShopAccessRevokedBy")
   /// argon2 hash of the 4-6 digit attendance kiosk PIN. Set by a DEVELOPER on the Roles page; never returned.
   attendancePinHash     String?
 }
@@ -496,6 +499,7 @@ model Location {
   requestsOut    StockRequest[]   @relation("StockRequestFrom")
   requestsIn     StockRequest[]   @relation("StockRequestTo")
   orderPicks     OrderPick[]
+  accessRequests ShopAccessRequest[]
 }
 
 /// quantity >= 0 is enforced by the DB check constraint InventoryLevel_quantity_nonnegative.
@@ -798,6 +802,47 @@ model StaffLocation {
 
   @@id([userId, locationId])
   @@index([locationId])
+}
+
+/// A STAFF or STORE_STAFF request to use the POS at a shop they are not assigned to. An APPROVED request is a grant
+/// that works from validFrom until validUntil, checked on every request (lib/access.ts), so no job is needed to end it.
+model ShopAccessRequest {
+  id             Int                     @id @default(autoincrement())
+  userId         Int
+  user           User                    @relation("ShopAccessRequester", fields: [userId], references: [id], onDelete: Cascade)
+  locationId     Int
+  location       Location                @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  /// The requester's reason.
+  note           String
+  /// Hours asked for (1-12); null means today only, until 23:59 IST.
+  requestedHours Int?
+  status         ShopAccessRequestStatus @default(PENDING)
+  /// "userId:locationId" while PENDING, null otherwise: one pending request per user and shop.
+  pendingKey     String?                 @unique
+  createdAt      DateTime                @default(now())
+  decidedById    Int?
+  decidedBy      User?                   @relation("ShopAccessDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt      DateTime?
+  /// Deny reason, or the note given when approving.
+  decisionNote   String?
+  validFrom      DateTime?
+  validUntil     DateTime?
+  /// Set when OWNER/DEVELOPER ended an active grant early (status CANCELLED).
+  revokedById    Int?
+  revokedBy      User?                   @relation("ShopAccessRevokedBy", fields: [revokedById], references: [id], onDelete: SetNull)
+  revokedAt      DateTime?
+
+  @@index([userId, status])
+  @@index([status, createdAt])
+  @@index([locationId])
+}
+
+enum ShopAccessRequestStatus {
+  PENDING
+  APPROVED
+  DENIED
+  EXPIRED
+  CANCELLED
 }
 
 /// Staff-only CRM note on a customer.
@@ -1337,7 +1382,7 @@ model PushSubscription {
   p256dh     String
   auth       String
   userAgent  String?
-  categories String[]  @default(["SALE", "LOGIN", "SECURITY"])
+  categories String[]  @default(["SALE", "LOGIN", "SECURITY", "APPROVAL"])
   /// MOBILE keeps receiving after sign-out (the installed web app); DESKTOP only while its session lasts.
   deviceClass      PushDeviceClass @default(DESKTOP)
   /// Browser and OS for display, e.g. "Chrome on Android". Derived from the user agent.
@@ -1374,6 +1419,8 @@ model Supplier {
 
   /// Trigram index for fuzzy dealer matching (migration 20261115170000_purchase_bills).
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
+  /// Partial-GSTIN search in the bill archive (migration 20261116110000_bill_archive).
+  @@index([gstin(ops: raw("gin_trgm_ops"))], type: Gin, map: "Supplier_gstin_trgm_idx")
 }
 
 enum PurchaseBillStatus {
@@ -1425,10 +1472,52 @@ model PurchaseBill {
   createdAt     DateTime              @default(now())
   updatedAt     DateTime              @updatedAt
   items         PurchaseBillItem[]
+  /// The owner's own note about the bill; searched by the archive filter.
+  notes         String?
+  /// Number of stored files; 0 for a bill typed in by hand.
+  pageCount     Int                   @default(0)
+  /// Small WebP of the first page (key under <UPLOAD_DIR>/.bills), served only through the authed thumbnail endpoint.
+  thumb         String?
+  /// Set when extraction found the same dealer's bill number already entered on this bill.
+  duplicateOfId Int?
+  folders       PurchaseBillFolder[]
 
   /// The same dealer's bill number can be entered only once.
   @@unique([supplierId, billNumber])
   @@index([status, createdAt])
+  @@index([billDate])
+  @@index([createdAt])
+  @@index([total])
+  @@index([locationId])
+  @@index([uploadedById])
+  @@index([verifiedById])
+  @@index([extractStatus])
+  @@index([duplicateOfId])
+  @@index([billNumber(ops: raw("gin_trgm_ops"))], type: Gin, map: "PurchaseBill_billNumber_trgm_idx")
+  @@index([notes(ops: raw("gin_trgm_ops"))], type: Gin, map: "PurchaseBill_notes_trgm_idx")
+}
+
+/// An owner-made folder in the bill archive (e.g. "GST filing 2026-27"). Bills can sit in several folders, like tags.
+model BillFolder {
+  id        Int                  @id @default(autoincrement())
+  name      String
+  /// Lowercased, space-collapsed name: folder names are unique regardless of case.
+  nameKey   String               @unique
+  createdAt DateTime             @default(now())
+  updatedAt DateTime             @updatedAt
+  bills     PurchaseBillFolder[]
+}
+
+/// A bill filed in a folder. A folder with bills cannot be deleted until they are removed from it.
+model PurchaseBillFolder {
+  billId   Int
+  bill     PurchaseBill @relation(fields: [billId], references: [id], onDelete: Cascade)
+  folderId Int
+  folder   BillFolder   @relation(fields: [folderId], references: [id], onDelete: Restrict)
+  addedAt  DateTime     @default(now())
+
+  @@id([billId, folderId])
+  @@index([folderId])
 }
 
 /// One line of a purchase bill. unitCost is the bill rate per unit; mrp/sellingPrice are what the owner wants on the variant.
@@ -1456,6 +1545,7 @@ model PurchaseBillItem {
   cellConfidence Json?
 
   @@index([billId, line])
+  @@index([description(ops: raw("gin_trgm_ops"))], type: Gin, map: "PurchaseBillItem_description_trgm_idx")
   @@index([variantId])
 }
 

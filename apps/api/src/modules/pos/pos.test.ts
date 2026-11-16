@@ -54,7 +54,7 @@ beforeAll(async () => {
   approvalLimiter.reset();
   savedSettings = await prisma.setting.findMany({ where: { key: { in: POS_SETTING_KEYS } }, select: { key: true, value: true } });
   await prisma.setting.deleteMany({ where: { key: { in: POS_SETTING_KEYS } } });
-  await prisma.user.create({ data: { username, name: "POS Cashier", role: "STAFF", passwordHash: await argon2.hash(password) } });
+  const cashier = await prisma.user.create({ data: { username, name: "POS Cashier", role: "STAFF", passwordHash: await argon2.hash(password) } });
   const category = await prisma.category.findFirstOrThrow();
   const product = await prisma.product.create({
     data: {
@@ -77,6 +77,8 @@ beforeAll(async () => {
   webId = (await prisma.location.findUniqueOrThrow({ where: { code: "WEB" } })).id;
   const shop = await prisma.location.create({ data: { name: "pos Test Shop", code: SHOP_CODE, type: "STORE", phone: "9876500000" } });
   shopId = shop.id;
+  // STAFF may only use the POS at an assigned shop.
+  await prisma.staffLocation.create({ data: { userId: cashier.id, locationId: shopId } });
   await prisma.inventoryLevel.createMany({
     data: [
       { variantId: v.a, locationId: shopId, quantity: 5 },

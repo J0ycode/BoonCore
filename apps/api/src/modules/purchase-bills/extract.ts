@@ -213,6 +213,7 @@ export async function extractBill(billId: number) {
         extractStatus: "DONE",
         supplierId,
         billNumber,
+        duplicateOfId: duplicateOf?.id ?? null,
         billDate: parsed?.billDate ? new Date(`${parsed.billDate}T00:00:00Z`) : null,
         subtotal: parsed?.subtotal ?? null,
         tax: parsed?.tax ?? null,

@@ -69,4 +69,4 @@ export function validateCashForm({ type, category, amountText, note }: CashForm)
 /** Whether the signed-in user may void this entry now; the API has the final say. */
 export const canVoid = (entry: CashEntry, user: { id: number | string; role: string }, now = Date.now()) =>
   !entry.voidedAt &&
-  (user.role !== 'STAFF' || (entry.createdById === Number(user.id) && now - Date.parse(entry.createdAt) <= STAFF_VOID_WINDOW_MS))
+  ((user.role !== 'STAFF' && user.role !== 'STORE_STAFF') || (entry.createdById === Number(user.id) && now - Date.parse(entry.createdAt) <= STAFF_VOID_WINDOW_MS))

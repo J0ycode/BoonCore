@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { access, allowedLocationIds, assertLocationAllowed } from "../../lib/access.js";
+import { access, allowedLocationIds, assertLocationAllowed, hasFullAccess } from "../../lib/access.js";
 import { audit } from "../../lib/audit.js";
 import { prisma } from "../../lib/prisma.js";
 import { requireRole } from "../../lib/auth.js";
@@ -22,24 +22,32 @@ import {
 } from "./schema.js";
 import * as pos from "./service.js";
 import { notifyInBackground, notifyPosSale } from "../security/notify.js";
+import { posAccessRouter } from "../shop-access/routes.js";
 
 /**
  * Mounted at /api/admin/pos behind requireStaff and the pos roles (see app.ts). The shop till: sales, returns,
- * exchanges and the daily open/close. STAFF may only use their allowed shops (lib/access.ts); any other shop is a 403.
+ * exchanges and the daily open/close. STAFF and STORE_STAFF may only use their allowed shops (lib/access.ts); any other
+ * shop is a 403. They also see only the last 7 IST days of bills (pos.limitedSalesWindow); an older bill is a 404.
  * Settings and quick items are changed by DEVELOPER/OWNER only.
  */
 export const posRouter = Router();
 const ownerOnly = requireRole(...access.full);
 
-/** Only staff limited to some shops pay for the lookup; everyone else keeps the service's own not-found handling. */
+/** Only limited roles pay for the lookup; everyone else keeps the service's own not-found handling. */
 async function assertSaleAllowed(staff: NonNullable<Express.Request["staff"]>, orderNo: string) {
   const ids = await allowedLocationIds(staff);
-  if (ids && !ids.includes(await pos.saleLocationId(orderNo))) throw new HttpError(403, "You do not have access to this shop");
+  if (!ids) return;
+  const sale = await pos.saleRef(orderNo);
+  // Older than the 7-day window: the same 404 as a missing bill, so nothing about it shows.
+  if (sale.createdAt < pos.limitedSalesWindow().start) throw new HttpError(404, "Sale not found");
+  if (!ids.includes(sale.locationId)) throw new HttpError(403, "You do not have access to this shop");
 }
 
 posRouter.get("/shops", async (req, res) => {
   res.json({ items: await pos.listShops(await allowedLocationIds(req.staff!)) });
 });
+
+posRouter.use("/access-requests", posAccessRouter);
 
 posRouter.get("/settings", async (_req, res) => {
   const [settings, nextBillNo] = await Promise.all([pos.posSettings(), pos.nextBillNo()]);
@@ -73,7 +81,8 @@ posRouter.get("/products", async (req, res) => {
 
 posRouter.get("/customers", async (req, res) => {
   const { phone } = customerQuery.parse(req.query);
-  res.json({ customer: await pos.findCustomer(phone) });
+  const billsSince = hasFullAccess(req.staff!.role) ? undefined : pos.limitedSalesWindow().start;
+  res.json({ customer: await pos.findCustomer(phone, billsSince) });
 });
 
 posRouter.post("/sales", async (req, res) => {
@@ -87,7 +96,14 @@ posRouter.post("/sales", async (req, res) => {
 posRouter.get("/sales", async (req, res) => {
   const query = salesQuery.parse(req.query);
   await assertLocationAllowed(req.staff!, query.locationId);
-  res.json(await pos.listSales(query));
+  // STAFF and STORE_STAFF: the day is clamped into the last 7 IST days rather than refused. window null: no limit.
+  let window: { first: string; last: string } | null = null;
+  if (!hasFullAccess(req.staff!.role)) {
+    const { first, last } = pos.limitedSalesWindow();
+    window = { first, last };
+    query.day = !query.day || query.day > last ? last : query.day < first ? first : query.day;
+  }
+  res.json({ ...(await pos.listSales(query)), window });
 });
 
 posRouter.get("/sales/:orderNo/receipt", async (req, res) => {

@@ -8,6 +8,7 @@ import { assertShopTemplate } from "./modules/seo/head.js";
 import { startExpiryJob } from "./modules/orders/service.js";
 import { warnIfPushDisabled } from "./modules/security/push.js";
 import { resumeExtractions } from "./modules/purchase-bills/extract.js";
+import { backfillThumbnails } from "./modules/purchase-bills/archive.js";
 
 assertConfig();
 getOtpSender();
@@ -21,6 +22,8 @@ startActivityJobs();
 warnIfPushDisabled();
 // Bills whose reading was cut off by a restart go back on the one-at-a-time OCR queue.
 resumeExtractions().catch((err) => console.error("purchase bill resume failed", err));
+// Archive thumbnails for bills uploaded before thumbnails existed (a batch per start-up).
+backfillThumbnails().catch((err) => console.error("purchase bill thumbnail backfill failed", err));
 
 const port = Number(process.env.API_PORT ?? 4000);
 

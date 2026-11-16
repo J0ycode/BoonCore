@@ -1,8 +1,11 @@
-/** Staff notifications (sales, sign-ins, security) for DEVELOPER and OWNER: API calls, push subscription, shared state. */
+/**
+ * Staff notifications (sales, sign-ins, security, approval requests) for DEVELOPER and OWNER: API calls, push
+ * subscription, shared state.
+ */
 
 const API = '/api/admin/notifications'
 
-export type NotificationCategory = 'SALE' | 'LOGIN' | 'SECURITY'
+export type NotificationCategory = 'SALE' | 'LOGIN' | 'SECURITY' | 'APPROVAL'
 /** Who is signed in: developers also get security alerts; owners never see them. */
 export type NotificationAudience = 'developer' | 'owner'
 
@@ -23,11 +26,16 @@ export type StaffNotifications = {
   opsOrigin: string
 }
 
-export const CATEGORY_LABELS: Record<NotificationCategory, string> = { SALE: 'Sales', LOGIN: 'Sign-ins', SECURITY: 'Security' }
+export const CATEGORY_LABELS: Record<NotificationCategory, string> = {
+  SALE: 'Sales',
+  LOGIN: 'Sign-ins',
+  SECURITY: 'Security',
+  APPROVAL: 'Approvals',
+}
 
 /** The categories an audience may see, in display order. */
 export const audienceCategories = (audience: NotificationAudience): NotificationCategory[] =>
-  audience === 'developer' ? ['SALE', 'LOGIN', 'SECURITY'] : ['SALE', 'LOGIN']
+  audience === 'developer' ? ['SALE', 'LOGIN', 'SECURITY', 'APPROVAL'] : ['SALE', 'LOGIN', 'APPROVAL']
 
 /** Filter chips: "All" plus one per category, each with its unread count. */
 export function notificationChips(audience: NotificationAudience, unreadByCategory: StaffNotifications['unreadByCategory']) {
@@ -43,6 +51,7 @@ export function notificationChips(audience: NotificationAudience, unreadByCatego
 export function notificationHref(n: Pick<StaffNotification, 'category' | 'kind'>, opsOrigin: string) {
   if (n.category === 'SECURITY') return `${opsOrigin}/dashboard?severity=SECURITY`
   if (n.category === 'LOGIN') return `${opsOrigin}/dashboard?category=auth`
+  if (n.category === 'APPROVAL') return `${opsOrigin}/shop-access`
   return `${opsOrigin}/dashboard?category=${n.kind === 'pos-sale' ? 'pos' : 'orders'}`
 }
 
@@ -70,8 +79,8 @@ export const bellLabel = (unread: number) => (unread > 0 ? `Notifications, ${unr
 /** The one-time offer's wording: owners are never told about security alerts. */
 export const pushPromptText = (audience: NotificationAudience) =>
   audience === 'developer'
-    ? 'Get sales, sign-in and security notifications on this device?'
-    : 'Get sales and sign-in notifications on this device?'
+    ? 'Get sales, sign-in, approval and security notifications on this device?'
+    : 'Get sales, sign-in and approval notifications on this device?'
 
 export const PUSH_PROMPT_KEY = 'boon.notificationsPushPrompt'
 

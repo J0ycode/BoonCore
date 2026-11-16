@@ -12,13 +12,12 @@ import {
   monthTotals,
   openShift,
   pinComplete,
-  pinInput,
-  pinKeyFromKeyboard,
+  cleanPin,
   shiftMonth,
   type AttendanceRecord,
   type MyAttendance,
 } from './attendance.ts'
-import { AttendanceKiosk, PinPad } from './AttendanceKiosk.tsx'
+import { AttendanceKiosk, PinInput } from './AttendanceKiosk.tsx'
 import { ShiftControl, checkOutPrompt, checkedOutMessage } from './AttendanceCheckOut.tsx'
 
 const record = (date: string, status: AttendanceRecord['status'], hours: number, out = true): AttendanceRecord => ({
@@ -123,19 +122,11 @@ describe('attendance kiosk', () => {
     expect(kioskTile({ status: 'REJECTED', checkInAt: inAt, checkOutAt: outAt })).toMatchObject({ label: 'Rejected', action: null })
   })
 
-  it('builds a PIN from keypad presses, capped at 6 digits', () => {
-    const typed = ['1', '2', 'x', '3', '4', '5', '6', '7'].reduce(pinInput, '')
-    expect(typed).toBe('123456')
-    expect(pinInput('123', 'back')).toBe('12')
-    expect(pinInput('', 'back')).toBe('')
-    expect(pinInput('123', 'clear')).toBe('')
+  it('keeps only digits from a typed or pasted PIN, capped at 6, and needs 4 to 6', () => {
+    expect(cleanPin('12x34567')).toBe('123456')
+    expect(cleanPin(' 98 76 ')).toBe('9876')
+    expect(cleanPin('')).toBe('')
     expect([pinComplete('123'), pinComplete('1234'), pinComplete('123456'), pinComplete('12a4')]).toEqual([false, true, true, false])
-    expect([pinKeyFromKeyboard('7'), pinKeyFromKeyboard('Backspace'), pinKeyFromKeyboard('Delete'), pinKeyFromKeyboard('a')]).toEqual([
-      '7',
-      'back',
-      'clear',
-      null,
-    ])
   })
 
   it('says who marked a record', () => {
@@ -165,9 +156,11 @@ describe('attendance kiosk', () => {
     expect(html).toContain('RK')
     expect(html).toContain('at Store 1')
     expect(html.match(/<button[^>]* disabled=""/g)).toHaveLength(1)
-    const pad = renderToStaticMarkup(<PinPad value="12" onChange={() => {}} />)
-    expect(pad).not.toContain('>12<')
-    expect(pad).toContain('2 PIN digits entered')
+    const pin = renderToStaticMarkup(<PinInput label="Ravi’s PIN" value="12" onChange={() => {}} />)
+    expect(pin).toContain('type="password"')
+    expect(pin).toContain('inputMode="numeric"')
+    expect(pin).toContain('maxLength="6"')
+    expect(pin).not.toContain('keypad')
   })
 })
 

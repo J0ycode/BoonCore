@@ -13,6 +13,11 @@
   --color-line: #e1e3e7;
   --color-line-strong: #c9ccd2;
 
+  /* Clean pro surfaces: white cards on a soft grey canvas, hairline borders, one muted text tone. */
+  --color-canvas: #f5f6f8;
+  --color-surface: #ffffff;
+  --color-muted: #5c6170;
+
   /* Brand accents: badges, charts and small highlights only */
   --color-leaf: #8cc63f;
   --color-leaf-50: #f3f9ea;
@@ -43,16 +48,49 @@
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-display: "Poppins", "Inter", ui-sans-serif, system-ui, sans-serif;
 
+  /* Type scale: display (KPI values), title (page h1), heading (card h2), body, caption. */
+  --text-display: 1.75rem;
+  --text-display--line-height: 2.25rem;
+  --text-display--font-weight: 600;
+  --text-title: 1.25rem;
+  --text-title--line-height: 1.75rem;
+  --text-heading: 0.9375rem;
+  --text-heading--line-height: 1.375rem;
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.375rem;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1rem;
+
+  /* Radius: controls 8px, cards and sheets 12px. */
+  --radius-control: 0.5rem;
+  --radius-card: 0.75rem;
+  --radius-sheet: 1rem;
+
+  /* Spacing on the 4px grid: page gutter (phone, wide), card padding, stack gap between sections. */
+  --spacing-gutter: 1rem;
+  --spacing-gutter-wide: 1.5rem;
+  --spacing-card: 1rem;
+  --spacing-stack: 1rem;
+  /* Touch target and shell chrome heights. */
+  --spacing-touch: 2.75rem;
+  --spacing-appbar: 3.5rem;
+  --spacing-tabbar: 3.75rem;
+
   --shadow-card: 0 1px 2px 0 rgb(17 19 24 / 0.05), 0 1px 3px 0 rgb(17 19 24 / 0.04);
   --shadow-pop: 0 8px 24px -4px rgb(17 19 24 / 0.16), 0 2px 6px -1px rgb(17 19 24 / 0.08);
 
   --animate-drawer-in: drawer-in 180ms ease-out;
+  --animate-sheet-in: sheet-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
   --animate-fade-in: fade-in 150ms ease-out;
   --animate-pulse-soft: pulse-soft 1.4s ease-in-out infinite;
 
   @keyframes drawer-in {
     from { transform: translateX(-100%); }
     to { transform: translateX(0); }
+  }
+  @keyframes sheet-in {
+    from { transform: translateY(100%); }
+    to { transform: translateY(0); }
   }
   @keyframes fade-in {
     from { opacity: 0; }
@@ -67,10 +105,17 @@
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
+    /* Nothing may push the page sideways on a 360px phone; wide tables scroll inside their own box. */
+    overflow-x: clip;
+  }
+
+  /* A modal sheet or drawer is open: the page behind it does not scroll. */
+  html:has(dialog[open][data-scroll-lock]) {
+    overflow: hidden;
   }
 
   body {
-    @apply bg-mist font-sans text-sm text-ink antialiased;
+    @apply bg-canvas font-sans text-sm text-ink antialiased;
     font-feature-settings: "cv11", "ss01";
   }
 
@@ -89,6 +134,11 @@
   select,
   textarea {
     @apply border-line-strong bg-white text-ink transition-colors placeholder:text-ink/45 hover:border-ink/40;
+  }
+  /* 44px tall and 16px text on phones (no iOS zoom on focus); compact on a desktop mouse. */
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]),
+  select {
+    @apply min-h-11 text-base sm:min-h-9 sm:text-sm pointer-coarse:min-h-11;
   }
   input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]):focus-visible,
   select:focus-visible,

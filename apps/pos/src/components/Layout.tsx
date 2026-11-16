@@ -1,22 +1,28 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Navigate, Outlet, useLocation, useOutletContext } from 'react-router'
-import { AppShell, EmptyState, ErrorState, FullPageState, Icon, LoadingState, roleLabel, type ShellNavItem } from '@boon/ui'
+import { AppShell, EmptyState, ErrorState, FullPageState, Icon, LoadingState, badgesQuery, roleLabel, withPrefetch, type ShellNavItem } from '@boon/ui'
 import { fetchMe, logout, meQueryKey } from '../lib/api.ts'
-import { canUsePos } from '../lib/access.ts'
+import { canUsePos, isShopStaff } from '../lib/access.ts'
 import { fetchShops, shopsQueryKey, type Shop } from '../lib/pos.ts'
+import { preloads } from '../pages.ts'
 import { NoAppAccess } from './NoAccess.tsx'
 import { ShiftCheckOut } from './ShiftCheckOut.tsx'
+import { ShopAccessRequests } from './ShopAccessRequests.tsx'
 import { StockBell } from './StockBell.tsx'
 import { setShopId, useShopId } from '../lib/shop.ts'
 
-/** Every POS page outside the till; the till's own StatusBar carries the same links. */
+/** One menu for every POS page, the till included. Badge keys match GET /api/admin/badges?app=pos. */
 export const nav: ShellNavItem[] = [
   { to: '/', label: 'Till', icon: 'till', end: true },
+  { to: '/stock', label: 'Stock', icon: 'stock', badgeKey: 'stock' },
   { to: '/sales', label: 'Sales', icon: 'receipt' },
+  { to: '/attendance', label: 'Attendance', icon: 'check', badgeKey: 'attendance', badgeDot: true },
   { to: '/day', label: 'Day close', icon: 'dayClose' },
-  { to: '/stock', label: 'Stock', icon: 'stock' },
-  { to: '/attendance', label: 'Attendance', icon: 'check' },
+  { to: '/notifications', label: 'Notifications', icon: 'bell', badgeKey: 'notifications' },
 ]
+
+/** Phone bottom bar: Till, Stock, Sales, Attendance, then More. */
+export const tabs: ShellNavItem[] = nav.slice(0, 4)
 
 /** The shop chosen on this device; available to every page under the layout. */
 export const useShop = () => useOutletContext<Shop>()
@@ -33,7 +39,18 @@ export function useSignOut() {
   })
 }
 
-function ShopPicker({ shops }: { shops: Shop[] }) {
+/** shopStaff: STAFF and STORE_STAFF, who see only their shops here and can ask for access to the others. */
+function ShopPicker({ shops, shopStaff }: { shops: Shop[]; shopStaff: boolean }) {
+  if (shops.length === 0 && shopStaff) {
+    return (
+      <div className="mx-auto max-w-2xl py-4">
+        <EmptyState heading="No shop assigned to you" icon="location">
+          Ask the owner to assign you a shop, or request access to one below.
+        </EmptyState>
+        <ShopAccessRequests />
+      </div>
+    )
+  }
   if (shops.length === 0) {
     return (
       <EmptyState heading="No shops yet" icon="location">
@@ -62,6 +79,7 @@ function ShopPicker({ shops }: { shops: Shop[] }) {
           </li>
         ))}
       </ul>
+      {shopStaff && <ShopAccessRequests />}
     </div>
   )
 }
@@ -73,6 +91,7 @@ export function Layout() {
   const shopId = useShopId()
   const shop = shops.data?.find((s) => s.id === shopId)
   const signOut = useSignOut()
+  const badges = useQuery(badgesQuery('pos', shop?.id, !!me.data && !!shop))
 
   if (me.isPending) {
     return (
@@ -95,23 +114,27 @@ export function Layout() {
     return <NoAppAccess name={me.data.name} />
   }
 
-  // The till is one full-screen billing workspace with its own status bar, so it skips the app shell.
-  if (location.pathname === '/' && shop) return <Outlet context={shop} />
+  // The till uses the same shell and menu as every page, in a compact density that keeps room for billing.
+  const onTill = location.pathname === '/' && Boolean(shop)
+  const sections = withPrefetch([{ id: 'main', items: nav }], preloads)
 
   const onAccountPage = location.pathname.startsWith('/account')
   let content
   if (onAccountPage) content = <Outlet context={shop} />
   else if (shops.isPending) content = <LoadingState label="Loading shops…" />
   else if (shops.isError) content = <ErrorState onRetry={() => shops.refetch()} />
-  else if (!shop) content = <ShopPicker shops={shops.data} />
+  else if (!shop) content = <ShopPicker shops={shops.data} shopStaff={isShopStaff(me.data)} />
   else content = <Outlet context={shop} />
 
   return (
     <AppShell
-      layout="topbar"
       appName="POS"
-      navLabel="Till"
-      sections={[{ id: 'main', items: nav }]}
+      navLabel="POS"
+      sections={sections}
+      tabs={sections[0].items.slice(0, tabs.length)}
+      badges={badges.data}
+      density={onTill ? 'compact' : 'comfortable'}
+      compactExtra={shop && <StockBell shopId={shop.id} />}
       user={{ name: me.data.name, role: `Cashier · ${roleLabel(me.data.role)}` }}
       onLogout={() => signOut.mutate()}
       loggingOut={signOut.isPending}
@@ -119,7 +142,6 @@ export function Layout() {
       topBarExtra={
         <>
           <ShiftCheckOut user={me.data} />
-          {shop && <StockBell shopId={shop.id} />}
           {shop && (
           <div className="flex min-w-0 items-center gap-1 rounded-lg bg-mist py-1 pr-1 pl-3">
             <span className="hidden max-w-40 truncate text-sm font-semibold sm:inline">{shop.name}</span>

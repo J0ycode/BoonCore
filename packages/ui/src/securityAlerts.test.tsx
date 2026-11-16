@@ -59,6 +59,7 @@ describe('notification bell helpers', () => {
   it('links each category to its ops dashboard view', () => {
     const origin = 'https://ops.test'
     expect(notificationHref({ category: 'SECURITY', kind: 'ip' }, origin)).toBe('https://ops.test/dashboard?severity=SECURITY')
+    expect(notificationHref({ category: 'APPROVAL', kind: 'shop-access' }, origin)).toBe('https://ops.test/shop-access')
     expect(notificationHref({ category: 'LOGIN', kind: 'login' }, origin)).toBe('https://ops.test/dashboard?category=auth')
     expect(notificationHref({ category: 'SALE', kind: 'pos-sale' }, origin)).toBe('https://ops.test/dashboard?category=pos')
     expect(notificationHref({ category: 'SALE', kind: 'web-order' }, origin)).toBe('https://ops.test/dashboard?category=orders')
@@ -67,9 +68,9 @@ describe('notification bell helpers', () => {
 
 describe('category chips', () => {
   it('never offers security to owners', () => {
-    expect(audienceCategories('owner')).toEqual(['SALE', 'LOGIN'])
-    expect(audienceCategories('developer')).toEqual(['SALE', 'LOGIN', 'SECURITY'])
-    expect(notificationChips('owner', { SALE: 2, LOGIN: 1 }).map((c) => c.id)).toEqual(['ALL', 'SALE', 'LOGIN'])
+    expect(audienceCategories('owner')).toEqual(['SALE', 'LOGIN', 'APPROVAL'])
+    expect(audienceCategories('developer')).toEqual(['SALE', 'LOGIN', 'SECURITY', 'APPROVAL'])
+    expect(notificationChips('owner', { SALE: 2, LOGIN: 1 }).map((c) => c.id)).toEqual(['ALL', 'SALE', 'LOGIN', 'APPROVAL'])
   })
 
   it('totals unread counts on All and ignores categories the audience cannot see', () => {
@@ -78,6 +79,7 @@ describe('category chips', () => {
       { id: 'ALL', label: 'All', unread: 3 },
       { id: 'SALE', label: 'Sales', unread: 2 },
       { id: 'LOGIN', label: 'Sign-ins', unread: 1 },
+      { id: 'APPROVAL', label: 'Approvals', unread: 0 },
     ])
   })
 
@@ -98,12 +100,13 @@ describe('device switches', () => {
 
   it('shows one switch per category with its state, security only for developers', () => {
     const owner = renderToStaticMarkup(<NotificationSwitches audience="owner" className="x" state={{ status: 'on', categories: ['SALE'] }} />)
-    expect(owner.match(/role="switch"/g)).toHaveLength(2)
+    expect(owner.match(/role="switch"/g)).toHaveLength(3)
     expect(owner).toMatch(/aria-checked="true"[^>]*>.*Sales/)
     expect(owner).toMatch(/aria-checked="false"[^>]*>.*Sign-ins/)
     expect(owner).not.toContain('Security')
+    expect(owner).toMatch(/aria-checked="false"[^>]*>.*Approvals/)
     const dev = renderToStaticMarkup(<NotificationSwitches audience="developer" className="x" state={{ status: 'off', categories: [] }} />)
-    expect(dev.match(/aria-checked="false"/g)).toHaveLength(3)
+    expect(dev.match(/aria-checked="false"/g)).toHaveLength(4)
     expect(dev).toContain('Security')
   })
 
@@ -114,8 +117,8 @@ describe('device switches', () => {
 
 describe('push prompt', () => {
   it('words the offer per audience', () => {
-    expect(pushPromptText('owner')).toBe('Get sales and sign-in notifications on this device?')
-    expect(pushPromptText('developer')).toBe('Get sales, sign-in and security notifications on this device?')
+    expect(pushPromptText('owner')).toBe('Get sales, sign-in and approval notifications on this device?')
+    expect(pushPromptText('developer')).toBe('Get sales, sign-in, approval and security notifications on this device?')
   })
 
   it('remembers a dismissal per device', () => {

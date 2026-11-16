@@ -1,23 +1,23 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { isDeveloper } from '../../lib/access.ts'
 import { fetchMe, meQueryKey } from '../../lib/api.ts'
 import {
   Badge,
+  Banner,
   Button,
-  ButtonLink,
   Card,
   EmptyState,
-  ErrorState,
   Field,
   Input,
-  LoadingState,
   Page,
   Pagination,
+  ResponsiveTable,
   Select,
-  TableScroll,
-  buttonClass,
+  Skeleton,
+  Toolbar,
+  useDebounced,
 } from '@boon/ui'
 import {
   APP_LABELS,
@@ -44,7 +44,6 @@ import {
   type ActivityRow,
   type AppTag,
   type Category,
-  type Kpi,
   type Origins,
   type Range,
   type Severity,
@@ -55,13 +54,33 @@ const exact = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle:
 const RANGE_LABELS: Record<Range, string> = { today: 'Today', '7d': 'Last 7 days', '30d': 'Last 30 days', custom: 'Custom' }
 const ROLE_LABELS: Record<string, string> = { DEVELOPER: 'Developer', OWNER: 'Owner', STORE_STAFF: 'Store staff', STAFF: 'Staff' }
 
+const actorName = (row: ActivityRow) =>
+  row.actorType === 'SYSTEM'
+    ? 'System'
+    : row.actorType === 'ANONYMOUS'
+      ? 'Not signed in'
+      : (row.actorName ?? (row.actorType === 'CUSTOMER' ? `Customer #${row.customerId}` : `Staff #${row.actorId}`))
+
+const When = ({ at }: { at: string }) => (
+  <time dateTime={at} title={exact.format(new Date(at))}>
+    {relativeTime(at)}
+  </time>
+)
+
+const AppBadge = ({ app }: { app: string }) => <Badge tone={app === 'system' ? 'neutral' : 'info'}>{APP_LABELS[app as AppTag] ?? app}</Badge>
+
+function Result({ row }: { row: ActivityRow }) {
+  return (
+    <span className="flex flex-col items-end gap-1 sm:items-start">
+      {row.ok ? <span className="text-muted">OK</span> : <span className="font-medium text-critical">Failed ({row.status})</span>}
+      {row.severity === 'SECURITY' && <Badge tone="critical">Security</Badge>}
+      {row.severity === 'WARNING' && <Badge tone="warning">Warning</Badge>}
+    </span>
+  )
+}
+
 function ActorCell({ row }: { row: ActivityRow }) {
-  const name =
-    row.actorType === 'SYSTEM'
-      ? 'System'
-      : row.actorType === 'ANONYMOUS'
-        ? 'Not signed in'
-        : (row.actorName ?? (row.actorType === 'CUSTOMER' ? `Customer #${row.customerId}` : `Staff #${row.actorId}`))
+  const name = actorName(row)
   const sub = row.actorType === 'STAFF' ? (ROLE_LABELS[row.actorRole ?? ''] ?? 'Staff') : row.actorType === 'CUSTOMER' ? 'Customer' : ''
   return (
     <div className="flex items-center gap-2">
@@ -111,6 +130,11 @@ export function OpsDashboardPage() {
   const developer = me.data ? isDeveloper(me.data) : false
 
   const set = (change: Partial<ActivityFilters>) => setParams(filtersToParams(updateFilters(filters, change)))
+  // The search box applies once typing pauses.
+  const settled = useDebounced(search.trim())
+  useEffect(() => {
+    if (settled !== (filters.q ?? '')) setParams((p) => filtersToParams(updateFilters(filtersFromParams(p), { q: settled || undefined })), { replace: true })
+  }, [settled, filters.q, setParams])
 
   const actors = useQuery({ queryKey: ['ops', 'activity', 'actors'], queryFn: fetchActors, staleTime: 5 * 60_000 })
   const feed = useQuery({
@@ -147,148 +171,121 @@ export function OpsDashboardPage() {
     <Page
       title="Ops dashboard"
       subtitle="Everything happening across the shop, admin, store, POS and ops apps. Request bodies, passwords, OTPs and secret values are never recorded."
-      secondaryActions={
-        <>
-          {developer && (
-            <ButtonLink to="/settings/audit" variant="secondary" icon="history">
-              Audit log
-            </ButtonLink>
-          )}
-          <a href={activityCsvUrl(filters)} className={buttonClass('secondary')} download>
-            Export CSV
-          </a>
-        </>
-      }
+      actions={[
+        ...(developer ? [{ label: 'Audit log', icon: 'history' as const, to: '/settings/audit' }] : []),
+        { label: 'Export CSV', icon: 'download' as const, href: activityCsvUrl(filters), download: true },
+      ]}
     >
-      <section aria-label="Totals for the selected range" className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
-        <button
-          type="button"
-          onClick={() => set({ kpi: undefined })}
-          aria-pressed={!filters.kpi}
-          className="rounded-lg border border-line bg-white p-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 aria-pressed:border-ink"
-        >
-          <span className="block text-xs text-ink/60">Total events</span>
-          <span className="block text-xl font-semibold">{kpis.data?.total ?? '–'}</span>
-        </button>
-        {KPIS.map((k: Kpi) => (
-          <button
-            key={k}
-            type="button"
-            onClick={() => set({ kpi: filters.kpi === k ? undefined : k })}
-            aria-pressed={filters.kpi === k}
-            className="rounded-lg border border-line bg-white p-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 aria-pressed:border-ink"
-          >
-            <span className="block text-xs text-ink/60">{KPI_LABELS[k]}</span>
-            <span className={`block text-xl font-semibold ${(k === 'failedLogins' || k === 'securityEvents') && kpis.data?.[k] ? 'text-red-700' : ''}`}>
-              {kpis.data?.[k] ?? '–'}
-            </span>
-          </button>
-        ))}
+      <section aria-label="Totals for the selected range" className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
+        {(['total', ...KPIS] as const).map((k) => {
+          const pressed = k === 'total' ? !filters.kpi : filters.kpi === k
+          const value = kpis.data?.[k]
+          const alarming = (k === 'failedLogins' || k === 'securityEvents') && Boolean(value)
+          return (
+            <button
+              key={k}
+              type="button"
+              onClick={() => set({ kpi: k === 'total' || filters.kpi === k ? undefined : k })}
+              aria-pressed={pressed}
+              className="min-h-11 rounded-card border border-line bg-surface p-3 text-left shadow-card transition-colors hover:border-line-strong aria-pressed:border-night aria-pressed:ring-1 aria-pressed:ring-night"
+            >
+              <span className="block text-caption font-medium text-muted">{k === 'total' ? 'Total events' : KPI_LABELS[k]}</span>
+              {kpis.isPending ? (
+                <Skeleton className="mt-1.5 h-6 w-12" />
+              ) : (
+                <span className={`mt-0.5 block text-xl font-semibold tabular-nums ${alarming ? 'text-critical' : 'text-ink'}`}>{value ?? '–'}</span>
+              )}
+            </button>
+          )
+        })}
       </section>
-      {kpis.isError && <p className="mb-2 text-sm text-red-700">Could not load the totals.</p>}
+      {kpis.isError && <Banner tone="warning">Could not load the totals.</Banner>}
 
       <Card>
-        <form
-          role="search"
-          className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
-          onSubmit={(e) => {
-            e.preventDefault()
-            set({ q: search.trim() || undefined })
+        <Toolbar
+          search={search}
+          onSearch={setSearch}
+          searchLabel="Search activity"
+          searchPlaceholder="Order number, name, action…"
+          activeFilters={[filters.range !== RANGES[0], filters.app, filters.actor, filters.category, filters.severity].filter(Boolean).length}
+          onClearFilters={() => {
+            setSearch('')
+            setParams(new URLSearchParams())
           }}
-        >
-          <Field label="Date range">
-            <Select value={filters.range} onChange={(e) => set({ range: e.target.value as Range })}>
-              {RANGES.map((r) => (
-                <option key={r} value={r}>
-                  {RANGE_LABELS[r]}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          {filters.range === 'custom' && (
-            <>
-              <Field label="From">
-                <Input type="date" value={filters.from ?? ''} onChange={(e) => set({ from: e.target.value || undefined })} />
+          filters={
+            <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+              <Field label="Date range">
+                <Select value={filters.range} onChange={(e) => set({ range: e.target.value as Range })}>
+                  {RANGES.map((r) => (
+                    <option key={r} value={r}>
+                      {RANGE_LABELS[r]}
+                    </option>
+                  ))}
+                </Select>
               </Field>
-              <Field label="To">
-                <Input type="date" value={filters.to ?? ''} onChange={(e) => set({ to: e.target.value || undefined })} />
+              {filters.range === 'custom' && (
+                <>
+                  <Field label="From">
+                    <Input type="date" value={filters.from ?? ''} onChange={(e) => set({ from: e.target.value || undefined })} />
+                  </Field>
+                  <Field label="To">
+                    <Input type="date" value={filters.to ?? ''} onChange={(e) => set({ to: e.target.value || undefined })} />
+                  </Field>
+                </>
+              )}
+              <Field label="App">
+                <Select value={filters.app ?? ''} onChange={(e) => set({ app: (e.target.value || undefined) as AppTag | undefined })}>
+                  <option value="">All apps</option>
+                  {APPS.map((a) => (
+                    <option key={a} value={a}>
+                      {APP_LABELS[a]}
+                    </option>
+                  ))}
+                </Select>
               </Field>
-            </>
-          )}
-          <Field label="App">
-            <Select value={filters.app ?? ''} onChange={(e) => set({ app: (e.target.value || undefined) as AppTag | undefined })}>
-              <option value="">All apps</option>
-              {APPS.map((a) => (
-                <option key={a} value={a}>
-                  {APP_LABELS[a]}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Who">
-            <Select value={filters.actor ?? ''} onChange={(e) => set({ actor: e.target.value || undefined })}>
-              <option value="">Everyone</option>
-              <option value="staff">All staff</option>
-              <option value="customers">Customers</option>
-              <option value="system">System</option>
-              <option value="anonymous">Not signed in</option>
-              {actors.data?.staff.map((s) => (
-                <option key={s.id} value={`staff:${s.id}`}>
-                  {s.name} ({ROLE_LABELS[s.role] ?? s.role})
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Action">
-            <Select
-              value={filters.category ?? ''}
-              onChange={(e) => set({ category: (e.target.value || undefined) as Category | undefined })}
-            >
-              <option value="">All actions</option>
-              {CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {CATEGORY_LABELS[c]}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Severity">
-            <Select
-              value={filters.severity ?? ''}
-              onChange={(e) => set({ severity: (e.target.value || undefined) as Severity | undefined })}
-            >
-              <option value="">Any severity</option>
-              {SEVERITIES.map((s) => (
-                <option key={s} value={s}>
-                  {s.charAt(0) + s.slice(1).toLowerCase()}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Search">
-            <Input
-              type="search"
-              value={search}
-              placeholder="Order number, name, action…"
-              maxLength={100}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </Field>
-          <div className="flex items-end gap-2">
-            <Button type="submit" variant="secondary" icon="search">
-              Search
-            </Button>
-            <Button
-              variant="plain"
-              onClick={() => {
-                setSearch('')
-                setParams(new URLSearchParams())
-              }}
-            >
-              Clear filters
-            </Button>
-          </div>
-        </form>
+              <Field label="Who">
+                <Select value={filters.actor ?? ''} onChange={(e) => set({ actor: e.target.value || undefined })}>
+                  <option value="">Everyone</option>
+                  <option value="staff">All staff</option>
+                  <option value="customers">Customers</option>
+                  <option value="system">System</option>
+                  <option value="anonymous">Not signed in</option>
+                  {actors.data?.staff.map((s) => (
+                    <option key={s.id} value={`staff:${s.id}`}>
+                      {s.name} ({ROLE_LABELS[s.role] ?? s.role})
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Action">
+                <Select
+                  value={filters.category ?? ''}
+                  onChange={(e) => set({ category: (e.target.value || undefined) as Category | undefined })}
+                >
+                  <option value="">All actions</option>
+                  {CATEGORIES.map((c) => (
+                    <option key={c} value={c}>
+                      {CATEGORY_LABELS[c]}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Severity">
+                <Select
+                  value={filters.severity ?? ''}
+                  onChange={(e) => set({ severity: (e.target.value || undefined) as Severity | undefined })}
+                >
+                  <option value="">Any severity</option>
+                  {SEVERITIES.map((s) => (
+                    <option key={s} value={s}>
+                      {s.charAt(0) + s.slice(1).toLowerCase()}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </div>
+          }
+        />
       </Card>
 
       <div className="my-3 flex flex-wrap items-center gap-3">
@@ -310,65 +307,51 @@ export function OpsDashboardPage() {
       </div>
 
       <Card flush>
-        {feed.isPending ? (
-          <LoadingState />
-        ) : feed.isError ? (
-          <ErrorState onRetry={() => feed.refetch()} />
-        ) : feed.data.items.length === 0 ? (
+        {feed.data?.items.length === 0 ? (
           <EmptyState heading="No activity matches these filters" />
         ) : (
-          <TableScroll label="Activity feed">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-line text-ink/60">
-                <tr>
-                  <th scope="col" className="px-4 py-2 font-medium">When</th>
-                  <th scope="col" className="px-4 py-2 font-medium">Who</th>
-                  <th scope="col" className="px-4 py-2 font-medium">App</th>
-                  <th scope="col" className="px-4 py-2 font-medium">What happened</th>
-                  <th scope="col" className="px-4 py-2 font-medium">Target</th>
-                  <th scope="col" className="px-4 py-2 font-medium">Result</th>
-                </tr>
-              </thead>
-              <tbody>
-                {feed.data.items.map((row) => (
-                  <tr key={row.id} className="border-b border-ink/5 align-top last:border-0">
-                    <td className="whitespace-nowrap px-4 py-2">
-                      <time dateTime={row.createdAt} title={exact.format(new Date(row.createdAt))}>
-                        {relativeTime(row.createdAt)}
-                      </time>
-                    </td>
-                    <td className="px-4 py-2">
-                      <ActorCell row={row} />
-                    </td>
-                    <td className="px-4 py-2">
-                      <Badge tone={row.app === 'system' ? 'neutral' : 'info'}>{APP_LABELS[row.app as AppTag] ?? row.app}</Badge>
-                    </td>
-                    <td className="px-4 py-2">
-                      <span className="block">{row.summary}</span>
-                      {row.fields.length > 0 && <span className="block text-xs text-ink/60">Fields: {row.fields.join(', ')}</span>}
-                      <span className="block font-mono text-xs text-ink/50">
-                        {row.method} {row.route}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2">
-                      <TargetCell row={row} origins={actors.data?.origins} />
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-2">
-                      <span className="flex flex-col items-start gap-1">
-                        {row.ok ? (
-                          <span className="text-ink/70">OK</span>
-                        ) : (
-                          <span className="font-medium text-red-700">Failed ({row.status})</span>
-                        )}
-                        {row.severity === 'SECURITY' && <Badge tone="critical">Security</Badge>}
-                        {row.severity === 'WARNING' && <Badge tone="warning">Warning</Badge>}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </TableScroll>
+          <ResponsiveTable
+            label="Activity feed"
+            rows={feed.data?.items}
+            rowKey={(row) => row.id}
+            loading={feed.isPending}
+            error={feed.isError}
+            onRetry={() => feed.refetch()}
+            stale={feed.isPlaceholderData}
+            columns={[
+              { id: 'when', header: 'When', className: 'whitespace-nowrap align-top', cell: (row) => <When at={row.createdAt} /> },
+              { id: 'who', header: 'Who', className: 'align-top', cell: (row) => <ActorCell row={row} /> },
+              { id: 'app', header: 'App', className: 'align-top', cell: (row) => <AppBadge app={row.app} /> },
+              {
+                id: 'what',
+                header: 'What happened',
+                className: 'align-top',
+                cell: (row) => (
+                  <>
+                    <span className="block">{row.summary}</span>
+                    {row.fields.length > 0 && <span className="block text-xs text-muted">Fields: {row.fields.join(', ')}</span>}
+                    <span className="block font-mono text-xs text-ink/50">
+                      {row.method} {row.route}
+                    </span>
+                  </>
+                ),
+              },
+              { id: 'target', header: 'Target', className: 'align-top', cell: (row) => <TargetCell row={row} origins={actors.data?.origins} /> },
+              { id: 'result', header: 'Result', className: 'whitespace-nowrap align-top', cell: (row) => <Result row={row} /> },
+            ]}
+            card={{
+              primary: (row) => row.summary,
+              secondary: (row) => (
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <When at={row.createdAt} />
+                  <span aria-hidden="true">·</span>
+                  <span>{row.actorName ?? row.actorType}</span>
+                  <AppBadge app={row.app} />
+                </span>
+              ),
+              trailing: (row) => <Result row={row} />,
+            }}
+          />
         )}
       </Card>
       {feed.data && feed.data.total > 0 && (

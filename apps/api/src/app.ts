@@ -18,6 +18,7 @@ import { adminOrdersRouter } from "./modules/admin-orders/routes.js";
 import { adminProductsRouter } from "./modules/admin-products/routes.js";
 import { adminSettingsRouter } from "./modules/admin-settings/routes.js";
 import { attendanceRouter } from "./modules/attendance/routes.js";
+import { badgesRouter } from "./modules/badges/routes.js";
 import { authRouter } from "./modules/auth/routes.js";
 import { catalogRouter } from "./modules/catalog/routes.js";
 import { publicSettingsRouter } from "./modules/credentials/routes.js";
@@ -35,6 +36,7 @@ import { purchaseBillsRouter } from "./modules/purchase-bills/routes.js";
 import { reviewsRouter } from "./modules/reviews/routes.js";
 import { notificationsRouter, publicPushRouter, securityRouter } from "./modules/security/routes.js";
 import { seoRouter } from "./modules/seo/routes.js";
+import { shopAccessRouter } from "./modules/shop-access/routes.js";
 import { posStockRouter, storeStockRouter } from "./modules/stock-requests/routes.js";
 import { labelsRouter } from "./modules/labels/routes.js";
 import { storeProductsRouter } from "./modules/store-products/routes.js";
@@ -108,6 +110,8 @@ export function createApp() {
   // Dealer bills, OCR drafts and stock-in from bills: owner and developer only (store staff never see bills).
   app.use("/api/admin/purchase-bills", requireStaff, requireRole(...access.full), purchaseBillsRouter);
   app.use("/api/admin/attendance", requireStaff, attendanceRouter);
+  app.use("/api/admin/shop-access", requireStaff, requireRole(...access.full), shopAccessRouter);
+  app.use("/api/admin/badges", requireStaff, badgesRouter);
   app.use("/api/admin/security", requireStaff, requireRole(...access.admin), securityRouter);
   // Signed out on purpose: a login page turns off this device's notifications by its endpoint (the capability).
   app.use("/api/admin/notifications/push/subscribe-by-endpoint", publicPushRouter);

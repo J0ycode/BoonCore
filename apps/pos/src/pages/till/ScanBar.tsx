@@ -38,7 +38,7 @@ export function ScanBar({
   const [notice, setNotice] = useState<string | null>(null)
   const query = useDebounced(term.trim(), 250)
   const searchKey = (q: string) => ['pos', 'search', shopId, q] as const
-  const results = useQuery({ queryKey: searchKey(query), queryFn: () => searchProducts(shopId, query), enabled: query.length >= 2 })
+  const results = useQuery({ queryKey: searchKey(query), queryFn: () => searchProducts(shopId, query), enabled: query.length >= 2, staleTime: 0 })
   const items = term.trim().length >= 2 ? (results.data?.items ?? []) : []
   const open = items.length > 0
   const activeIndex = Math.min(active, Math.max(0, items.length - 1))

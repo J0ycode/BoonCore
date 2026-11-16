@@ -102,7 +102,7 @@ const toRecord = (r: RecordRow) => ({
 
 /**
  * Where a staff member may mark attendance. STAFF: their allowed shops (lib/access.ts). STORE_STAFF: any active
- * shop or warehouse, the MAIN warehouse first.
+ * warehouse plus their allowed shops, the MAIN warehouse first.
  */
 export async function markingLocations(staff: Staff) {
   if (staff.role === "STAFF") {
@@ -111,10 +111,12 @@ export async function markingLocations(staff: Staff) {
   }
   const rows = await prisma.location.findMany({
     where: { active: true, type: { in: ["STORE", "WAREHOUSE"] } },
-    select: { id: true, name: true, code: true },
+    select: { id: true, name: true, code: true, type: true },
     orderBy: { id: "asc" },
   });
-  return [...rows.filter((l) => l.code === "MAIN"), ...rows.filter((l) => l.code !== "MAIN")];
+  const shopIds = await allowedLocationIds(staff);
+  const allowed = shopIds ? rows.filter((l) => l.type === "WAREHOUSE" || shopIds.includes(l.id)) : rows;
+  return [...allowed.filter((l) => l.code === "MAIN"), ...allowed.filter((l) => l.code !== "MAIN")].map(({ type: _type, ...l }) => l);
 }
 
 const userInfo = (id: number) =>
@@ -203,32 +205,39 @@ const initialsOf = (name: string) => {
 };
 
 /**
- * Throws 403 unless the signed-in caller may work at `locationId`. STAFF: their allowed shops. Everyone else: any
- * active shop or warehouse. Returns the location.
+ * Throws 403 unless the signed-in caller may work at `locationId`. Shops: the caller's allowed shops (STAFF and
+ * STORE_STAFF are limited). Warehouses: anyone but STAFF. Returns the location.
  */
 export async function assertKioskLocation(caller: Staff, locationId: number) {
   const location = await prisma.location.findFirst({
     where: { id: locationId, active: true, type: { in: ["STORE", "WAREHOUSE"] } },
     select: { id: true, name: true, code: true, type: true },
   });
-  const ids = location && (await allowedLocationIds(caller));
+  const ids = location && (await allowedLocationIds(caller, location.type === "STORE" ? "pos" : "inventory"));
   if (!location || (ids && !ids.includes(locationId))) throw new HttpError(403, "You do not have access to this shop");
   return location;
 }
 
-/** People who can be marked at a location: active STAFF assigned to it or to no shop (shops only), and active STORE_STAFF. */
+/**
+ * People who can be marked at a location. Shops: active STAFF and STORE_STAFF assigned to it or holding a valid access
+ * grant for it. Warehouses: active STORE_STAFF.
+ */
 export async function kioskList(caller: Staff, locationId: number) {
   const location = await assertKioskLocation(caller, locationId);
-  const staffWhere: Prisma.UserWhereInput[] =
+  const now = new Date();
+  const userWhere: Prisma.UserWhereInput =
     location.type === "STORE"
-      ? [
-          { role: "STAFF", locations: { some: { locationId } } },
-          { role: "STAFF", locations: { none: {} } },
-        ]
-      : [];
+      ? {
+          role: { in: [...MARKING_ROLES] },
+          OR: [
+            { locations: { some: { locationId } } },
+            { shopAccessRequests: { some: { locationId, status: "APPROVED", validFrom: { lte: now }, validUntil: { gt: now } } } },
+          ],
+        }
+      : { role: "STORE_STAFF" };
   const [users, settings] = await Promise.all([
     prisma.user.findMany({
-      where: { active: true, OR: [...staffWhere, { role: "STORE_STAFF" }] },
+      where: { active: true, ...userWhere },
       select: { id: true, name: true, role: true, attendancePinHash: true },
       orderBy: { name: "asc" },
     }),

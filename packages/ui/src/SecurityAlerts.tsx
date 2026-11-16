@@ -142,7 +142,7 @@ export function NotificationsBell({ audience, touch }: { audience: NotificationA
         aria-controls={panelId}
         aria-label={bellLabel(unread)}
         onClick={() => setOpen((v) => !v)}
-        className={`relative inline-flex shrink-0 items-center justify-center rounded-lg text-ink/80 hover:bg-mist ${touch ? 'size-12' : 'size-10'}`}
+        className={`relative inline-flex shrink-0 items-center justify-center rounded-lg text-ink/80 hover:bg-mist ${touch ? 'size-12' : 'size-11'}`}
       >
         <Icon name="bell" />
         {badge && (

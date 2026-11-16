@@ -5,7 +5,9 @@
   "type": "module",
   "description": "Developer dashboard pages (page speed, API, server, errors, systems, business) shared by the admin and ops apps.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./nav": "./src/nav.ts",
+    "./provider": "./src/api.tsx"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",

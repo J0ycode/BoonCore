@@ -14,8 +14,8 @@ const variants: Record<ButtonVariant, string> = {
   critical: 'bg-critical-fill text-white shadow-card hover:bg-critical-fill-hover',
 }
 const sizes: Record<ButtonSize, string> = {
-  sm: 'min-h-8 px-2.5 py-1 text-[13px]',
-  md: 'min-h-9 px-3 py-1.5 text-sm',
+  sm: 'min-h-8 px-2.5 py-1 text-[13px] pointer-coarse:min-h-11',
+  md: 'min-h-11 px-3 py-1.5 text-sm sm:min-h-9 pointer-coarse:min-h-11',
   lg: 'min-h-12 px-5 py-2.5 text-base',
 }
 
@@ -73,7 +73,7 @@ type IconButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'>
   size?: ButtonSize
 }
 
-const iconSizes: Record<ButtonSize, string> = { sm: 'size-8', md: 'size-9', lg: 'size-12' }
+const iconSizes: Record<ButtonSize, string> = { sm: 'size-8 pointer-coarse:size-11', md: 'size-11 sm:size-9 pointer-coarse:size-11', lg: 'size-12' }
 
 export function IconButton({ icon, label, variant = 'plain', size = 'md', className = '', type = 'button', ...rest }: IconButtonProps) {
   const tone = variant === 'plain' ? 'text-ink/70 hover:bg-mist hover:text-ink' : variants[variant]

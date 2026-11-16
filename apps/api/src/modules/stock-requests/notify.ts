@@ -56,6 +56,11 @@ function visible(viewerId: number, scope: Scope): Prisma.SecurityAlertWhereInput
   };
 }
 
+/** Unread stock notifications for one viewer and scope; a single indexed count for the nav badges. */
+export function countUnreadStockNotifications(viewerId: number, scope: Scope) {
+  return prisma.securityAlert.count({ where: { ...visible(viewerId, scope), reads: { none: { userId: viewerId } } } });
+}
+
 export async function listStockNotifications(viewerId: number, scope: Scope) {
   const where = visible(viewerId, scope);
   const [unread, rows] = await Promise.all([

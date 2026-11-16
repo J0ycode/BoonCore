@@ -6,12 +6,18 @@ import { SaleDeleteDialog, useCanDelete } from '../../components/SaleDeleteDialo
 import { ButtonLink, Card, DeleteButton, EmptyState, ErrorState, LoadingState, Page } from '@boon/ui'
 import { formatPaise } from '../../lib/format.ts'
 import { fieldClass } from '../../lib/forms.ts'
-import { fetchSales, formatIstTime, methodLabel, paymentMethods, todayIst, type PaymentMethod } from '../../lib/pos.ts'
+import { fetchSales, formatIstTime, methodLabel, paymentMethods, salesWindowStart, todayIst, type PaymentMethod } from '../../lib/pos.ts'
+import { isShopStaff } from '../../lib/access.ts'
+import { fetchMe, meQueryKey } from '../../lib/api.ts'
 
 export function SalesPage() {
   const shop = useShop()
   const [params, setParams] = useSearchParams()
-  const day = params.get('day') || todayIst()
+  const me = useQuery({ queryKey: meQueryKey, queryFn: fetchMe })
+  // Shop staff see the last 7 days only; an older day in the URL is clamped, as the API does.
+  const firstDay = me.data && isShopStaff(me.data) ? salesWindowStart() : undefined
+  const asked = params.get('day') || todayIst()
+  const day = firstDay && asked < firstDay ? firstDay : asked
   const q = params.get('q') ?? ''
   const method = (paymentMethods.find((m) => m.value === params.get('method'))?.value ?? '') as PaymentMethod | ''
   const returned = params.get('returned') === '1'
@@ -48,6 +54,7 @@ export function SalesPage() {
           <input
             type="date"
             value={day}
+            min={firstDay}
             max={todayIst()}
             onChange={(e) => setParam('day', e.target.value)}
             className={`${fieldClass} py-2.5 text-base`}
@@ -69,6 +76,7 @@ export function SalesPage() {
           With returns only
         </label>
       </form>
+      {firstDay && <p className="mt-2 text-sm text-ink/60">Showing the last 7 days.</p>}
       <Card flush>
         {sales.isPending && <LoadingState />}
         {sales.isError && <ErrorState onRetry={() => sales.refetch()} />}

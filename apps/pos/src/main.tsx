@@ -3,7 +3,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router'
 import { registerSW } from 'virtual:pwa-register'
-import { PwaStatus } from '@boon/ui'
+import { PwaStatus, badgesKey } from '@boon/ui'
 import { startPwa } from '@boon/ui/pwa'
 import './index.css'
 import { isUnauthorized, meQueryKey } from './lib/api.ts'
@@ -17,7 +17,8 @@ const onError = (err: unknown) => {
 
 const queryClient = new QueryClient({
   queryCache: new QueryCache({ onError }),
-  mutationCache: new MutationCache({ onError }),
+  // Any change may clear or add waiting work, so the nav badges refetch after every successful mutation.
+  mutationCache: new MutationCache({ onError, onSuccess: () => void queryClient.invalidateQueries({ queryKey: badgesKey }) }),
   defaultOptions: { queries: { staleTime: 30_000, retry: (count, err) => !isUnauthorized(err) && count < 1 } },
 })
 void queryClient.prefetchQuery(publicSettingsQuery)

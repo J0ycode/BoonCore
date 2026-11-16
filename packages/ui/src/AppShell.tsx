@@ -1,30 +1,38 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { Link, NavLink } from 'react-router'
+import { Suspense, useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { Link, useLocation } from 'react-router'
 import { Spinner } from './Button.tsx'
-import { Icon, type IconName } from './Icon.tsx'
+import { Icon } from './Icon.tsx'
+import { PageSkeleton } from './lazyPage.tsx'
+import { useDismiss } from './Menu.tsx'
+import { activeNavItem, badgeLabel, formatBadge, itemCount, moreCount, shellTitle, type BadgeCounts, type ShellNavItem, type ShellNavSection } from './nav.ts'
 import { NotificationSwitches, NotificationsBell, NotificationsPrompt } from './SecurityAlerts.tsx'
 import type { NotificationAudience } from './securityAlerts.ts'
 
-export type ShellNavItem = { to: string; label: string; icon: IconName; end?: boolean }
-export type ShellNavSection = { id: string; label?: string; items: ShellNavItem[] }
+export type { ShellNavItem, ShellNavSection } from './nav.ts'
 export type ShellUser = { name: string; role: string }
 
 type AppShellProps = {
-  /** Shown under the logo, e.g. "Store system". */
+  /** Shown beside the logo, e.g. "Store system". */
   appName: string
   /** Accessible name of the main navigation landmark. */
   navLabel: string
   sections: ShellNavSection[]
+  /** Phone bottom bar: the 4 most used destinations; a "More" tab that opens the full menu is added after them. */
+  tabs?: ShellNavItem[]
+  /** Waiting-work counts keyed by each item's badgeKey. */
+  badges?: BadgeCounts
   user: ShellUser
   onLogout: () => void
   loggingOut: boolean
   accountTo?: string
-  /** "topbar" puts large touch-sized tabs in the header (POS); "sidebar" is the default admin layout. */
-  layout?: 'sidebar' | 'topbar'
-  /** Extra controls at the right of the top bar, e.g. the POS shop switcher. */
+  /** Header controls, e.g. the POS shop switcher or the shift check-out. Phones show them at the top of the menu drawer. */
   topBarExtra?: ReactNode
+  /** Icon-sized controls that stay in the bar on every screen, e.g. a stock bell. */
+  compactExtra?: ReactNode
   /** DEVELOPER or OWNER: the notifications bell, the one-time device prompt and the user-menu switches. */
   notifications?: NotificationAudience
+  /** "compact" trims the page padding for full-screen workspaces like the till. */
+  density?: 'comfortable' | 'compact'
   children: ReactNode
 }
 
@@ -42,40 +50,77 @@ const initials = (name: string) =>
     .map((part) => part.charAt(0).toUpperCase())
     .join('')
 
-function Brand({ appName, onNavigate }: { appName: string; onNavigate?: () => void }) {
+const RAIL_KEY = 'boon.shell.rail'
+
+function Brand({ appName, onNavigate, iconOnly }: { appName: string; onNavigate?: () => void; iconOnly?: boolean }) {
   return (
-    <Link to="/" onClick={onNavigate} className="flex min-w-0 items-center gap-2.5 rounded-lg">
-      <img src="/brand/logo-dark.png" alt="Boon Baby" className="h-8 w-auto shrink-0" />
-      {/* Wraps onto two short lines rather than truncating, so names like "Website admin" stay readable beside the logo. */}
-      <span className="min-w-0 border-l border-line pl-2.5 text-[13px] leading-tight font-semibold text-balance text-ink/70">{appName}</span>
+    <Link to="/" onClick={onNavigate} aria-label={iconOnly ? `Boon Baby ${appName}, home` : undefined} className="flex min-w-0 items-center gap-2.5 rounded-lg">
+      <img src="/brand/logo-dark.png" alt={iconOnly ? '' : 'Boon Baby'} className={`h-8 shrink-0 ${iconOnly ? 'w-9 object-cover object-left' : 'w-auto'}`} />
+      {!iconOnly && <span className="min-w-0 border-l border-line pl-2.5 text-[13px] leading-tight font-semibold text-balance text-ink/70">{appName}</span>}
     </Link>
   )
 }
 
-function NavList({ sections, touch, onNavigate }: { sections: ShellNavSection[]; touch?: boolean; onNavigate?: () => void }) {
-  const headingId = useId()
-  const linkClass = ({ isActive }: { isActive: boolean }) =>
-    touch
-      ? `flex min-h-12 items-center gap-3 rounded-lg px-4 text-base font-medium ${isActive ? 'bg-night text-white' : 'text-ink hover:bg-mist'}`
-      : `flex min-h-9 items-center gap-3 rounded-lg px-3 py-1.5 text-sm ${isActive ? 'bg-mist font-semibold text-ink [&_svg]:text-night' : 'text-ink/75 hover:bg-mist/70 hover:text-ink [&_svg]:text-ink/55'}`
+/** Number pill (or dot) for waiting work; hidden at 0. The count is in the link's accessible name, so the pill is aria-hidden. */
+function CountPill({ count, dot, className = '' }: { count: number; dot?: boolean; className?: string }) {
+  const text = formatBadge(count)
+  if (!text) return null
+  if (dot) return <span aria-hidden="true" className={`size-2.5 rounded-full bg-tangerine ring-2 ring-white ${className}`} />
   return (
-    <div className="space-y-5">
-      {sections.map((section) => (
-        <div key={section.id}>
+    <span aria-hidden="true" className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-critical-fill px-1.5 text-[11px] leading-none font-semibold text-white tabular-nums ${className}`}>
+      {text}
+    </span>
+  )
+}
+
+const prefetchProps = (item: ShellNavItem) =>
+  item.prefetch ? { onPointerEnter: item.prefetch, onFocus: item.prefetch, onTouchStart: item.prefetch } : {}
+
+/** Grouped nav list. `mode` picks the drawer (touch sized), the collapsed tablet rail (icons) or the full sidebar. */
+function NavList({ sections, activeTo, badges, mode, onNavigate }: { sections: ShellNavSection[]; activeTo?: string; badges?: BadgeCounts; mode: 'drawer' | 'rail' | 'sidebar'; onNavigate?: () => void }) {
+  const headingId = useId()
+  const rail = mode === 'rail'
+  return (
+    <div className={rail ? 'space-y-3' : 'space-y-5'}>
+      {sections.map((section, index) => (
+        <div key={section.id} className={rail && index > 0 ? 'border-t border-line pt-3' : undefined}>
           {section.label && (
-            <h2 id={`${headingId}-${section.id}`} className="mb-1 px-3 font-sans text-xs font-semibold tracking-wide text-ink/60 uppercase">
+            <h2 id={`${headingId}-${section.id}`} className={rail ? 'sr-only' : 'mb-1 px-3 font-sans text-xs font-semibold tracking-wide text-ink/60 uppercase'}>
               {section.label}
             </h2>
           )}
           <ul className="space-y-0.5" aria-labelledby={section.label ? `${headingId}-${section.id}` : undefined}>
-            {section.items.map((item) => (
-              <li key={item.to}>
-                <NavLink to={item.to} end={item.end} className={linkClass} onClick={onNavigate}>
-                  <Icon name={item.icon} className={touch ? 'size-6' : 'size-[18px]'} />
-                  {item.label}
-                </NavLink>
-              </li>
-            ))}
+            {section.items.map((item) => {
+              const active = item.to === activeTo
+              const count = itemCount(item, badges)
+              const tone = active
+                ? 'bg-night/[0.06] font-semibold text-ink [&_svg]:text-night before:absolute before:inset-y-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-night'
+                : 'text-ink/75 hover:bg-mist hover:text-ink [&_svg]:text-ink/55'
+              const size = mode === 'drawer' ? 'min-h-12 px-3 text-[15px]' : rail ? 'size-11 justify-center' : 'min-h-9 px-3 text-sm pointer-coarse:min-h-11'
+              return (
+                <li key={item.to}>
+                  <Link
+                    to={item.to}
+                    aria-current={active ? 'page' : undefined}
+                    aria-label={rail || count ? badgeLabel(item, badges) : undefined}
+                    title={rail ? item.label : undefined}
+                    onClick={onNavigate}
+                    {...prefetchProps(item)}
+                    className={`relative flex items-center gap-3 rounded-lg ${size} ${tone}`}
+                  >
+                    <Icon name={item.icon} className={mode === 'drawer' ? 'size-[22px]' : 'size-[18px]'} />
+                    {rail ? (
+                      <CountPill count={count} dot={item.badgeDot} className="absolute -top-0.5 -right-0.5 h-4 min-w-4 px-1 text-[10px]" />
+                    ) : (
+                      <>
+                        <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                        <CountPill count={count} dot={item.badgeDot} />
+                      </>
+                    )}
+                  </Link>
+                </li>
+              )
+            })}
           </ul>
         </div>
       ))}
@@ -83,32 +128,15 @@ function NavList({ sections, touch, onNavigate }: { sections: ShellNavSection[];
   )
 }
 
-function UserMenu({ user, onLogout, loggingOut, accountTo, touch, notifications }: { user: ShellUser; onLogout: () => void; loggingOut: boolean; accountTo: string; touch?: boolean; notifications?: NotificationAudience }) {
+function UserMenu({ user, onLogout, loggingOut, accountTo, notifications }: { user: ShellUser; onLogout: () => void; loggingOut: boolean; accountTo: string; notifications?: NotificationAudience }) {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const menuId = useId()
+  const close = useCallback(() => setOpen(false), [])
+  useDismiss(open, close, rootRef, buttonRef)
 
-  useEffect(() => {
-    if (!open) return
-    const onPointer = (e: PointerEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false)
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setOpen(false)
-        buttonRef.current?.focus()
-      }
-    }
-    document.addEventListener('pointerdown', onPointer)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('pointerdown', onPointer)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [open])
-
-  const itemClass = `flex w-full items-center gap-2.5 rounded-md px-3 text-left text-sm hover:bg-mist disabled:opacity-50 ${touch ? 'min-h-12' : 'min-h-9'}`
+  const itemClass = 'flex min-h-11 w-full items-center gap-2.5 rounded-md px-3 text-left text-sm hover:bg-mist disabled:opacity-50 sm:min-h-9 pointer-coarse:min-h-11'
 
   return (
     <div ref={rootRef} className="relative">
@@ -118,23 +146,19 @@ function UserMenu({ user, onLogout, loggingOut, accountTo, touch, notifications 
         aria-expanded={open}
         aria-controls={menuId}
         onClick={() => setOpen((v) => !v)}
-        className={`flex items-center gap-2.5 rounded-lg px-1.5 text-left hover:bg-mist ${touch ? 'min-h-12' : 'min-h-10'}`}
+        className="flex min-h-11 items-center gap-2 rounded-lg px-1 text-left hover:bg-mist"
       >
         <span aria-hidden="true" className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-night text-xs font-semibold text-white">
           {initials(user.name)}
         </span>
-        <span className={`hidden min-w-0 ${touch ? 'xl:block' : 'sm:block'}`}>
+        <span className="hidden min-w-0 lg:block">
           <span className="block max-w-40 truncate text-[13px] leading-tight font-semibold">{user.name}</span>
           <span className="block text-xs leading-tight text-ink/60">{user.role}</span>
         </span>
-        <span className={`sr-only ${touch ? 'xl:hidden' : 'sm:hidden'}`}>Account: {user.name}</span>
-        <Icon name="chevronDown" className="size-4 text-ink/60" />
+        <span className="sr-only lg:hidden">Account: {user.name}</span>
+        <Icon name="chevronDown" className="hidden size-4 text-ink/60 sm:block" />
       </button>
-      <div
-        id={menuId}
-        hidden={!open}
-        className="absolute right-0 z-40 mt-1.5 w-60 rounded-xl border border-line bg-white p-1.5 shadow-pop"
-      >
+      <div id={menuId} hidden={!open} className="absolute right-0 z-40 mt-1.5 w-64 max-w-[calc(100vw-1.5rem)] rounded-xl border border-line bg-white p-1.5 shadow-pop">
         <div className="border-b border-line px-3 pt-1.5 pb-2.5">
           <p className="text-xs text-ink/60">Signed in as</p>
           <p className="truncate text-sm font-semibold">{user.name}</p>
@@ -142,7 +166,7 @@ function UserMenu({ user, onLogout, loggingOut, accountTo, touch, notifications 
         </div>
         <ul className="pt-1.5">
           <li>
-            <Link to={accountTo} className={itemClass} onClick={() => setOpen(false)}>
+            <Link to={accountTo} className={itemClass} onClick={close}>
               <Icon name="key" className="size-4 text-ink/60" />
               Change password
             </Link>
@@ -164,131 +188,169 @@ function UserMenu({ user, onLogout, loggingOut, accountTo, touch, notifications 
   )
 }
 
-export function AppShell({ appName, navLabel, sections, user, onLogout, loggingOut, accountTo = '/account/password', layout = 'sidebar', topBarExtra, notifications, children }: AppShellProps) {
-  const drawerRef = useRef<HTMLDialogElement>(null)
-  const touch = layout === 'topbar'
-  /* The drawer and its button disappear once the permanent nav is shown. */
-  const hideWide = 'lg:hidden'
-  const closeDrawer = () => drawerRef.current?.close()
-
-  const skipLink = (
-    <a
-      href="#main"
-      className="sr-only rounded-lg bg-white px-3 py-2 font-medium shadow-pop focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50"
-    >
-      Skip to content
-    </a>
-  )
-
-  const drawer = (
-    <dialog
-      ref={drawerRef}
-      aria-label={navLabel}
-      className={`m-0 h-dvh max-h-none w-72 max-w-[85vw] border-r border-line bg-white p-0 text-ink shadow-pop backdrop:bg-ink/45 open:animate-drawer-in print:hidden ${hideWide}`}
-    >
-      <div className="flex h-full flex-col">
-        <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
-          <Brand appName={appName} onNavigate={closeDrawer} />
-          <button
-            type="button"
-            onClick={closeDrawer}
-            aria-label="Close menu"
-            className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-ink/70 hover:bg-mist"
-          >
-            <Icon name="close" />
+/** Phone bottom bar: up to 4 tabs plus "More" (opens the drawer; its badge sums the badged items not shown as tabs). */
+export function TabBar({ tabs, sections, activeTo, badges, onMore, navLabel }: { tabs: ShellNavItem[]; sections: ShellNavSection[]; activeTo?: string; badges?: BadgeCounts; onMore: () => void; navLabel: string }) {
+  const more = moreCount(sections, tabs, badges)
+  const inMore = activeTo !== undefined && !tabs.some((t) => t.to === activeTo)
+  const cell = 'relative flex min-h-[var(--spacing-tabbar)] flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium'
+  return (
+    <nav aria-label={`${navLabel} shortcuts`} className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden print:hidden">
+      <ul className="mx-auto flex max-w-lg">
+        {tabs.map((item) => {
+          const active = item.to === activeTo
+          return (
+            <li key={item.to} className="flex flex-1">
+              <Link to={item.to} aria-current={active ? 'page' : undefined} aria-label={badgeLabel(item, badges)} {...prefetchProps(item)} className={`${cell} ${active ? 'text-night' : 'text-ink/60'}`}>
+                <span className={`relative inline-flex h-7 w-12 items-center justify-center rounded-full ${active ? 'bg-night/[0.08]' : ''}`}>
+                  <Icon name={item.icon} className="size-[22px]" />
+                  <CountPill count={itemCount(item, badges)} dot={item.badgeDot} className="absolute -top-1 right-0 h-4 min-w-4 px-1 text-[10px]" />
+                </span>
+                <span className="max-w-full truncate">{item.label}</span>
+              </Link>
+            </li>
+          )
+        })}
+        <li className="flex flex-1">
+          <button type="button" onClick={onMore} aria-label={more ? `More, ${more} to check` : 'More'} className={`${cell} ${inMore ? 'text-night' : 'text-ink/60'}`}>
+            <span className={`relative inline-flex h-7 w-12 items-center justify-center rounded-full ${inMore ? 'bg-night/[0.08]' : ''}`}>
+              <Icon name="menu" className="size-[22px]" />
+              <CountPill count={more} className="absolute -top-1 right-0 h-4 min-w-4 px-1 text-[10px]" />
+            </span>
+            More
           </button>
-        </div>
-        <nav aria-label={navLabel} className="flex-1 overflow-y-auto p-3">
-          <NavList sections={sections} touch={touch} onNavigate={closeDrawer} />
-        </nav>
-      </div>
-    </dialog>
+        </li>
+      </ul>
+    </nav>
   )
+}
 
-  const menuButton = (
-    <button
-      type="button"
-      onClick={() => drawerRef.current?.showModal()}
-      aria-label="Open menu"
-      className={`inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-ink/80 hover:bg-mist ${hideWide}`}
-    >
-      <Icon name="menu" />
-    </button>
-  )
-
-  const userMenu = <UserMenu user={user} onLogout={onLogout} loggingOut={loggingOut} accountTo={accountTo} touch={touch} notifications={notifications} />
-  const bell = notifications && <NotificationsBell audience={notifications} touch={touch} />
-  const pushPrompt = notifications && <NotificationsPrompt audience={notifications} />
-
-  if (touch) {
-    return (
-      <div className="flex min-h-screen flex-col">
-        {skipLink}
-        <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-line bg-white px-3 py-2 print:hidden">
-          {menuButton}
-          <Brand appName={appName} />
-          <nav aria-label={navLabel} className="ml-2 hidden lg:block">
-            <ul className="flex gap-1.5">
-              {sections.flatMap((s) => s.items).map((item) => (
-                <li key={item.to}>
-                  <NavLink
-                    to={item.to}
-                    end={item.end}
-                    className={({ isActive }) =>
-                      `flex min-h-12 items-center gap-2 rounded-lg px-4 text-base font-medium ${isActive ? 'bg-night text-white' : 'text-ink hover:bg-mist'}`
-                    }
-                  >
-                    <Icon name={item.icon} />
-                    {item.label}
-                  </NavLink>
-                </li>
-              ))}
-            </ul>
-          </nav>
-          <div className="ml-auto flex min-w-0 items-center gap-2">
-            {topBarExtra}
-            {bell}
-            {userMenu}
-          </div>
-        </header>
-        {drawer}
-        <main id="main" tabIndex={-1} className="min-w-0 flex-1 p-3 outline-none sm:p-4 print:p-0">
-          {pushPrompt}
-          {children}
-        </main>
-      </div>
-    )
+export function AppShell({ appName, navLabel, sections, tabs = [], badges, user, onLogout, loggingOut, accountTo = '/account/password', topBarExtra, compactExtra, notifications, density = 'comfortable', children }: AppShellProps) {
+  const drawerRef = useRef<HTMLDialogElement>(null)
+  const { pathname, search } = useLocation()
+  const allItems = sections.flatMap((s) => s.items)
+  const activeTo = activeNavItem(allItems, pathname, search)?.to
+  const { title, backTo } = shellTitle(allItems, pathname, search)
+  const [railOpen, setRailOpen] = useState(() => typeof localStorage !== 'undefined' && localStorage.getItem(RAIL_KEY) === 'open')
+  const closeDrawer = () => drawerRef.current?.close()
+  const openDrawer = () => drawerRef.current?.showModal()
+  const toggleRail = () => {
+    setRailOpen((v) => {
+      try {
+        localStorage.setItem(RAIL_KEY, v ? 'closed' : 'open')
+      } catch {
+        // Storage can be blocked (private mode); the rail still toggles for this visit.
+      }
+      return !v
+    })
   }
+  // A route change from outside the drawer (back button, a link in the page) must not leave it open.
+  useEffect(() => {
+    drawerRef.current?.close()
+  }, [pathname])
+
+  const compact = density === 'compact'
+  const userMenu = <UserMenu user={user} onLogout={onLogout} loggingOut={loggingOut} accountTo={accountTo} notifications={notifications} />
+  const bell = notifications && <NotificationsBell audience={notifications} />
+  const hasTabs = tabs.length > 0
 
   return (
-    <div className="flex min-h-screen">
-      {skipLink}
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-line bg-white lg:flex">
-        <div className="flex h-14 items-center border-b border-line px-4">
-          <Brand appName={appName} />
-        </div>
-        <nav aria-label={navLabel} className="flex-1 overflow-y-auto p-3">
-          <NavList sections={sections} />
-        </nav>
-      </aside>
-      {drawer}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-line bg-white/95 px-3 backdrop-blur sm:px-6">
-          {menuButton}
-          <div className="min-w-0 lg:hidden">
+    <div className="flex min-h-dvh" style={hasTabs ? ({ '--shell-tabbar': 'calc(var(--spacing-tabbar) + env(safe-area-inset-bottom))' } as CSSProperties) : undefined}>
+      <a href="#main" className="sr-only rounded-lg bg-white px-3 py-2 font-medium shadow-pop focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50">
+        Skip to content
+      </a>
+
+      {/* Tablet: collapsible icon rail. Desktop: the full sidebar. Phones use the drawer instead. */}
+      <aside className={`sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-line bg-surface md:flex print:hidden ${railOpen ? 'w-60' : 'w-[4.5rem] lg:w-60'}`}>
+        <div className={`flex h-14 shrink-0 items-center border-b border-line ${railOpen ? 'px-4' : 'justify-center px-2 lg:justify-start lg:px-4'}`}>
+          {!railOpen && (
+            <div className="lg:hidden">
+              <Brand appName={appName} iconOnly />
+            </div>
+          )}
+          <div className={railOpen ? 'min-w-0' : 'hidden min-w-0 lg:block'}>
             <Brand appName={appName} />
           </div>
-          <div className="ml-auto flex items-center gap-2">
-            {topBarExtra}
+        </div>
+        <nav aria-label={navLabel} className={`flex-1 overflow-y-auto ${railOpen ? 'p-3' : 'p-3 max-lg:px-3.5'}`}>
+          {!railOpen && (
+            <div className="lg:hidden">
+              <NavList sections={sections} activeTo={activeTo} badges={badges} mode="rail" />
+            </div>
+          )}
+          <div className={railOpen ? '' : 'hidden lg:block'}>
+            <NavList sections={sections} activeTo={activeTo} badges={badges} mode="sidebar" />
+          </div>
+        </nav>
+        <div className="shrink-0 border-t border-line p-2 lg:hidden">
+          <button
+            type="button"
+            onClick={toggleRail}
+            aria-expanded={railOpen}
+            aria-label={railOpen ? 'Collapse menu' : 'Expand menu'}
+            title={railOpen ? 'Collapse menu' : 'Expand menu'}
+            className={`inline-flex size-11 items-center justify-center rounded-lg text-ink/70 hover:bg-mist ${railOpen ? '' : 'mx-auto flex'}`}
+          >
+            <Icon name="rail" className="size-5" />
+          </button>
+        </div>
+      </aside>
+
+      {/* Phone drawer: the full grouped menu, with the header extras that do not fit a 360px bar. */}
+      <dialog
+        ref={drawerRef}
+        data-scroll-lock=""
+        aria-label={navLabel}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) closeDrawer()
+        }}
+        className="m-0 h-dvh max-h-none w-80 max-w-[86vw] border-r border-line bg-white p-0 text-ink shadow-pop backdrop:bg-ink/45 open:animate-drawer-in md:hidden print:hidden"
+      >
+        <div className="flex h-full flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]">
+          <div className="flex items-center justify-between gap-2 border-b border-line py-2 pr-2 pl-4">
+            <Brand appName={appName} onNavigate={closeDrawer} />
+            <button type="button" onClick={closeDrawer} aria-label="Close menu" className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-ink/70 hover:bg-mist">
+              <Icon name="close" />
+            </button>
+          </div>
+          {topBarExtra && <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">{topBarExtra}</div>}
+          <nav aria-label={navLabel} className="flex-1 overflow-y-auto overscroll-contain p-3">
+            <NavList sections={sections} activeTo={activeTo} badges={badges} mode="drawer" onNavigate={closeDrawer} />
+          </nav>
+        </div>
+      </dialog>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className={`sticky top-0 z-30 flex items-center gap-1.5 border-b border-line bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur print:hidden ${compact ? 'min-h-12 px-2 sm:px-3' : 'min-h-14 px-2 sm:px-4 lg:px-6'}`}>
+          {backTo ? (
+            <Link to={backTo} aria-label={`Back to ${title}`} className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-ink/80 hover:bg-mist md:hidden">
+              <Icon name="back" />
+            </Link>
+          ) : (
+            <button type="button" onClick={openDrawer} aria-label="Open menu" className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-ink/80 hover:bg-mist md:hidden">
+              <Icon name="menu" />
+            </button>
+          )}
+          <p className="min-w-0 flex-1 truncate text-base font-semibold text-ink md:hidden">{title ?? appName}</p>
+          <div className="hidden min-w-0 flex-1 md:block" />
+          <div className="flex shrink-0 items-center gap-1.5">
+            {topBarExtra && <div className="hidden items-center gap-2 md:flex">{topBarExtra}</div>}
+            {compactExtra}
             {bell}
             {userMenu}
           </div>
         </header>
-        <main id="main" tabIndex={-1} className="min-w-0 flex-1 px-4 py-5 outline-none sm:px-6 sm:py-6">
-          {pushPrompt}
-          {children}
+        <main
+          id="main"
+          tabIndex={-1}
+          className={`min-w-0 flex-1 outline-none print:p-0 ${compact ? 'p-2 sm:p-3' : 'px-gutter py-4 sm:py-5 lg:px-gutter-wide lg:py-6'} ${hasTabs ? 'max-md:pb-[calc(var(--shell-tabbar)+1rem)] max-md:[--shell-bottom:var(--shell-tabbar)]' : ''}`}
+        >
+          {notifications && <NotificationsPrompt audience={notifications} />}
+          {/* Route pages load as separate chunks; the shell stays put while one downloads. */}
+          <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
         </main>
       </div>
+
+      {hasTabs && <TabBar tabs={tabs} sections={sections} activeTo={activeTo} badges={badges} onMore={openDrawer} navLabel={navLabel} />}
     </div>
   )
 }

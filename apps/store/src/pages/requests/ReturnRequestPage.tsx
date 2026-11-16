@@ -26,7 +26,7 @@ export function ReturnRequestPage() {
     mutationFn: createReturnRequest,
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: stockRequestsKey })
-      navigate('/notifications', { replace: true })
+      navigate('/transfers?tab=returns', { replace: true })
     },
   })
   const valid = fromId !== '' && toId !== '' && fromId !== toId && lines.length > 0 && lines.every((l) => qtyValid(l.qty))
@@ -45,7 +45,7 @@ export function ReturnRequestPage() {
   if (locations.isError) return <ErrorState onRetry={() => locations.refetch()} />
 
   return (
-    <Page title="Ask a shop to send stock" backTo="/notifications" backLabel="Notifications">
+    <Page title="Ask a shop to send stock back" backTo="/transfers?tab=returns" backLabel="Return requests">
       <form onSubmit={onSubmit}>
         <PageLayout
           main={

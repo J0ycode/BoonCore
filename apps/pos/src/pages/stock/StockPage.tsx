@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
 import { useDeferredValue, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { Badge, Banner, Button, CameraScanButton, Card, EmptyState, ErrorState, LoadingState, Page, Pagination, Tabs } from '@boon/ui'
+import { Badge, Banner, Button, CameraScanButton, Card, EmptyState, Page, Pagination, ResponsiveTable, Tabs, Toolbar } from '@boon/ui'
 import { useShop } from '../../components/Layout.tsx'
 import { errorMessage, fieldClass } from '../../lib/forms.ts'
 import {
@@ -27,6 +27,8 @@ function StockList({ shopId, draft, onRequest }: { shopId: number; draft: Record
     queryKey: [...stockKey(shopId), 'levels', search, categoryId, lowOnly, page],
     queryFn: () => fetchShopLevels(shopId, { q: search, categoryId, lowOnly, page }),
     placeholderData: keepPreviousData,
+    // Shop stock moves with every sale; never show a cached count as current.
+    staleTime: 0,
   })
   const reset = <T,>(set: (v: T) => void) => (v: T) => {
     set(v)
@@ -34,82 +36,108 @@ function StockList({ shopId, draft, onRequest }: { shopId: number; draft: Record
   }
 
   return (
-    <div className="space-y-4">
-      <form role="search" onSubmit={(e) => e.preventDefault()} className="flex flex-wrap items-end gap-3">
-        <label className="text-sm">
-          <span className="mb-1 block font-medium">Product, SKU or barcode</span>
-          <input type="search" value={q} onChange={(e) => reset(setQ)(e.target.value)} className={`${fieldClass} w-72 py-2.5 text-base`} />
-        </label>
-        <CameraScanButton size="lg" onScan={(code) => reset(setQ)(code)} />
-        <label className="text-sm">
-          <span className="mb-1 block font-medium">Category</span>
-          <select
-            value={categoryId ?? ''}
-            onChange={(e) => reset(setCategoryId)(e.target.value ? Number(e.target.value) : undefined)}
-            className={`${fieldClass} min-h-11 py-2.5 text-base`}
-          >
-            <option value="">All</option>
-            {categories.data?.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
-          </select>
-        </label>
-        <label className="flex min-h-11 items-center gap-2 text-sm font-medium">
-          <input type="checkbox" checked={lowOnly} onChange={(e) => reset(setLowOnly)(e.target.checked)} className="size-5" />
-          Low stock only
-        </label>
-      </form>
-      <Card flush>
-        {levels.isPending && <LoadingState />}
-        {levels.isError && <ErrorState onRetry={() => levels.refetch()} />}
-        {levels.data?.items.length === 0 && (
-          <EmptyState heading="No stock found">{search || categoryId || lowOnly ? 'Nothing matches these filters.' : 'This shop has no stock on record yet.'}</EmptyState>
-        )}
-        {levels.data && levels.data.items.length > 0 && (
-          <table className="w-full text-sm" aria-busy={levels.isFetching}>
-            <thead className="border-b border-line text-left text-ink/60">
-              <tr>
-                <th scope="col" className="px-4 py-2 font-medium">Product</th>
-                <th scope="col" className="px-4 py-2 font-medium">Size</th>
-                <th scope="col" className="px-4 py-2 font-medium">SKU / barcode</th>
-                <th scope="col" className="px-4 py-2 text-right font-medium">On hand</th>
-                <th scope="col" className="px-4 py-2"><span className="sr-only">Actions</span></th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-ink/5">
-              {levels.data.items.map((level) => (
-                <tr key={level.id}>
-                  <td className="px-4 py-2">
-                    <span className="block font-medium">{level.variant.product.name}</span>
-                    <span className="block text-xs text-ink/60">{level.variant.product.category.name}</span>
-                  </td>
-                  <td className="px-4 py-2">{level.variant.label}</td>
-                  <td className="px-4 py-2 font-mono text-xs">
-                    {level.variant.sku}
-                    {level.variant.barcode && <span className="block text-ink/60">{level.variant.barcode}</span>}
-                  </td>
-                  <td className="px-4 py-2 text-right tabular-nums">
-                    <span className="font-semibold">{level.quantity}</span>
-                    {level.low && <span className="ml-2"><Badge tone="warning">Low</Badge></span>}
-                  </td>
-                  <td className="px-4 py-2 text-right">
-                    <Button
-                      size="lg"
-                      aria-label={`Request more of ${level.variant.product.name} ${level.variant.label}`}
-                      disabled={!!draft[level.variant.id]}
-                      onClick={() => onRequest(level)}
-                    >
-                      {draft[level.variant.id] ? 'Added' : 'Request'}
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </Card>
+    <Card flush>
+      <div className="border-b border-line p-4">
+        <Toolbar
+          search={q}
+          onSearch={reset(setQ)}
+          searchLabel="Search stock"
+          searchPlaceholder="Product, SKU or barcode"
+          activeFilters={(categoryId ? 1 : 0) + (lowOnly ? 1 : 0)}
+          onClearFilters={() => {
+            reset(setCategoryId)(undefined)
+            reset(setLowOnly)(false)
+          }}
+          filters={
+            <>
+              <label className="grid gap-1 text-sm sm:flex sm:items-center">
+                <span className="font-medium sm:sr-only">Category</span>
+                <select value={categoryId ?? ''} onChange={(e) => reset(setCategoryId)(e.target.value ? Number(e.target.value) : undefined)} className={fieldClass}>
+                  <option value="">All categories</option>
+                  {categories.data?.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex min-h-11 items-center gap-2 text-sm font-medium">
+                <input type="checkbox" checked={lowOnly} onChange={(e) => reset(setLowOnly)(e.target.checked)} />
+                Low stock only
+              </label>
+            </>
+          }
+          actions={<CameraScanButton onScan={(code) => reset(setQ)(code)} />}
+        />
+      </div>
+      {levels.data?.items.length === 0 ? (
+        <EmptyState heading="No stock found">{search || categoryId || lowOnly ? 'Nothing matches these filters.' : 'This shop has no stock on record yet.'}</EmptyState>
+      ) : (
+        <ResponsiveTable
+          label="Stock in this shop"
+          rows={levels.data?.items}
+          rowKey={(level) => level.id}
+          loading={levels.isPending}
+          error={levels.isError}
+          onRetry={() => levels.refetch()}
+          stale={levels.isPlaceholderData}
+          columns={[
+            {
+              id: 'product',
+              header: 'Product',
+              cell: (level) => (
+                <>
+                  <span className="block font-medium">{level.variant.product.name}</span>
+                  <span className="block text-xs text-muted">{level.variant.product.category.name}</span>
+                </>
+              ),
+            },
+            { id: 'size', header: 'Size', cell: (level) => level.variant.label },
+            {
+              id: 'sku',
+              header: 'SKU / barcode',
+              cell: (level) => (
+                <span className="font-mono text-xs">
+                  {level.variant.sku}
+                  {level.variant.barcode && <span className="block text-muted">{level.variant.barcode}</span>}
+                </span>
+              ),
+            },
+            {
+              id: 'qty',
+              header: 'On hand',
+              numeric: true,
+              cell: (level) => (
+                <>
+                  <span className="font-semibold">{level.quantity}</span>
+                  {level.low && <span className="ml-2"><Badge tone="warning">Low</Badge></span>}
+                </>
+              ),
+            },
+          ]}
+          card={{
+            primary: (level) => `${level.variant.product.name} · ${level.variant.label}`,
+            secondary: (level) => `${level.variant.sku}${level.variant.barcode ? ` · ${level.variant.barcode}` : ''}`,
+            trailing: (level) => (
+              <>
+                <span className="font-semibold">{level.quantity} on hand</span>
+                {level.low && <Badge tone="warning">Low</Badge>}
+              </>
+            ),
+          }}
+          rowActions={(level) => (
+            <Button
+              size="sm"
+              aria-label={`Request more of ${level.variant.product.name} ${level.variant.label}`}
+              disabled={!!draft[level.variant.id]}
+              onClick={() => onRequest(level)}
+            >
+              {draft[level.variant.id] ? 'Added' : 'Request'}
+            </Button>
+          )}
+          rowActionsLabel="Request"
+        />
+      )}
       {levels.data && <Pagination page={page} total={levels.data.total} pageSize={levels.data.pageSize} noun="sizes" onPage={setPage} />}
-    </div>
+    </Card>
   )
 }
 

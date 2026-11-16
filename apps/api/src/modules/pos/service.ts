@@ -198,14 +198,17 @@ export async function setFavourites(locationId: number, variantIds: number[]) {
   return listFavourites(locationId);
 }
 
-/** The customer with their last 3 paid bills (any channel) and spend after POS refunds. */
-export async function findCustomer(phone: string) {
+/**
+ * The customer with their last 3 paid bills (any channel) and spend after POS refunds. `billsSince` hides older bills
+ * from the recent list (STAFF and STORE_STAFF see the last 7 days only); the totals still cover everything.
+ */
+export async function findCustomer(phone: string, billsSince?: Date) {
   const customer = await prisma.customer.findUnique({ where: { phone }, select: { id: true, name: true, phone: true } });
   if (!customer) return null;
   const paid = { customerId: customer.id, paidAt: { not: null } } satisfies Prisma.OrderWhereInput;
   const [recent, spend, refunds, shopVisits, lastShop] = await Promise.all([
     prisma.order.findMany({
-      where: paid,
+      where: { ...paid, ...(billsSince && { createdAt: { gte: billsSince } }) },
       orderBy: { createdAt: "desc" },
       take: 3,
       select: { orderNo: true, createdAt: true, total: true, channel: true },
@@ -462,11 +465,23 @@ async function brandName() {
   return (await prisma.setting.findUnique({ where: { key: "shopName" } }))?.value || "Boon Baby";
 }
 
-/** The shop a POS sale was rung up at; 404 when there is no such sale. */
-export async function saleLocationId(orderNo: string) {
-  const sale = await prisma.posSale.findFirst({ where: { order: { orderNo, channel: "POS" } }, select: { locationId: true } });
+/** The shop a POS sale was rung up at and when; 404 when there is no such sale. */
+export async function saleRef(orderNo: string) {
+  const sale = await prisma.posSale.findFirst({
+    where: { order: { orderNo, channel: "POS" } },
+    select: { locationId: true, order: { select: { createdAt: true } } },
+  });
   if (!sale) throw new HttpError(404, "Sale not found");
-  return sale.locationId;
+  return { locationId: sale.locationId, createdAt: sale.order.createdAt };
+}
+
+/** Days of POS bills STAFF and STORE_STAFF may see: today (IST) and the 6 calendar days before. */
+export const LIMITED_SALES_DAYS = 7;
+
+/** The IST days a limited role may see bills for, as YYYY-MM-DD; IST has no daylight saving, so 24h steps are exact. */
+export function limitedSalesWindow(now = new Date()) {
+  const first = istYmd(new Date(now.getTime() - (LIMITED_SALES_DAYS - 1) * DAY_MS));
+  return { first, last: istYmd(now), start: istDateStart(first) };
 }
 
 export async function getReceipt(orderNo: string) {

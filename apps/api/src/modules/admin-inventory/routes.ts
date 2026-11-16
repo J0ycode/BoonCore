@@ -32,7 +32,7 @@ adminInventoryRouter.use((req, _res, next) => {
 });
 
 adminInventoryRouter.get("/locations", async (req, res) => {
-  res.json({ items: await inventory.listLocations(await allowedLocationIds(req.staff!)) });
+  res.json({ items: await inventory.listLocations(await allowedLocationIds(req.staff!, "inventory")) });
 });
 
 adminInventoryRouter.post("/locations", async (req, res) => {
@@ -46,8 +46,8 @@ adminInventoryRouter.put("/locations/:id", async (req, res) => {
 
 adminInventoryRouter.get("/levels", async (req, res) => {
   const query = levelsQuery.parse(req.query);
-  if (query.locationId) await assertLocationAllowed(req.staff!, query.locationId);
-  res.json(await inventory.listLevels(query, await allowedLocationIds(req.staff!)));
+  if (query.locationId) await assertLocationAllowed(req.staff!, query.locationId, "inventory");
+  res.json(await inventory.listLevels(query, await allowedLocationIds(req.staff!, "inventory")));
 });
 
 adminInventoryRouter.put("/levels/:id/threshold", async (req, res) => {
@@ -58,8 +58,8 @@ adminInventoryRouter.put("/levels/:id/threshold", async (req, res) => {
 
 adminInventoryRouter.get("/low-stock", async (req, res) => {
   const query = lowStockQuery.parse(req.query);
-  if (query.locationId) await assertLocationAllowed(req.staff!, query.locationId);
-  res.json(await inventory.listLowStock(query, await allowedLocationIds(req.staff!)));
+  if (query.locationId) await assertLocationAllowed(req.staff!, query.locationId, "inventory");
+  res.json(await inventory.listLowStock(query, await allowedLocationIds(req.staff!, "inventory")));
 });
 
 adminInventoryRouter.get("/variants", async (req, res) => {

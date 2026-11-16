@@ -13,6 +13,7 @@ const TITLES: Record<NotificationCategory, string> = {
   SECURITY: "Boon Baby security alert",
   SALE: "Boon Baby new sale",
   LOGIN: "Boon Baby staff sign-in",
+  APPROVAL: "Boon Baby approval needed",
 };
 
 type NewNotification = {
@@ -137,6 +138,14 @@ function visibleTo(viewer: Viewer, category?: NotificationCategory): Prisma.Secu
   const allowed = categoriesFor(viewer.role);
   const categories = category ? allowed.filter((c) => c === category) : allowed;
   return { category: { in: categories }, OR: [{ actorUserId: null }, { actorUserId: { not: viewer.id } }] };
+}
+
+/** Unread notification counts for the nav badges, by category (only the viewer's role's categories). */
+export async function countUnreadNotifications(viewer: Viewer) {
+  const grouped = await prisma.securityAlert.groupBy({ by: ["category"], where: { ...visibleTo(viewer), reads: { none: { userId: viewer.id } } }, _count: { _all: true } });
+  const byCategory: Partial<Record<string, number>> = {};
+  for (const g of grouped) byCategory[g.category] = g._count._all;
+  return { total: grouped.reduce((sum, g) => sum + g._count._all, 0), byCategory };
 }
 
 export async function listNotifications(viewer: Viewer, category?: NotificationCategory) {
