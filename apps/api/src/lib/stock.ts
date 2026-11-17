@@ -1,5 +1,6 @@
 import type { Prisma, StockMovementReason } from "../generated/prisma/client.js";
 import { HttpError } from "../middleware/error.js";
+import { triggerBackInStock } from "../modules/back-in-stock/service.js";
 
 /**
  * Stock rules:
@@ -91,6 +92,8 @@ export async function syncWebsiteStock(tx: Tx, variantIds: number[]): Promise<vo
     ), 0) - p."websiteReserve")
     FROM "Product" p
     WHERE p.id = v."productId" AND v.id = ANY(${ids}::int[])`;
+  // Customers waiting on a size that is back on the website get their notice queued in the same transaction.
+  await triggerBackInStock(tx, ids);
 }
 
 /** Recomputes every variant of a product, e.g. after its websiteReserve changed. */

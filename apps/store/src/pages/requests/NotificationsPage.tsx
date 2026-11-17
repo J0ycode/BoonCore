@@ -60,7 +60,7 @@ function ShopRequestCard({ req }: { req: StockRequest }) {
             <tr key={line.id} className="border-b border-ink/5 last:border-0">
               <td className="py-2">
                 <span className="block font-medium">{variantName(line.variant)}</span>
-                <span className="font-mono text-xs text-ink/60">{line.variant.sku}</span>
+                <span className="font-mono text-xs text-ink/60 [overflow-wrap:anywhere]">{line.variant.sku}</span>
               </td>
               <td className="py-2 text-right tabular-nums">{line.qty}</td>
               <td className="py-2 text-right">

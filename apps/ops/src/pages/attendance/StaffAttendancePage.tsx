@@ -8,8 +8,9 @@ import {
   ErrorState,
   LoadingState,
   Page,
-  TableScroll,
+  ResponsiveTable,
   dayLabel,
+  type AttendanceDay,
   formatHours,
   istTime,
   markedByText,
@@ -21,6 +22,10 @@ import { attendanceQueryKey, fetchStaffMonth } from '../../lib/attendance.ts'
 import { roleLabel } from '../../lib/ops.ts'
 
 const dateTime = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })
+const notes = (d: AttendanceDay) =>
+  d.record ? [d.record.note && `Staff: ${d.record.note}`, d.record.reviewNote && `Owner: ${d.record.reviewNote}`].filter(Boolean).join(' · ') : ''
+const reviewed = (d: AttendanceDay) =>
+  d.record?.reviewedAt ? `${d.record.reviewerName ?? 'Removed user'}, ${dateTime.format(new Date(d.record.reviewedAt))}` : ''
 
 export function StaffAttendancePage() {
   const id = Number(useParams().id)
@@ -91,44 +96,38 @@ export function StaffAttendancePage() {
           {days.length === 0 ? (
             <EmptyState heading="No days to show for this month" />
           ) : (
-            <TableScroll label={`Attendance for ${monthLabel(data.month)}`}>
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-line text-ink/60">
-                  <tr>
-                    <th scope="col" className="px-3 py-2 font-medium">Day</th>
-                    <th scope="col" className="px-3 py-2 font-medium">Status</th>
-                    <th scope="col" className="px-3 py-2 font-medium">In</th>
-                    <th scope="col" className="px-3 py-2 font-medium">Out</th>
-                    <th scope="col" className="px-3 py-2 font-medium">Hours</th>
-                    <th scope="col" className="px-3 py-2 font-medium">Location</th>
-                    <th scope="col" className="px-3 py-2 font-medium">Marked</th>
-                    <th scope="col" className="px-3 py-2 font-medium">Notes</th>
-                    <th scope="col" className="px-3 py-2 font-medium">Reviewed</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...days].reverse().map((d) => (
-                    <tr key={d.date} className="border-b border-ink/5 last:border-0">
-                      <td className="whitespace-nowrap px-3 py-2">{dayLabel(d.date)}</td>
-                      <td className="px-3 py-2">
-                        <AttendanceBadge status={d.status} />
-                      </td>
-                      <td className="px-3 py-2">{d.record ? istTime(d.record.checkInAt) : '—'}</td>
-                      <td className="px-3 py-2">{d.record?.checkOutAt ? istTime(d.record.checkOutAt) : '—'}</td>
-                      <td className="px-3 py-2">{d.record?.checkOutAt ? formatHours(d.record.hours) : '—'}</td>
-                      <td className="px-3 py-2">{d.record?.location.name ?? ''}</td>
-                      <td className="px-3 py-2 text-ink/70">{d.record ? markedByText(d.record) : ''}</td>
-                      <td className="px-3 py-2 text-ink/70">
-                        {d.record && [d.record.note && `Staff: ${d.record.note}`, d.record.reviewNote && `Owner: ${d.record.reviewNote}`].filter(Boolean).join(' · ')}
-                      </td>
-                      <td className="px-3 py-2 text-ink/70">
-                        {d.record?.reviewedAt ? `${d.record.reviewerName ?? 'Removed user'}, ${dateTime.format(new Date(d.record.reviewedAt))}` : ''}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </TableScroll>
+            <ResponsiveTable
+              label={`Attendance for ${monthLabel(data.month)}`}
+              rows={[...days].reverse()}
+              rowKey={(d) => d.date}
+              columns={[
+                { id: 'day', header: 'Day', className: 'whitespace-nowrap', cell: (d) => dayLabel(d.date) },
+                { id: 'status', header: 'Status', cell: (d) => <AttendanceBadge status={d.status} /> },
+                { id: 'in', header: 'In', cell: (d) => (d.record ? istTime(d.record.checkInAt) : '—') },
+                { id: 'out', header: 'Out', cell: (d) => (d.record?.checkOutAt ? istTime(d.record.checkOutAt) : '—') },
+                { id: 'hours', header: 'Hours', cell: (d) => (d.record?.checkOutAt ? formatHours(d.record.hours) : '—') },
+                { id: 'location', header: 'Location', cell: (d) => d.record?.location.name ?? '' },
+                { id: 'marked', header: 'Marked', cell: (d) => <span className="text-ink/70">{d.record ? markedByText(d.record) : ''}</span> },
+                { id: 'notes', header: 'Notes', cell: (d) => <span className="text-ink/70">{notes(d)}</span> },
+                { id: 'reviewed', header: 'Reviewed', cell: (d) => <span className="text-ink/70">{reviewed(d)}</span> },
+              ]}
+              card={{
+                primary: (d) => dayLabel(d.date),
+                secondary: (d) =>
+                  d.record
+                    ? [
+                        `${istTime(d.record.checkInAt)}–${d.record.checkOutAt ? `${istTime(d.record.checkOutAt)} (${formatHours(d.record.hours)})` : '…'}`,
+                        d.record.location.name,
+                        markedByText(d.record),
+                        notes(d),
+                        reviewed(d) && `Reviewed by ${reviewed(d)}`,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')
+                    : undefined,
+                trailing: (d) => <AttendanceBadge status={d.status} />,
+              }}
+            />
           )}
         </Card>
       )}

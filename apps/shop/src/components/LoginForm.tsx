@@ -1,7 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useState, type FormEvent } from 'react'
+import { useLocation, useSearchParams } from 'react-router'
 import { ApiError, errorMessage } from '../lib/api.ts'
-import { requestOtp, verifyOtp } from '../lib/shop.ts'
+import { usePublicSettings } from '../lib/settings.ts'
+import { googleLoginHref, requestEmailCode, requestOtp, verifyEmailCode, verifyOtp } from '../lib/shop.ts'
 
 export const MOBILE_RE = /^[6-9]\d{9}$/
 const input =
@@ -27,6 +29,151 @@ function useCountdown() {
 
 const secondsFrom = (err: unknown) =>
   err instanceof ApiError && typeof err.data.retryAfterSeconds === 'number' ? err.data.retryAfterSeconds : 0
+
+const LOGIN_ERRORS: Record<string, string> = {
+  google_failed: 'Google sign-in did not complete. Please try again or use another option.',
+  google_linked_elsewhere: 'That Google account is already linked to another Boon Baby account.',
+}
+
+function GoogleButton() {
+  const location = useLocation()
+  return (
+    <a href={googleLoginHref(`${location.pathname}${location.search}`)} className="btn-secondary btn-lg w-full gap-3">
+      <svg aria-hidden viewBox="0 0 24 24" className="size-5">
+        <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5a5.6 5.6 0 0 1-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.7z" />
+        <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3a7.2 7.2 0 0 1-10.8-3.8h-4v3.1A12 12 0 0 0 12 24z" />
+        <path fill="#FBBC05" d="M5.3 14.3a7.2 7.2 0 0 1 0-4.6V6.6h-4a12 12 0 0 0 0 10.8l4-3.1z" />
+        <path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.3 6.6l4 3.1A7.2 7.2 0 0 1 12 4.8z" />
+      </svg>
+      Continue with Google
+    </a>
+  )
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+function EmailCodeForm() {
+  const qc = useQueryClient()
+  const id = useId()
+  const [email, setEmail] = useState('')
+  const [code, setCode] = useState('')
+  const [sent, setSent] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const cooldown = useCountdown()
+
+  const send = async (e?: FormEvent) => {
+    e?.preventDefault()
+    setError(null)
+    if (!EMAIL_RE.test(email.trim())) return setError('Enter a valid email address.')
+    setBusy(true)
+    try {
+      const res = await requestEmailCode(email.trim())
+      cooldown.start(res.cooldownSeconds)
+      setSent(true)
+      setCode('')
+    } catch (err) {
+      const wait = secondsFrom(err)
+      if (wait > 0) cooldown.start(wait)
+      setError(errorMessage(err, 'Could not send the code. Please try again.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const verify = async (e: FormEvent) => {
+    e.preventDefault()
+    setError(null)
+    if (!/^\d{6}$/.test(code)) return setError('Enter the 6-digit code.')
+    setBusy(true)
+    try {
+      await verifyEmailCode(qc, email.trim(), code)
+    } catch (err) {
+      const left = err instanceof ApiError ? err.data.attemptsLeft : undefined
+      const base = errorMessage(err, 'Could not check the code. Please try again.')
+      setError(typeof left === 'number' ? `${base}. ${left} attempt${left === 1 ? '' : 's'} left.` : base)
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div>
+      {!sent ? (
+        <form onSubmit={send} noValidate className="grid gap-3">
+          <div>
+            <label htmlFor={`${id}-email`} className="label mb-0">Email</label>
+            <input id={`${id}-email`} type="email" className={input} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" maxLength={254} required />
+          </div>
+          <button type="submit" className="btn-secondary btn-lg w-full" disabled={busy || cooldown.left > 0}>
+            {busy ? 'Sending…' : cooldown.left > 0 ? `Email me a code in ${cooldown.left}s` : 'Email me a code'}
+          </button>
+        </form>
+      ) : (
+        <form onSubmit={verify} noValidate className="grid gap-3">
+          <p className="text-sm">
+            Code sent to <strong>{email.trim()}</strong>{' '}
+            <button type="button" className="font-medium text-berry-700 underline" onClick={() => { setSent(false); setError(null) }}>
+              Change
+            </button>
+          </p>
+          <div>
+            <label htmlFor={`${id}-code`} className="label mb-0">6-digit code</label>
+            <input
+              id={`${id}-code`}
+              className={`${input} tracking-[0.5em]`}
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              required
+              autoFocus
+            />
+          </div>
+          <button type="submit" className={primary} disabled={busy}>
+            {busy ? 'Checking…' : 'Verify and continue'}
+          </button>
+          <button
+            type="button"
+            onClick={() => send()}
+            disabled={busy || cooldown.left > 0}
+            className="text-sm font-medium text-ink underline disabled:text-ink/40 disabled:no-underline"
+          >
+            {cooldown.left > 0 ? `Resend code in ${cooldown.left}s` : 'Resend code'}
+          </button>
+        </form>
+      )}
+      <div aria-live="polite" className="mt-2 min-h-6 text-sm">
+        {error && <p className="text-berry-700">{error}</p>}
+      </div>
+    </div>
+  )
+}
+
+/** Google and email-code sign-in, each shown only once configured on the server. */
+function OtherLoginOptions() {
+  const { login } = usePublicSettings()
+  const [params] = useSearchParams()
+  const loginError = LOGIN_ERRORS[params.get('login_error') ?? '']
+  if (!login.google && !login.email) return null
+  return (
+    <div className="mt-6">
+      <div className="flex items-center gap-3 text-xs uppercase tracking-wide text-muted">
+        <span aria-hidden className="h-px flex-1 bg-line" />
+        or
+        <span aria-hidden className="h-px flex-1 bg-line" />
+      </div>
+      {loginError && (
+        <p role="alert" className="mt-4 text-sm text-berry-700">
+          {loginError}
+        </p>
+      )}
+      <div className="mt-4 grid gap-4">
+        {login.google && <GoogleButton />}
+        {login.email && <EmailCodeForm />}
+      </div>
+    </div>
+  )
+}
 
 export function LoginForm() {
   const qc = useQueryClient()
@@ -147,6 +294,7 @@ export function LoginForm() {
       <div aria-live="polite" className="mt-4 min-h-6 text-sm">
         {error ? <p className="text-berry-700">{error}</p> : status && <p className="text-leaf-700">{status}</p>}
       </div>
+      <OtherLoginOptions />
     </div>
   )
 }

@@ -19,6 +19,9 @@ import { adminProductsRouter } from "./modules/admin-products/routes.js";
 import { adminSettingsRouter } from "./modules/admin-settings/routes.js";
 import { attendanceRouter } from "./modules/attendance/routes.js";
 import { badgesRouter } from "./modules/badges/routes.js";
+import { adminBackInStockRouter, backInStockRouter } from "./modules/back-in-stock/routes.js";
+import { fulfilmentRouter } from "./modules/fulfilment/routes.js";
+import { refundsRouter } from "./modules/refunds/routes.js";
 import { authRouter } from "./modules/auth/routes.js";
 import { catalogRouter } from "./modules/catalog/routes.js";
 import { publicSettingsRouter } from "./modules/credentials/routes.js";
@@ -27,7 +30,6 @@ import { metricsMiddleware } from "./modules/dev/metrics.js";
 import { rumRouter } from "./modules/dev/rum.js";
 import { adminDevRouter } from "./modules/dev/routes.js";
 import { deletesRouter } from "./modules/deletes/routes.js";
-import { newsletterRouter } from "./modules/newsletter/routes.js";
 import { ordersRouter } from "./modules/orders/routes.js";
 import { opsRouter } from "./modules/ops/routes.js";
 import { paymentsRouter } from "./modules/payments/routes.js";
@@ -39,6 +41,8 @@ import { seoRouter } from "./modules/seo/routes.js";
 import { shopAccessRouter } from "./modules/shop-access/routes.js";
 import { posStockRouter, storeStockRouter } from "./modules/stock-requests/routes.js";
 import { labelsRouter } from "./modules/labels/routes.js";
+import { systemRouter } from "./modules/jobs/routes.js";
+import { storesRouter } from "./modules/stores/routes.js";
 import { storeProductsRouter } from "./modules/store-products/routes.js";
 
 export function createApp() {
@@ -86,6 +90,7 @@ export function createApp() {
   });
 
   app.use("/api/settings", publicSettingsRouter);
+  app.use("/api/stores", storesRouter);
   app.use("/api", catalogRouter);
   app.use("/api/auth", authRouter);
   // Any successful admin write (products, stock, CMS, settings, POS) clears the public read cache.
@@ -97,12 +102,19 @@ export function createApp() {
   app.use("/api/admin/labels", requireStaff, requireRole(...access.catalog), labelsRouter);
   app.use("/api/admin/inventory", requireStaff, requireRole(...access.stockView), adminInventoryRouter);
   app.use("/api/admin/orders", requireStaff, requireRole(...access.full), adminOrdersRouter);
+  // Manual refund tasks (no gateway refunds) and back-in-stock requests: owner and developer.
+  app.use("/api/admin/refunds", requireStaff, requireRole(...access.full), refundsRouter);
+  app.use("/api/admin/back-in-stock", requireStaff, requireRole(...access.full), adminBackInStockRouter);
+  // Store "Online orders": pack and ship website orders. Store staff yes, shop STAFF no.
+  app.use("/api/admin/fulfilment", requireStaff, requireRole(...access.catalog), fulfilmentRouter);
   app.use("/api/admin/settings", requireStaff, requireRole(...access.full), adminSettingsRouter);
   app.use("/api/admin/cms", requireStaff, requireRole(...access.full), adminCmsRouter);
   app.use("/api/cms", cmsRouter);
   app.use("/api/admin/dashboard", requireStaff, requireRole(...access.full), adminDashboardRouter);
   app.use("/api/admin/ops", requireStaff, requireRole(...access.full), opsRouter);
   app.use("/api/admin/activity", requireStaff, requireRole(...access.full), activityRouter);
+  // Daily email, backups and uptime: owner and developer.
+  app.use("/api/admin/system", requireStaff, requireRole(...access.full), systemRouter);
   app.use("/api/admin/dev", requireStaff, requireRole(...access.dev), adminDevRouter);
   app.use("/api/admin/pos/stock", requireStaff, requireRole(...access.pos), posStockRouter);
   app.use("/api/admin/pos", requireStaff, requireRole(...access.pos), posRouter);
@@ -118,7 +130,7 @@ export function createApp() {
   app.use("/api/admin/notifications", requireStaff, requireRole(...access.full), notificationsRouter);
   app.use("/api/admin", adminRouter);
   app.use("/api", accountRouter);
-  app.use("/api", newsletterRouter);
+  app.use("/api", backInStockRouter);
   app.use("/api", reviewsRouter);
   app.use("/api", ordersRouter);
 

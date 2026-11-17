@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Banner, Button, Card, EmptyState, ErrorState, Field, Input, LoadingState, Page, Textarea } from '@boon/ui'
+import { Banner, Button, Card, EmptyState, ErrorState, Field, Input, LoadingState, Page, StickyActionBar, Textarea } from '@boon/ui'
 import { errorMessage } from '../../components/shared.tsx'
 import {
   createVaultEntry,
@@ -324,10 +324,10 @@ function EntryForm({ initial, saving, error, onSave, onCancel }: {
         <Field label="Username"><Input autoComplete="off" spellCheck={false} value={fields.username} onChange={set('username')} /></Field>
         <Field label="Password"><Input type="password" autoComplete="new-password" value={fields.password} onChange={set('password')} /></Field>
         <Field label="Notes" className="sm:col-span-2"><Textarea rows={3} maxLength={4000} value={fields.notes} onChange={set('notes')} /></Field>
-        <div className="flex gap-2 sm:col-span-2">
-          <Button type="submit" variant="primary" loading={saving}>Save</Button>
+        <StickyActionBar className="sm:col-span-2">
           <Button onClick={onCancel}>Cancel</Button>
-        </div>
+          <Button type="submit" variant="primary" loading={saving}>Save</Button>
+        </StickyActionBar>
       </form>
     </Card>
   )

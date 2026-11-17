@@ -83,7 +83,7 @@ describe('returnValue', () => {
   it('refunds exactly what is left when everything comes back', () => {
     const picks = [
       { orderItemId: 1, qty: 2, condition: 'RESTOCK' as const },
-      { orderItemId: 2, qty: 1, condition: 'DAMAGED' as const },
+      { orderItemId: 2, qty: 1, condition: 'RESTOCK' as const },
     ]
     expect(returnValue(receipt, picks)).toBe(112_500)
     expect(returnValue(receipt, [])).toBe(0)

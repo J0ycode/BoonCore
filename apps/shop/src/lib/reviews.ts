@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { request } from './api.ts'
 
-export type Review = { id: number; rating: number; title: string | null; body: string; createdAt: string; author: string }
+export type Review = { id: number; rating: number; title: string | null; body: string; createdAt: string; author: string; verifiedBuyer?: boolean }
 export type ReviewPage = { avgRating: number | null; reviewCount: number; items: Review[]; total: number; page: number; pageCount: number }
 export type ReviewInput = { rating: number; title?: string; body: string }
 

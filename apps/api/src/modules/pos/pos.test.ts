@@ -198,7 +198,7 @@ describe("pos", () => {
     const lineA = receipt.body.items.find((i: { sku: string }) => i.sku === "pos-test-a");
     const res = await agent
       .post(`/api/admin/pos/sales/${orderNo}/returns`)
-      .send({ lines: [{ orderItemId: lineA.id, qty: 1 }], refundMethod: "CASH", reason: "Wrong size" })
+      .send({ lines: [{ orderItemId: lineA.id, qty: 1 }], refundMethod: "CASH", reason: "Wrong size", unusedConfirmed: true })
       .expect(201);
     expect(res.body.number).toMatch(/^POSR-\d{6}$/);
     expect(res.body.receipt.returns[0]).toMatchObject({ refundMethod: "CASH", refundAmount: 45_000 });
@@ -207,7 +207,7 @@ describe("pos", () => {
 
     const tooMany = await agent
       .post(`/api/admin/pos/sales/${orderNo}/returns`)
-      .send({ lines: [{ orderItemId: lineA.id, qty: 2 }], refundMethod: "CASH" });
+      .send({ lines: [{ orderItemId: lineA.id, qty: 2 }], refundMethod: "CASH", unusedConfirmed: true });
     expect(tooMany.status).toBe(409);
     expect(await levelOf(v.a, shopId)).toBe(2);
   });
@@ -334,27 +334,24 @@ describe("pos v2", () => {
     expect(ownerPos.approverId).toBeNull();
   });
 
-  it("refunds damaged lines without restocking them and records the condition", async () => {
+  it("takes back only unused items: damaged lines and an unticked confirmation are refused", async () => {
     const sold = await sale({ lines: [{ variantId: v.b, qty: 2 }], payments: [{ method: "CASH", amount: 60_000 }] }).expect(201);
     const line = await receiptLine(sold.body.orderNo, "pos-test-b");
     const before = await levelOf(v.b, shopId);
+    const url = `/api/admin/pos/sales/${sold.body.orderNo}/returns`;
+    const damaged = await agent.post(url).send({ lines: [{ orderItemId: line.id, qty: 1, condition: "DAMAGED" }], refundMethod: "CASH", unusedConfirmed: true });
+    expect(damaged.status).toBe(400);
+    const unticked = await agent.post(url).send({ lines: [{ orderItemId: line.id, qty: 1 }], refundMethod: "CASH" });
+    expect(unticked.status).toBe(400);
+    expect(await levelOf(v.b, shopId)).toBe(before);
     const res = await agent
-      .post(`/api/admin/pos/sales/${sold.body.orderNo}/returns`)
-      .send({
-        lines: [
-          { orderItemId: line.id, qty: 1, condition: "RESTOCK" },
-          { orderItemId: line.id, qty: 1, condition: "DAMAGED" },
-        ],
-        refundMethod: "CASH",
-      })
+      .post(url)
+      .send({ lines: [{ orderItemId: line.id, qty: 2, condition: "RESTOCK" }], refundMethod: "CASH", unusedConfirmed: true })
       .expect(201);
     expect(res.body.receipt.returns[0].refundAmount).toBe(60_000);
-    expect(await levelOf(v.b, shopId)).toBe(before + 1);
-    const items = await prisma.posReturnItem.findMany({ where: { return: { number: res.body.number } }, orderBy: { id: "asc" } });
-    expect(items.map((i) => [i.condition, i.qty])).toEqual([
-      ["RESTOCK", 1],
-      ["DAMAGED", 1],
-    ]);
+    expect(await levelOf(v.b, shopId)).toBe(before + 2);
+    const items = await prisma.posReturnItem.findMany({ where: { return: { number: res.body.number } } });
+    expect(items.map((i) => [i.condition, i.qty])).toEqual([["RESTOCK", 2]]);
   });
 
   it("exchanges in one step with the net amount payable or refunded", async () => {
@@ -366,6 +363,7 @@ describe("pos v2", () => {
       .send({
         lines: [{ orderItemId: lineB.id, qty: 1 }],
         refundMethod: "CASH",
+        unusedConfirmed: true,
         sale: { locationId: shopId, lines: [{ variantId: v.a, qty: 1 }], payments: [{ method: "CASH", amount: 20_000 }] },
       })
       .expect(201);
@@ -380,6 +378,7 @@ describe("pos v2", () => {
       .send({
         lines: [{ orderItemId: lineA.id, qty: 1 }],
         refundMethod: "CASH",
+        unusedConfirmed: true,
         sale: { locationId: shopId, lines: [{ variantId: v.b, qty: 1 }], payments: [] },
       })
       .expect(201);
@@ -387,5 +386,47 @@ describe("pos v2", () => {
 
     const day = await agent.get("/api/admin/pos/day").query({ locationId: shopId }).expect(200);
     expect(day.body.report.exchangeCredit).toBeGreaterThanOrEqual(60_000);
+  });
+
+  describe("3-day return rule", () => {
+    const DAY = 86_400_000;
+    const istYmd = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+    /** A one-line bill dated `days` IST days before now. */
+    const billFrom = async (days: number) => {
+      const sold = await sale({ lines: [{ variantId: v.b, qty: 1 }], payments: [{ method: "CASH", amount: 30_000 }] }).expect(201);
+      await prisma.order.update({ where: { orderNo: sold.body.orderNo }, data: { createdAt: new Date(Date.now() - days * DAY) } });
+      return { orderNo: sold.body.orderNo as string, line: await receiptLine(sold.body.orderNo, "pos-test-b") };
+    };
+    const ret = (orderItemId: number, extra: Record<string, unknown> = {}) => ({
+      lines: [{ orderItemId, qty: 1 }],
+      refundMethod: "CASH",
+      unusedConfirmed: true,
+      ...extra,
+    });
+
+    it("lets STAFF return a bill up to sale day + 3 and shows the last day on the receipt", async () => {
+      const bill = await billFrom(3);
+      const receipt = await agent.get(`/api/admin/pos/sales/${bill.orderNo}/receipt`).expect(200);
+      expect(receipt.body.returnBy).toBe(istYmd(new Date()));
+      await agent.post(`/api/admin/pos/sales/${bill.orderNo}/returns`).send(ret(bill.line.id)).expect(201);
+    });
+
+    it("refuses STAFF a return or exchange on day 4, even with an owner approval in the body", async () => {
+      const bill = await billFrom(4);
+      const before = await levelOf(v.b, shopId);
+      const late = await agent.post(`/api/admin/pos/sales/${bill.orderNo}/returns`).send(ret(bill.line.id, { approval }));
+      expect(late.status).toBe(403);
+      expect(late.body.error).toMatch(/within 3 days/);
+      const swap = await agent.post(`/api/admin/pos/sales/${bill.orderNo}/exchange`).send(
+        ret(bill.line.id, { sale: { locationId: shopId, lines: [{ variantId: v.b, qty: 1 }], payments: [] } }),
+      );
+      expect(swap.status).toBe(403);
+      expect(await levelOf(v.b, shopId)).toBe(before);
+    });
+
+    it("has no limit for the OWNER", async () => {
+      const bill = await billFrom(6);
+      await owner.post(`/api/admin/pos/sales/${bill.orderNo}/returns`).send(ret(bill.line.id)).expect(201);
+    });
   });
 });

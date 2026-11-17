@@ -2,7 +2,7 @@ import { request } from './api.ts'
 import type { SealedBlob } from './vaultCrypto.ts'
 
 export type SettingKind = 'text' | 'secret' | 'bool' | 'port' | 'cashfreeEnv' | 'phone' | 'url' | 'email' | 'verification' | 'languages'
-export type SettingGroup = 'cashfree' | 'smtp' | 'whatsapp' | 'sms' | 'brand'
+export type SettingGroup = 'cashfree' | 'smtp' | 'whatsapp' | 'sms' | 'brand' | 'google' | 'r2'
 
 /** As returned by the API: secrets never carry `value`, only `masked`. */
 export type ServiceSetting = {
@@ -20,9 +20,25 @@ export type ServiceSetting = {
 
 export const SETTING_GROUPS: { id: SettingGroup; title: string; subtitle: string; test?: 'cashfree' | 'smtp' }[] = [
   { id: 'cashfree', title: 'Cashfree payments', subtitle: 'Keys from the Cashfree dashboard. Changes apply to checkout at once.', test: 'cashfree' },
-  { id: 'smtp', title: 'Email (SMTP)', subtitle: 'Order emails. Leave the host unset to log emails instead of sending.', test: 'smtp' },
+  {
+    id: 'smtp',
+    title: 'Email (SMTP)',
+    subtitle:
+      'Staff emails (daily summary) and customer login codes; customers get no order emails. Gmail: host smtp.gmail.com, port 465, TLS on, username = the Gmail address, password = a Google App Password (Google account › Security › 2-Step Verification › App passwords). Leave the host unset to log emails instead of sending.',
+    test: 'smtp',
+  },
   { id: 'whatsapp', title: 'WhatsApp', subtitle: 'The number on the shop chat button. Cloud API fields are stored for later use.' },
   { id: 'sms', title: 'SMS', subtitle: 'Stored for a future SMS provider; not used yet.' },
+  {
+    id: 'google',
+    title: 'Google sign-in (customers)',
+    subtitle: 'OAuth client from Google Cloud Console › APIs & Services › Credentials (type: Web application). "Continue with Google" shows on the shop once both are set.',
+  },
+  {
+    id: 'r2',
+    title: 'Cloudflare R2 backups',
+    subtitle: 'An R2 API token with Object Read & Write on one bucket. Nightly backups stay off until all four are set; see Backups.',
+  },
   {
     id: 'brand',
     title: 'Brand & SEO',
@@ -42,6 +58,10 @@ export const fetchSettings = async () => (await request<{ settings: ServiceSetti
 /** null clears the database value so the server's env var applies again. */
 export const saveSettings = async (currentPassword: string, values: Record<string, string | null>) =>
   (await request<{ settings: ServiceSetting[] }>('PUT', '/ops/settings', { currentPassword, values })).settings
+/** Sends a real email; with no address the API uses the signed-in staff member's email. */
+export const sendTestEmail = (to?: string) => request<{ ok: boolean; message: string }>('POST', '/ops/settings/test-email', to ? { to } : {})
+/** Must be added to the Google OAuth client's authorised redirect URIs. */
+export const fetchGoogleRedirectUri = async () => (await request<{ googleRedirectUri: string }>('GET', '/ops/settings')).googleRedirectUri
 export const testConnection = (service: 'cashfree' | 'smtp') =>
   request<{ ok: boolean; message: string }>('POST', `/ops/settings/test/${service}`)
 

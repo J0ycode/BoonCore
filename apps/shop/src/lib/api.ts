@@ -25,6 +25,14 @@ export type ProductListItem = {
   gender: Gender
   image: ProductImage | null
   inStock: boolean
+  /** In stock but only a few pieces left across all sizes. */
+  lowStock?: boolean
+  /** Added in the last 30 days. */
+  isNew?: boolean
+  /** Among the top sellers of the last 30 days. */
+  bestSeller?: boolean
+  /** Every active size in order, for the size run. */
+  sizes?: { label: string; inStock: boolean }[]
   discountPercent: number
   /** Only present if the listing endpoint includes ratings. */
   avgRating?: number | null
@@ -56,6 +64,9 @@ export type ProductDetail = {
   price: number
   mrp: number
   discountPercent: number
+  isNew: boolean
+  bestSeller: boolean
+  lowStock: boolean
   category: { name: string; slug: string; parent: { name: string; slug: string } | null }
   images: (ProductImage & { id: number })[]
   variants: {
@@ -155,7 +166,8 @@ export const productQuery = (slug: string) =>
 
 export const useProduct = (slug: string) => useQuery(productQuery(slug))
 
-export type Customer = { id: number; name: string; phone: string; email: string | null }
+/** phone is null for accounts made by Google or an email code until a phone is added. */
+export type Customer = { id: number; name: string; phone: string | null; email: string | null }
 
 export type CartVariant = {
   id: number

@@ -2,12 +2,23 @@ import { Router } from "express";
 import { clearSession, optionalCustomerId, requireCustomer, setSession } from "../../lib/auth.js";
 import { prisma } from "../../lib/prisma.js";
 import { limitByIp, RateLimiter } from "../../lib/rateLimit.js";
-import { requestOtpBody, updateMeBody, verifyOtpBody } from "./schema.js";
+import { isProduction } from "../../lib/config.js";
+import { HttpError } from "../../middleware/error.js";
+import { EMAIL_OTP_COOLDOWN_SECONDS, requestEmailOtp, verifyEmailOtp } from "./emailOtp.js";
+import { consumeOAuthState, customerForGoogle, googleApi, OAUTH_TTL_MS, safeReturnTo, startGoogleLogin, verifyIdToken } from "./google.js";
+import { googleCallbackQuery, requestEmailOtpBody, requestOtpBody, updateMeBody, verifyEmailOtpBody, verifyOtpBody } from "./schema.js";
 import { customerSelect, OTP_COOLDOWN_SECONDS, requestOtp, verifyOtp } from "./service.js";
 
 export const otpIpLimiter = new RateLimiter(20, 3600_000);
 export const otpPhoneLimiter = new RateLimiter(5, 3600_000);
 export const verifyIpLimiter = new RateLimiter(30, 15 * 60_000);
+export const emailOtpIpLimiter = new RateLimiter(20, 3600_000);
+export const emailOtpEmailLimiter = new RateLimiter(5, 3600_000);
+export const googleStartLimiter = new RateLimiter(30, 15 * 60_000);
+
+/** Binds a Google sign-in to the browser that started it, so a stolen callback link cannot sign someone else in. */
+const OAUTH_COOKIE = "bb_oauth_state";
+const oauthCookie = { httpOnly: true, sameSite: "lax" as const, secure: isProduction, path: "/api/auth/google" };
 
 export const authRouter = Router();
 
@@ -21,7 +32,8 @@ authRouter.post("/request-otp", limitByIp(otpIpLimiter), async (req, res) => {
 
 authRouter.post("/verify-otp", limitByIp(verifyIpLimiter), async (req, res) => {
   const { phone, otp } = verifyOtpBody.parse(req.body);
-  const { tokenVersion, ...customer } = await verifyOtp(phone, otp);
+  // Signed in without a phone (Google or email-code account): a proven phone is added to that account.
+  const { tokenVersion, ...customer } = await verifyOtp(phone, otp, await optionalCustomerId(req, res));
   setSession(res, "customer", customer.id, tokenVersion);
   res.json({ customer });
 });
@@ -36,7 +48,14 @@ authRouter.get("/me", async (req, res) => {
 
 authRouter.patch("/me", requireCustomer, async (req, res) => {
   const data = updateMeBody.parse(req.body);
-  const customer = await prisma.customer.update({ where: { id: req.customerId }, data, select: customerSelect });
+  const current = await prisma.customer.findUniqueOrThrow({ where: { id: req.customerId }, select: { email: true } });
+  // A typed-in address is unproven: changing it drops the verification, so it can never be used to link accounts.
+  const emailChanged = data.email !== undefined && data.email !== current.email;
+  const customer = await prisma.customer.update({
+    where: { id: req.customerId },
+    data: { ...data, ...(emailChanged && { emailVerifiedAt: null }) },
+    select: customerSelect,
+  });
   res.json({ customer });
 });
 
@@ -46,4 +65,53 @@ authRouter.post("/logout", async (req, res) => {
   if (id) await prisma.customer.update({ where: { id }, data: { tokenVersion: { increment: 1 } } });
   clearSession(res, "customer");
   res.status(204).end();
+});
+
+authRouter.post("/email/request", limitByIp(emailOtpIpLimiter), async (req, res) => {
+  const { email } = requestEmailOtpBody.parse(req.body);
+  emailOtpEmailLimiter.consume(email);
+  await requestEmailOtp(email, req.ip ?? "unknown");
+  res.status(202).json({ ok: true, cooldownSeconds: EMAIL_OTP_COOLDOWN_SECONDS });
+});
+
+authRouter.post("/email/verify", limitByIp(verifyIpLimiter), async (req, res) => {
+  const { email, code, name } = verifyEmailOtpBody.parse(req.body);
+  const { customer: found } = await verifyEmailOtp(email, code, await optionalCustomerId(req, res), name);
+  const { tokenVersion, ...customer } = found;
+  setSession(res, "customer", customer.id, tokenVersion);
+  res.json({ customer });
+});
+
+/** Full-page navigation from the shop's "Continue with Google" link. */
+authRouter.get("/google/start", limitByIp(googleStartLimiter), async (req, res) => {
+  const { url, state } = await startGoogleLogin(safeReturnTo(req.query.returnTo), await optionalCustomerId(req, res));
+  res.cookie(OAUTH_COOKIE, state, { ...oauthCookie, maxAge: OAUTH_TTL_MS });
+  res.set("Cache-Control", "no-store").redirect(302, url);
+});
+
+authRouter.get("/google/callback", limitByIp(googleStartLimiter), async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const cookieState = req.cookies?.[OAUTH_COOKIE];
+  res.clearCookie(OAUTH_COOKIE, oauthCookie);
+  let returnTo = "/";
+  try {
+    const query = googleCallbackQuery.parse(req.query);
+    if (typeof cookieState !== "string" || cookieState !== query.state) throw new HttpError(400, "Sign-in was started in another browser");
+    const pending = await consumeOAuthState(query.state);
+    returnTo = pending.returnTo;
+    if (query.error || !query.code) throw new HttpError(400, "Google sign-in was cancelled");
+    const tokens = await googleApi.exchangeCode(query.code, pending.codeVerifier);
+    if (!tokens.id_token) throw new HttpError(401, "Google sign-in could not be verified");
+    const claims = await verifyIdToken(tokens.id_token, pending.nonce);
+    const { customer } = await customerForGoogle(claims, pending.linkCustomerId);
+    setSession(res, "customer", customer.id, customer.tokenVersion);
+    res.redirect(302, returnTo);
+  } catch (err) {
+    const status = err instanceof HttpError ? err.status : 500;
+    if (status >= 500) console.error("[auth] google callback failed", err instanceof Error ? err.message : err);
+    const reason = status === 409 ? "google_linked_elsewhere" : "google_failed";
+    const target = new URL(returnTo, "http://shop.invalid");
+    target.searchParams.set("login_error", reason);
+    res.redirect(302, `${target.pathname}${target.search}`);
+  }
 });

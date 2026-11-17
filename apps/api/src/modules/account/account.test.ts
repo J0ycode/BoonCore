@@ -125,12 +125,7 @@ describe("addresses", () => {
 });
 
 describe("newsletter", () => {
-  it("subscribes idempotently and validates email", async () => {
-    const email = "phase2-test@boonbaby.test";
-    await request(app).post("/api/newsletter").send({ email }).expect(204);
-    await request(app).post("/api/newsletter").send({ email: email.toUpperCase() }).expect(204);
-    expect(await prisma.newsletterSubscriber.count({ where: { email } })).toBe(1);
-    expect((await request(app).post("/api/newsletter").send({ email: "nope" })).status).toBe(400);
-    await prisma.newsletterSubscriber.deleteMany({ where: { email } });
+  it("is gone: the signup was removed", async () => {
+    expect((await request(app).post("/api/newsletter").send({ email: "phase2-test@boonbaby.test" })).status).toBe(404);
   });
 });

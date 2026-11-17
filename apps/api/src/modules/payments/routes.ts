@@ -5,7 +5,7 @@ import type { Prisma } from "../../generated/prisma/client.js";
 import { cashfreeConfig } from "../../lib/config.js";
 import { prisma } from "../../lib/prisma.js";
 import { HttpError } from "../../middleware/error.js";
-import { markOrderPaid, sendOrderConfirmation } from "../orders/service.js";
+import { markOrderPaid } from "../orders/service.js";
 import { logSystemActivity } from "../activity/log.js";
 import { notifyInBackground, notifyOrderPaid } from "../security/notify.js";
 import { notifyOrderPicks } from "../stock-requests/notify.js";
@@ -80,7 +80,6 @@ paymentsRouter.post("/cashfree/webhook", express.raw({ type: "*/*", limit: "1mb"
     const orderNo = parsed.data.data.order.order_id;
     notifyInBackground(() => notifyOrderPaid(orderNo));
     notifyInBackground(() => notifyOrderPicks(orderNo));
-    await sendOrderConfirmation(orderNo);
   }
   res.json({ ok: true });
 });

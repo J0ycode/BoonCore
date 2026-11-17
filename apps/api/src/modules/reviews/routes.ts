@@ -46,14 +46,30 @@ const reviewSelect = {
   title: true,
   body: true,
   createdAt: true,
+  customerId: true,
   customer: { select: { name: true } },
 } as const;
 
-const toPublic = ({ customer, ...r }: { customer: { name: string } } & Record<string, unknown>) => ({
+const toPublic = (
+  { customer, customerId, ...r }: { customer: { name: string }; customerId: number } & Record<string, unknown>,
+  verified: Set<number>,
+) => ({
   ...r,
   // First name only: reviews are public.
   author: customer.name.trim().split(/\s+/)[0],
+  verifiedBuyer: verified.has(customerId),
 });
+
+/** Of these customers, the ones with a delivered order containing the product ("Verified buyer"). One query. */
+async function verifiedBuyers(productId: number, customerIds: number[]) {
+  if (customerIds.length === 0) return new Set<number>();
+  const rows = await prisma.order.findMany({
+    where: { customerId: { in: customerIds }, status: "DELIVERED", items: { some: { productId } } },
+    distinct: ["customerId"],
+    select: { customerId: true },
+  });
+  return new Set(rows.map((r) => r.customerId));
+}
 
 export const reviewsRouter = Router();
 
@@ -71,9 +87,10 @@ reviewsRouter.get("/products/:slug/reviews", async (req, res) => {
       select: reviewSelect,
     }),
   ]);
+  const verified = await verifiedBuyers(product.id, rows.map((r) => r.customerId));
   res.json({
     ...summary,
-    items: rows.map(toPublic),
+    items: rows.map((r) => toPublic(r, verified)),
     total: summary.reviewCount,
     page,
     pageCount: Math.max(1, Math.ceil(summary.reviewCount / limit)),
@@ -100,7 +117,7 @@ reviewsRouter.post("/products/:slug/reviews", requireCustomer, async (req, res) 
       data: { productId: product.id, customerId, rating, title: title ?? null, body },
       select: reviewSelect,
     });
-    res.status(201).json({ review: toPublic(review) });
+    res.status(201).json({ review: toPublic(review, await verifiedBuyers(product.id, [customerId])) });
   } catch (err) {
     // Two simultaneous submissions: the unique index decides.
     if ((err as { code?: string }).code === "P2002") throw new HttpError(409, "You have already reviewed this product");

@@ -47,9 +47,12 @@ export type SaleInput = {
   approval?: Approval
 }
 
+/** DAMAGED stays readable on old returns; new returns take back unused, undamaged items only (RESTOCK). */
 export type ReturnCondition = 'RESTOCK' | 'DAMAGED'
 export type ReturnInput = {
-  lines: { orderItemId: number; qty: number; condition: ReturnCondition }[]
+  lines: { orderItemId: number; qty: number; condition: 'RESTOCK' }[]
+  /** The cashier ticked that every item is unused and undamaged; the API refuses the return without it. */
+  unusedConfirmed: true
   refundMethod: PaymentMethod
   refundReference?: string
   reason?: string
@@ -61,6 +64,8 @@ export type Receipt = {
   brand: string
   orderNo: string
   createdAt: string
+  /** Last IST day (YYYY-MM-DD) staff may take a return or exchange; owners have no limit. */
+  returnBy: string
   shop: Shop
   cashierName: string
   approverName: string | null

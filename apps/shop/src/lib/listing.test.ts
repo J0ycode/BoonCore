@@ -4,7 +4,7 @@ import { apiParams } from './listing.ts'
 
 describe('apiParams', () => {
   it('maps category route and filters to the API query, dropping unknown keys', () => {
-    const url = new URLSearchParams('age=M0_3,M3_6&gender=GIRL&price=500-999&sort=price-asc&page=2&junk=1')
+    const url = new URLSearchParams('age=M0_3,M3_6&gender=GIRL&price=500-999&sort=price-asc&page=2&inStock=1&junk=1')
     expect(Object.fromEntries(apiParams('category', 'baby-clothing', url))).toEqual({
       category: 'baby-clothing',
       age: 'M0_3,M3_6',
@@ -12,6 +12,7 @@ describe('apiParams', () => {
       price: '500-999',
       sort: 'price-asc',
       page: '2',
+      inStock: '1',
     })
   })
 

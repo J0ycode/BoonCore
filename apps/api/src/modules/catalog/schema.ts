@@ -27,6 +27,8 @@ export const listProductsQuery = z.object({
   price: z.enum(priceBands.map((b) => b.key) as [PriceBandKey, ...PriceBandKey[]]).optional(),
   q: z.string().trim().min(1).max(80).optional(),
   sort: z.enum(["featured", "newest", "price-asc", "price-desc"]).default("featured"),
+  /** "1": only products with at least one size in stock. */
+  inStock: z.enum(["1"]).optional().transform((v) => v === "1"),
   page: z.coerce.number().int().min(1).max(1000).default(1),
   limit: z.coerce.number().int().min(1).max(48).default(24),
 });

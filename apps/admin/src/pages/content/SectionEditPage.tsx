@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { CheckboxField, fieldClass, ImageField, MarkdownField, TextField } from '../../components/cms/fields.tsx'
-import { Banner as Notice, Button, Card, DeleteDialog, ErrorState, LoadingState, Page } from '@boon/ui'
+import { Banner as Notice, Button, Card, DeleteDialog, ErrorState, LoadingState, Page, StickyActionBar } from '@boon/ui'
 import {
   cmsKeys,
   deleteSection,
@@ -167,7 +167,7 @@ function SectionForm({ id, initial }: { id?: number; initial: Form }) {
           {form.type === 'RICH_TEXT' && <MarkdownField label="Text" value={rich.body} onChange={(v) => setConfig('RICH_TEXT', { body: v })} />}
         </Card>
 
-        <div className="flex flex-wrap justify-between gap-2">
+        <StickyActionBar>
           {id ? (
             <>
               <Button variant="critical" loading={remove.isPending} loadingLabel="Deleting…" onClick={() => setRemoving(true)}>
@@ -185,13 +185,11 @@ function SectionForm({ id, initial }: { id?: number; initial: Form }) {
                 }}
               />
             </>
-          ) : (
-            <span />
-          )}
+          ) : null}
           <Button type="submit" variant="primary" loading={save.isPending}>
             Save
           </Button>
-        </div>
+        </StickyActionBar>
       </form>
     </Page>
   )

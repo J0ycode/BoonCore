@@ -113,7 +113,7 @@ export function needsOwnerApproval(lines: BillLine[], totals: BillTotals, settin
 
 // ---- Returns ----
 
-export type ReturnPick = { orderItemId: number; qty: number; condition: ReturnCondition }
+export type ReturnPick = { orderItemId: number; qty: number; condition: Extract<ReturnCondition, 'RESTOCK'> }
 
 export const remainingQty = (item: Receipt['items'][number]) => item.qty - item.returnedQty
 

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { CheckboxField, MarkdownField, TextField } from '../../components/cms/fields.tsx'
-import { Banner as Notice, Button, Card, DeleteDialog, ErrorState, LoadingState, Page, PageLayout } from '@boon/ui'
+import { Banner as Notice, Button, Card, DeleteDialog, ErrorState, LoadingState, Page, PageLayout, StickyActionBar } from '@boon/ui'
 import { type CmsPageInput, cmsKeys, deleteCmsPage, fetchCmsPage, saveCmsPage, slugify } from '../../lib/cms.ts'
 
 const empty: CmsPageInput = { title: '', slug: '', body: '', seoTitle: '', seoDescription: '', isPublished: false }
@@ -87,32 +87,32 @@ function PageForm({ id, initial }: { id?: number; initial: CmsPageInput }) {
                   <TextField label="Meta description" maxLength={170} value={form.seoDescription} onChange={(v) => set('seoDescription', v)} />
                 </div>
               </Card>
-              <div className="flex flex-wrap justify-between gap-2">
-                {id && (
-                  <>
-                    <Button variant="critical" loading={remove.isPending} loadingLabel="Deleting…" onClick={() => setRemoving(true)}>
-                      Delete
-                    </Button>
-                    <DeleteDialog
-                      open={removing}
-                      onClose={() => setRemoving(false)}
-                      title="Delete this page"
-                      credentials={false}
-                      consequences={<p>The page is removed from the website for good.</p>}
-                      actionLabel="Delete page"
-                      onConfirm={async () => {
-                        await remove.mutateAsync()
-                      }}
-                    />
-                  </>
-                )}
-                <Button type="submit" variant="primary" loading={save.isPending}>
-                  Save
-                </Button>
-              </div>
             </>
           }
         />
+        <StickyActionBar>
+          {id && (
+            <>
+              <Button variant="critical" loading={remove.isPending} loadingLabel="Deleting…" onClick={() => setRemoving(true)}>
+                Delete
+              </Button>
+              <DeleteDialog
+                open={removing}
+                onClose={() => setRemoving(false)}
+                title="Delete this page"
+                credentials={false}
+                consequences={<p>The page is removed from the website for good.</p>}
+                actionLabel="Delete page"
+                onConfirm={async () => {
+                  await remove.mutateAsync()
+                }}
+              />
+            </>
+          )}
+          <Button type="submit" variant="primary" loading={save.isPending}>
+            Save
+          </Button>
+        </StickyActionBar>
       </form>
     </Page>
   )

@@ -23,6 +23,10 @@ export const router = createBrowserRouter([
       { path: 'attendance/staff/:id', element: <P.StaffAttendancePage /> },
       { path: 'shop-access', element: <P.ShopAccessPage /> },
       { path: 'settings/pos', element: <P.PosSettingsPage /> },
+      // Owner and developer (the API allows access.full).
+      { path: 'settings/daily-email', element: <P.DailyEmailPage /> },
+      { path: 'settings/backups', element: <P.BackupsPage /> },
+      { path: 'settings/uptime', element: <P.UptimePage /> },
       {
         // Roles, settings & security and the developer dashboard are DEVELOPER only (the API enforces the same).
         element: <RequireAccess allowed={isDeveloper} />,

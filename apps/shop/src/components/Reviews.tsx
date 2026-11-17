@@ -135,6 +135,9 @@ export function Reviews({ slug }: { slug: string }) {
                 <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-ink/80">{r.body}</p>
                 <p className="mt-2 text-xs text-muted">
                   {r.author} · <time dateTime={r.createdAt}>{formatDate(r.createdAt)}</time>
+                  {r.verifiedBuyer && (
+                    <span className="ml-2 inline-flex items-center rounded-pill bg-leaf-50 px-2 py-0.5 font-semibold text-leaf-700">Verified buyer</span>
+                  )}
                 </p>
               </li>
             ))}

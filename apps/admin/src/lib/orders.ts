@@ -76,6 +76,9 @@ export type Order = {
   deliveryFee: number
   total: number
   couponCode: string | null
+  giftWrap: boolean
+  giftWrapFee: number
+  giftNote: string | null
   paidAt: string | null
   cancelledReason: string | null
   internalNote: string | null
@@ -94,6 +97,8 @@ export type Order = {
   events: { id: number; status: OrderStatus; createdAt: string }[]
   shipment: { courier: string; trackingNo: string | null; trackingUrl: string | null; shippedAt: string } | null
   invoice: { id: number; number: string; issuedAt: string } | null
+  /** Manual refunds owed on this order (see the Refunds page). */
+  refundTasks: { id: number; amount: number; reason: string; status: 'TODO' | 'DONE'; method: string | null; reference: string | null; doneAt: string | null; createdAt: string }[]
   messageLogs: MessageLog[]
   nextStatuses: OrderStatus[]
 }
@@ -145,6 +150,8 @@ export const createInvoice = async (orderNo: string) =>
 
 /** Same-origin URL; the staff cookie authorises the download. */
 export const invoicePdfUrl = (orderNo: string) => `/api/admin${orderPath(orderNo)}/invoice.pdf`
+/** Address, items and gift note, no prices: goes in the parcel. Same PDF as the store pack screen. */
+export const packingSlipUrl = (orderNo: string) => `/api/admin/fulfilment/${encodeURIComponent(orderNo)}/packing-slip.pdf`
 
 export const statusLabels: Record<OrderStatus, string> = {
   PENDING_PAYMENT: 'Awaiting payment',

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
-import { Badge, Banner, Button, Card, Dialog, EmptyState, ErrorState, Field, Input, LoadingState, Page, Select, TableScroll, Tabs } from '@boon/ui'
+import { Badge, Banner, Button, Card, Dialog, EmptyState, Field, Input, Page, ResponsiveTable, Select, Tabs, type Column } from '@boon/ui'
 import { errorMessage } from '../../components/shared.tsx'
 import { formatDateTime } from '../../lib/format.ts'
 import { roleLabel } from '../../lib/ops.ts'
@@ -24,9 +24,6 @@ const VIEWS: { id: ShopAccessView; label: string }[] = [
   { id: 'history', label: 'History' },
 ]
 
-const th = 'px-4 py-2 font-medium'
-const td = 'px-4 py-2 align-top'
-
 export function ShopAccessPage() {
   const [view, setView] = useState<ShopAccessView>('pending')
   const [action, setAction] = useState<Action | null>(null)
@@ -40,83 +37,34 @@ export function ShopAccessPage() {
     >
       <Card flush>
         <Tabs label="Requests" items={VIEWS} value={view} onChange={setView} />
-        {list.isPending ? (
-          <LoadingState />
-        ) : list.isError ? (
-          <ErrorState onRetry={() => list.refetch()} />
-        ) : items.length === 0 ? (
+        {list.data && items.length === 0 ? (
           <EmptyState heading={view === 'pending' ? 'No requests waiting' : view === 'active' ? 'No one has extra shop access now' : 'No requests yet'} icon="check" />
         ) : (
-          <TableScroll label={VIEWS.find((v) => v.id === view)!.label}>
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-line text-ink/60">
-                <tr>
-                  <th scope="col" className={th}>Who</th>
-                  <th scope="col" className={th}>Shop</th>
-                  {view === 'pending' && <th scope="col" className={th}>Assigned shops</th>}
-                  <th scope="col" className={th}>Reason</th>
-                  <th scope="col" className={th}>{view === 'pending' ? 'Asked for' : 'Access'}</th>
-                  <th scope="col" className={th}>{view === 'pending' ? 'Asked at' : 'Decided'}</th>
-                  {view !== 'history' && <th scope="col" className={th}><span className="sr-only">Actions</span></th>}
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((r) => (
-                  <tr key={r.id} className="border-b border-ink/5 last:border-0">
-                    <td className={td}>
-                      <span className="block font-medium">{r.user.name}</span>
-                      <span className="text-ink/60">{roleLabel(r.user.role)}</span>
-                    </td>
-                    <td className={td}>{r.location.name}</td>
-                    {view === 'pending' && (
-                      <td className={td}>{r.assignedShops.map((s) => s.name).join(', ') || <span className="text-ink/50">None</span>}</td>
-                    )}
-                    <td className={`${td} max-w-64 break-words`}>
-                      {r.note}
-                      {r.decisionNote && <span className="mt-1 block text-ink/60">Reply: {r.decisionNote}</span>}
-                    </td>
-                    <td className={td}>
-                      {view === 'pending' ? (
-                        durationText(r.requestedHours)
-                      ) : (
-                        <>
-                          {view === 'history' && <Badge tone={historyTone(historyLabel(r))}>{historyLabel(r)}</Badge>}
-                          {r.validUntil && r.status !== 'DENIED' && <span className="block text-ink/60">Until {formatDateTime(r.validUntil)}</span>}
-                        </>
-                      )}
-                    </td>
-                    <td className={td}>
-                      {view === 'pending' ? (
-                        formatDateTime(r.createdAt)
-                      ) : (
-                        <>
-                          {r.decidedAt ? `${formatDateTime(r.decidedAt)}${r.decidedBy ? ` by ${r.decidedBy}` : ''}` : <span className="text-ink/50">Not decided</span>}
-                          {r.revokedAt && <span className="block text-ink/60">Revoked {formatDateTime(r.revokedAt)}{r.revokedBy ? ` by ${r.revokedBy}` : ''}</span>}
-                        </>
-                      )}
-                    </td>
-                    {view === 'pending' && (
-                      <td className={`${td} text-right whitespace-nowrap`}>
-                        <Button variant="primary" size="sm" onClick={() => setAction({ kind: 'approve', item: r })} aria-label={`Approve ${r.user.name} at ${r.location.name}`}>
-                          Approve
-                        </Button>{' '}
-                        <Button variant="critical" size="sm" onClick={() => setAction({ kind: 'deny', item: r })} aria-label={`Deny ${r.user.name} at ${r.location.name}`}>
-                          Deny
-                        </Button>
-                      </td>
-                    )}
-                    {view === 'active' && (
-                      <td className={`${td} text-right`}>
-                        <Button variant="critical" size="sm" onClick={() => setAction({ kind: 'revoke', item: r })} aria-label={`Revoke ${r.user.name} at ${r.location.name}`}>
-                          Revoke
-                        </Button>
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </TableScroll>
+          <ResponsiveTable
+            label={VIEWS.find((v) => v.id === view)!.label}
+            rows={list.data}
+            rowKey={(r) => r.id}
+            loading={list.isPending}
+            error={list.isError}
+            onRetry={() => list.refetch()}
+            columns={columns(view)}
+            card={{
+              primary: (r) => `${r.user.name} · ${r.location.name}`,
+              secondary: (r) =>
+                [
+                  roleLabel(r.user.role),
+                  view === 'pending' ? `Assigned: ${r.assignedShops.map((s) => s.name).join(', ') || 'none'}` : null,
+                  r.note,
+                  r.decisionNote && `Reply: ${r.decisionNote}`,
+                  view === 'pending' ? `${durationText(r.requestedHours)} · asked ${formatDateTime(r.createdAt)}` : decidedText(r),
+                ]
+                  .filter(Boolean)
+                  .join(' · '),
+              trailing: (r) => (view === 'pending' ? undefined : <AccessCell view={view} item={r} />),
+            }}
+            rowActionsLabel="Actions"
+            rowActions={view === 'history' ? undefined : (r) => <RowActions view={view} item={r} onAction={setAction} />}
+          />
         )}
       </Card>
       {action && <DecisionDialog key={`${action.kind}-${action.item.id}`} action={action} onClose={() => setAction(null)} />}
@@ -126,6 +74,94 @@ export function ShopAccessPage() {
 
 const historyTone = (label: string) =>
   label === 'Active' ? 'success' : label === 'Denied' || label === 'Revoked' ? 'critical' : 'neutral'
+
+const decidedText = (r: ShopAccessRequest) =>
+  [
+    r.decidedAt ? `${formatDateTime(r.decidedAt)}${r.decidedBy ? ` by ${r.decidedBy}` : ''}` : 'Not decided',
+    r.revokedAt && `Revoked ${formatDateTime(r.revokedAt)}${r.revokedBy ? ` by ${r.revokedBy}` : ''}`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+
+function AccessCell({ view, item: r }: { view: ShopAccessView; item: ShopAccessRequest }) {
+  return (
+    <>
+      {view === 'history' && <Badge tone={historyTone(historyLabel(r))}>{historyLabel(r)}</Badge>}
+      {r.validUntil && r.status !== 'DENIED' && <span className="block text-ink/60">Until {formatDateTime(r.validUntil)}</span>}
+    </>
+  )
+}
+
+function RowActions({ view, item: r, onAction }: { view: ShopAccessView; item: ShopAccessRequest; onAction: (a: Action) => void }) {
+  if (view === 'active') {
+    return (
+      <Button variant="critical" size="sm" onClick={() => onAction({ kind: 'revoke', item: r })} aria-label={`Revoke ${r.user.name} at ${r.location.name}`}>
+        Revoke
+      </Button>
+    )
+  }
+  return (
+    <div className="flex flex-col items-stretch gap-1 sm:flex-row sm:justify-end">
+      <Button variant="primary" size="sm" onClick={() => onAction({ kind: 'approve', item: r })} aria-label={`Approve ${r.user.name} at ${r.location.name}`}>
+        Approve
+      </Button>
+      <Button variant="critical" size="sm" onClick={() => onAction({ kind: 'deny', item: r })} aria-label={`Deny ${r.user.name} at ${r.location.name}`}>
+        Deny
+      </Button>
+    </div>
+  )
+}
+
+function columns(view: ShopAccessView): Column<ShopAccessRequest>[] {
+  return [
+    {
+      id: 'who',
+      header: 'Who',
+      className: 'align-top',
+      cell: (r) => (
+        <>
+          <span className="block font-medium">{r.user.name}</span>
+          <span className="text-ink/60">{roleLabel(r.user.role)}</span>
+        </>
+      ),
+    },
+    { id: 'shop', header: 'Shop', className: 'align-top', cell: (r) => r.location.name },
+    ...(view === 'pending'
+      ? [{ id: 'assigned', header: 'Assigned shops', className: 'align-top', cell: (r: ShopAccessRequest) => r.assignedShops.map((s) => s.name).join(', ') || <span className="text-ink/50">None</span> }]
+      : []),
+    {
+      id: 'reason',
+      header: 'Reason',
+      className: 'max-w-64 break-words align-top',
+      cell: (r) => (
+        <>
+          {r.note}
+          {r.decisionNote && <span className="mt-1 block text-ink/60">Reply: {r.decisionNote}</span>}
+        </>
+      ),
+    },
+    {
+      id: 'access',
+      header: view === 'pending' ? 'Asked for' : 'Access',
+      className: 'align-top',
+      cell: (r) => (view === 'pending' ? durationText(r.requestedHours) : <AccessCell view={view} item={r} />),
+    },
+    {
+      id: 'when',
+      header: view === 'pending' ? 'Asked at' : 'Decided',
+      className: 'align-top',
+      cell: (r) =>
+        view === 'pending' ? (
+          formatDateTime(r.createdAt)
+        ) : (
+          <>
+            {r.decidedAt ? `${formatDateTime(r.decidedAt)}${r.decidedBy ? ` by ${r.decidedBy}` : ''}` : <span className="text-ink/50">Not decided</span>}
+            {r.revokedAt && <span className="block text-ink/60">Revoked {formatDateTime(r.revokedAt)}{r.revokedBy ? ` by ${r.revokedBy}` : ''}</span>}
+          </>
+        ),
+    },
+  ]
+}
 
 const HOURS = Array.from({ length: 12 }, (_, i) => i + 1)
 

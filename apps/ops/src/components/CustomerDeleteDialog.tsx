@@ -18,7 +18,7 @@ const choices: DeleteChoice[] = [
 const restockOption = { defaultOn: true, help: 'For deleted orders that had not been cancelled or expired. Only used when orders are deleted.' }
 
 export function CustomerDeleteDialog({ customer, onClose, onDeleted }: {
-  customer: { id: number; name: string; phone: string } | null
+  customer: { id: number; name: string; phone: string | null } | null
   onClose: () => void
   onDeleted: (result: CustomerDeleteResult) => void
 }) {
@@ -48,7 +48,8 @@ export function CustomerDeleteDialog({ customer, onClose, onDeleted }: {
       title={title}
       choices={hasOrders ? choices : undefined}
       restock={hasOrders ? restockOption : undefined}
-      confirmText={p.highImpact ? customer.phone : undefined}
+      // Accounts without a phone (Google or email-code login) confirm with customer-<id>, as the API expects.
+      confirmText={p.highImpact ? (customer.phone ?? `customer-${customer.id}`) : undefined}
       warnings={p.paidOrders > 0 ? [`${p.paidOrders} of their orders were paid. Deleting orders does not refund anyone — refund online payments in Cashfree.`] : []}
       consequences={
         hasOrders ? (

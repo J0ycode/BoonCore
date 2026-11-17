@@ -61,12 +61,14 @@ export const returnBody = z.object({
       z.object({
         orderItemId: positiveId,
         qty: z.number().int().min(1).max(999),
-        /** DAMAGED lines are refunded and recorded but never put back into sellable stock. */
-        condition: z.enum(["RESTOCK", "DAMAGED"]).default("RESTOCK"),
+        /** Only unused, undamaged items are taken back, and they go back into stock. Old DAMAGED rows stay readable. */
+        condition: z.literal("RESTOCK", { error: "Damaged items cannot be returned" }).default("RESTOCK"),
       }),
     )
     .min(1)
     .max(200),
+  /** The cashier ticked that every item is unused and undamaged. */
+  unusedConfirmed: z.literal(true, { error: "Confirm the items are unused and undamaged" }),
   refundMethod: method,
   refundReference: optionalText(80),
   reason: optionalText(200),

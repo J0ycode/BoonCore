@@ -10,10 +10,12 @@ export type Location = {
   type: LocationType
   address: string | null
   phone: string | null
+  /** Public shop page address: www.boonbaby.in/stores/<slug>. */
+  slug: string | null
   active: boolean
   createdAt: string
 }
-export type LocationInput = Pick<Location, 'name' | 'code' | 'type' | 'address' | 'phone' | 'active'>
+export type LocationInput = Pick<Location, 'name' | 'code' | 'type' | 'address' | 'phone' | 'slug' | 'active'>
 export type LocationRef = { id: number; name: string; code: string }
 
 export type VariantRef = { id: number; sku: string; label: string; product: { id: number; name: string } }

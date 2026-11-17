@@ -14,6 +14,8 @@ export const pages = {
   changePassword: lazyPage(() => import('./pages/account/ChangePasswordPage.tsx'), 'ChangePasswordPage'),
   orderDetail: lazyPage(() => import('./pages/orders/OrderDetailPage.tsx'), 'OrderDetailPage'),
   orders: lazyPage(() => import('./pages/orders/OrdersListPage.tsx'), 'OrdersListPage'),
+  refunds: lazyPage(() => import('./pages/orders/RefundsPage.tsx'), 'RefundsPage'),
+  backInStock: lazyPage(() => import('./pages/orders/BackInStockPage.tsx'), 'BackInStockPage'),
   settings: lazyPage(() => import('./pages/settings/SettingsPage.tsx'), 'SettingsPage'),
   productEdit: lazyPage(() => import('./pages/products/ProductEditPage.tsx'), 'ProductEditPage'),
   products: lazyPage(() => import('./pages/products/ProductsListPage.tsx'), 'ProductsListPage'),
@@ -28,6 +30,8 @@ export const pages = {
 /** Nav path to the chunk it opens. */
 export const preloads: Record<string, () => unknown> = {
   '/orders': pages.orders.preload,
+  '/refunds': pages.refunds.preload,
+  '/back-in-stock': pages.backInStock.preload,
   '/products': pages.products.preload,
   '/otp-requests': pages.otp.preload,
   '/settings': pages.settings.preload,

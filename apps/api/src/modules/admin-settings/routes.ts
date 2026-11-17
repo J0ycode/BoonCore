@@ -6,7 +6,19 @@ import { TEMPLATE_KEYS, TEMPLATE_MAX_LENGTH } from "./templates.js";
 
 const keyParam = z.object({ key: z.enum(TEMPLATE_KEYS) });
 const templateBody = z.object({ body: z.string().trim().min(1).max(TEMPLATE_MAX_LENGTH) });
-const settingsBody = z.object({ shopName: z.string().trim().min(1).max(80), phone: indianPhone });
+const settingsBody = z
+  .object({
+    shopName: z.string().trim().min(1).max(80),
+    phone: indianPhone,
+    /** Paise; 0 = free gift wrap. */
+    giftWrapFee: z.number().int().min(0).max(100_000).optional(),
+    deliveryDaysMin: z.number().int().min(0).max(60).optional(),
+    deliveryDaysMax: z.number().int().min(0).max(60).optional(),
+  })
+  .refine((b) => b.deliveryDaysMin === undefined || b.deliveryDaysMax === undefined || b.deliveryDaysMin <= b.deliveryDaysMax, {
+    message: "The fastest delivery cannot be later than the slowest",
+    path: ["deliveryDaysMax"],
+  });
 
 /** Mounted at /api/admin/settings behind requireStaff (see app.ts). Contract: docs/contracts/phase4-5.md. */
 export const adminSettingsRouter = Router();

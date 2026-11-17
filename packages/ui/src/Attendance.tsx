@@ -9,6 +9,7 @@ import {
   monthTotals,
   shiftMonth,
   statusText,
+  type AttendanceDay,
   type DayStatus,
   type MyAttendance,
 } from './attendance.ts'
@@ -18,7 +19,7 @@ import { Button } from './Button.tsx'
 import { Card } from './Card.tsx'
 import { Field, Input, Select } from './Form.tsx'
 import { Banner, ErrorState, LoadingState } from './States.tsx'
-import { TableScroll } from './Table.tsx'
+import { ResponsiveTable } from './DataTable.tsx'
 
 const tones: Record<DayStatus, BadgeTone> = {
   APPROVED: 'success',
@@ -32,6 +33,8 @@ const tones: Record<DayStatus, BadgeTone> = {
 export function AttendanceBadge({ status }: { status: DayStatus }) {
   return statusText[status] ? <Badge tone={tones[status]}>{statusText[status]}</Badge> : null
 }
+
+const whereNote = (d: AttendanceDay) => (d.record ? [d.record.location.name, d.record.reviewNote].filter(Boolean).join(' · ') : '')
 
 type AttendancePortalProps = {
   month: string
@@ -179,36 +182,29 @@ export function AttendancePortal(props: AttendancePortalProps) {
         {shown.length === 0 ? (
           <p className="text-sm text-ink/70">No days to show for this month yet.</p>
         ) : (
-          <TableScroll label={`Attendance for ${monthLabel(data.month)}`}>
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-ink/70">
-                  <th scope="col" className="py-2 pr-3 font-medium">Day</th>
-                  <th scope="col" className="py-2 pr-3 font-medium">Status</th>
-                  <th scope="col" className="py-2 pr-3 font-medium">In</th>
-                  <th scope="col" className="py-2 pr-3 font-medium">Out</th>
-                  <th scope="col" className="py-2 pr-3 font-medium">Hours</th>
-                  <th scope="col" className="py-2 font-medium">Where / note</th>
-                </tr>
-              </thead>
-              <tbody>
-                {shown.map((d) => (
-                  <tr key={d.date} className="border-t border-line">
-                    <td className="py-2 pr-3 whitespace-nowrap">{dayLabel(d.date)}</td>
-                    <td className="py-2 pr-3">
-                      <AttendanceBadge status={d.status} />
-                    </td>
-                    <td className="py-2 pr-3">{d.record ? istTime(d.record.checkInAt) : '—'}</td>
-                    <td className="py-2 pr-3">{d.record?.checkOutAt ? istTime(d.record.checkOutAt) : '—'}</td>
-                    <td className="py-2 pr-3">{d.record?.checkOutAt ? formatHours(d.record.hours) : '—'}</td>
-                    <td className="py-2 text-ink/70">
-                      {d.record && [d.record.location.name, d.record.reviewNote].filter(Boolean).join(' · ')}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </TableScroll>
+          <ResponsiveTable
+            label={`Attendance for ${monthLabel(data.month)}`}
+            rows={shown}
+            rowKey={(d) => d.date}
+            columns={[
+              { id: 'day', header: 'Day', cell: (d) => <span className="whitespace-nowrap">{dayLabel(d.date)}</span> },
+              { id: 'status', header: 'Status', cell: (d) => <AttendanceBadge status={d.status} /> },
+              { id: 'in', header: 'In', cell: (d) => (d.record ? istTime(d.record.checkInAt) : '—') },
+              { id: 'out', header: 'Out', cell: (d) => (d.record?.checkOutAt ? istTime(d.record.checkOutAt) : '—') },
+              { id: 'hours', header: 'Hours', cell: (d) => (d.record?.checkOutAt ? formatHours(d.record.hours) : '—') },
+              { id: 'where', header: 'Where / note', cell: (d) => <span className="text-ink/70">{whereNote(d)}</span> },
+            ]}
+            card={{
+              primary: (d) => dayLabel(d.date),
+              secondary: (d) =>
+                d.record
+                  ? [`${istTime(d.record.checkInAt)}–${d.record.checkOutAt ? istTime(d.record.checkOutAt) : '…'}`, d.record.checkOutAt ? formatHours(d.record.hours) : '', whereNote(d)]
+                      .filter(Boolean)
+                      .join(' · ')
+                  : undefined,
+              trailing: (d) => <AttendanceBadge status={d.status} />,
+            }}
+          />
         )}
         <p className="mt-3 text-xs text-ink/60">Weekly offs and holidays are not tracked, so a past day without a check-in shows as absent.</p>
       </Card>

@@ -31,6 +31,9 @@ const securityNav: ShellNavItem[] = [
   { to: '/settings', label: 'Service keys', icon: 'settings', end: true },
   { to: '/settings/vault', label: 'Hosting vault', icon: 'key' },
   { to: '/settings/pos', label: 'POS settings', icon: 'till' },
+  { to: '/settings/daily-email', label: 'Daily email', icon: 'bell' },
+  { to: '/settings/backups', label: 'Backups', icon: 'download' },
+  { to: '/settings/uptime', label: 'Uptime', icon: 'check' },
   { to: '/settings/audit', label: 'Audit log', icon: 'history' },
 ]
 

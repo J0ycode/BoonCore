@@ -4,6 +4,7 @@ import { prisma } from "../../lib/prisma.js";
 import { nextNumber } from "../../lib/sequence.js";
 import { applyStockChange, MAIN_LOCATION_CODE, syncLocationWebsiteStock } from "../../lib/stock.js";
 import { HttpError } from "../../middleware/error.js";
+import { resolveLocationSlug } from "../stores/service.js";
 import { notifyInBackground } from "../security/notify.js";
 import { notifyTransferReceived, notifyTransferSent } from "../stock-requests/notify.js";
 import type {
@@ -63,7 +64,7 @@ export function listLocations(ids: number[] | null = null) {
 
 export async function createLocation(data: z.infer<typeof locationBody>) {
   try {
-    return await prisma.location.create({ data });
+    return await prisma.location.create({ data: { ...data, slug: await resolveLocationSlug(data) } });
   } catch (err) {
     if (isUniqueViolation(err)) throw new HttpError(409, "A location with this code already exists");
     throw err;
@@ -71,7 +72,7 @@ export async function createLocation(data: z.infer<typeof locationBody>) {
 }
 
 export async function updateLocation(id: number, data: z.infer<typeof locationBody>) {
-  const existing = await prisma.location.findUnique({ where: { id }, select: { code: true, type: true, active: true } });
+  const existing = await prisma.location.findUnique({ where: { id }, select: { code: true, type: true, active: true, slug: true } });
   if (!existing) throw new HttpError(404, "Location not found");
   if (existing.code === MAIN_LOCATION_CODE && (data.code !== MAIN_LOCATION_CODE || !data.active)) {
     throw new HttpError(409, "The main store room cannot be renamed or deactivated");
@@ -79,9 +80,11 @@ export async function updateLocation(id: number, data: z.infer<typeof locationBo
   if (existing.type === "ONLINE") {
     throw new HttpError(409, "The website location is no longer used: the website sells pooled stock from the store and shops");
   }
+  // No slug in the request (older forms) keeps the current one, so a rename never breaks a shared /stores link.
+  const slug = data.slug === undefined && existing.slug ? existing.slug : await resolveLocationSlug(data, id);
   try {
     return await prisma.$transaction(async (tx) => {
-      const updated = await tx.location.update({ where: { id }, data });
+      const updated = await tx.location.update({ where: { id }, data: { ...data, slug } });
       // Only active locations count towards website stock.
       if (existing.active !== data.active) await syncLocationWebsiteStock(tx, id);
       return updated;

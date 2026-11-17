@@ -21,10 +21,12 @@ export type PublicSettings = {
   freeDeliveryThresholdPaise: number
   deliveryFeePaise: number
   social: SocialProfiles
+  /** Extra sign-in options, each true only once configured on the server (Google keys; SMTP for email codes). */
+  login: { google: boolean; email: boolean }
 }
 
 /** The API's own defaults, shown only until the live values load. */
-export const DEFAULT_PUBLIC_SETTINGS: PublicSettings = { whatsappNumber: null, freeDeliveryThresholdPaise: 199_900, deliveryFeePaise: 4_900, social: {} }
+export const DEFAULT_PUBLIC_SETTINGS: PublicSettings = { whatsappNumber: null, freeDeliveryThresholdPaise: 199_900, deliveryFeePaise: 4_900, social: {}, login: { google: false, email: false } }
 
 export function usePublicSettings(): PublicSettings {
   const { data } = useQuery({

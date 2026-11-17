@@ -328,7 +328,8 @@ async function saleInTx(
       channel: "POS",
       status: "DELIVERED",
       shipName: body.customer?.name ?? customer.name,
-      shipPhone: customer.phone,
+      // Looked up by phone just above, so it always has one; the fallback only satisfies the nullable column type.
+      shipPhone: customer.phone ?? body.customer?.phone ?? WALK_IN_PHONE,
       shipLine1: shop.address ? `${shop.name}, ${shop.address}` : shop.name,
       shipCity: "",
       shipState: "",
@@ -425,6 +426,8 @@ function toReceipt(order: ReceiptOrder, brand: string, exchangedFrom: string | n
     brand,
     orderNo: order.orderNo,
     createdAt: order.createdAt,
+    /** Last IST day staff may take a return or exchange on this bill (owners: any day). */
+    returnBy: lastReturnDay(order.createdAt),
     shop: sale.location,
     cashierName: sale.cashierName,
     approverName: sale.approverName,
@@ -473,6 +476,14 @@ export async function saleRef(orderNo: string) {
   });
   if (!sale) throw new HttpError(404, "Sale not found");
   return { locationId: sale.locationId, createdAt: sale.order.createdAt };
+}
+
+/** STAFF and STORE_STAFF take returns and exchanges up to this many IST calendar days after the sale day; owners have no limit. */
+export const RETURN_DAYS = 3;
+
+/** The last IST day (YYYY-MM-DD) a limited role may take a return on a bill sold at `soldAt`: sale day + 3. */
+export function lastReturnDay(soldAt: Date) {
+  return istYmd(new Date(istDayStart(soldAt).getTime() + RETURN_DAYS * DAY_MS));
 }
 
 /** Days of POS bills STAFF and STORE_STAFF may see: today (IST) and the 6 calendar days before. */
@@ -552,6 +563,10 @@ async function returnInTx(tx: Tx, orderNo: string, body: ReturnBody, staff: Staf
   });
   if (!order.posSale) throw new HttpError(404, "Sale not found");
   const locationId = order.posSale.locationId;
+  const lastDay = lastReturnDay(order.createdAt);
+  if (!hasFullAccess(staff.role) && istYmd() > lastDay) {
+    throw new HttpError(403, `Returns and exchanges are accepted only within ${RETURN_DAYS} days of the sale. The last day for this bill was ${lastDay}.`);
+  }
 
   const remaining = new Map(
     order.items.map((i) => [i.id, i.qty - i.posReturnItems.reduce((sum, r) => sum + r.qty, 0)]),

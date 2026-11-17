@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { LoginForm } from '../components/LoginForm.tsx'
 import { OrderTimeline } from '../components/OrderTimeline.tsx'
+import { PayNowButton } from '../components/PayNowButton.tsx'
 import { ResponsiveImage } from '../components/ResponsiveImage.tsx'
 import { ApiError, formatPrice } from '../lib/api.ts'
 import { SIZES } from '../lib/images.ts'
@@ -92,6 +93,22 @@ function OrderDetailView({ orderNo }: { orderNo: string }) {
       <p className="mt-1 text-sm text-muted">
         Placed <time dateTime={o.createdAt}>{formatDate(o.createdAt)}</time> · {statusLabels[o.status] ?? o.status}
       </p>
+      {o.canPay && (
+        <div className="mt-5 rounded-card border border-tangerine/40 bg-tangerine-50 p-5">
+          <p className="text-sm font-semibold">Payment not received yet</p>
+          <p className="mt-1 text-sm text-muted">Your items are held for a short while. Pay now to confirm this order.</p>
+          <div className="mt-3">
+            <PayNowButton orderNo={o.orderNo} className="btn-primary" />
+          </div>
+        </div>
+      )}
+      {o.refund && (
+        <p role="status" className="mt-5 rounded-card bg-mist p-4 text-sm">
+          {o.refund.status === 'REFUNDED'
+            ? `Refunded: ${formatPrice(o.refund.amount)}.`
+            : `Refund being processed: ${formatPrice(o.refund.amount)}.`}
+        </p>
+      )}
 
       <div className="mt-8 grid gap-8 md:grid-cols-[1fr_280px]">
         <section aria-labelledby="items-title">
@@ -124,6 +141,12 @@ function OrderDetailView({ orderNo }: { orderNo: string }) {
             )}
             <dt>Delivery</dt>
             <dd>{o.deliveryFee === 0 ? 'Free' : formatPrice(o.deliveryFee)}</dd>
+            {o.giftWrap && (
+              <>
+                <dt>Gift wrap</dt>
+                <dd>{o.giftWrapFee === 0 ? 'Free' : formatPrice(o.giftWrapFee)}</dd>
+              </>
+            )}
             <dt className="mt-2 font-semibold">Total</dt>
             <dd className="mt-2 font-semibold">{formatPrice(o.total)}</dd>
           </dl>
@@ -139,7 +162,7 @@ function OrderDetailView({ orderNo }: { orderNo: string }) {
           </section>
           <section aria-labelledby="status-title">
             <h2 id="status-title" className="mb-3 type-h3">Status</h2>
-            <OrderTimeline timeline={o.timeline} />
+            <OrderTimeline timeline={o.timeline} shipment={o.shipment} refund={o.refund} />
           </section>
         </div>
       </div>

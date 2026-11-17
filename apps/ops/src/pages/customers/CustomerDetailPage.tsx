@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { errorMessage, fieldClass } from '../../components/shared.tsx'
-import { Badge, Banner, Button, Card, DeleteButton, DeleteDialog, EmptyState, ErrorState, LoadingState, Page, PageLayout } from '@boon/ui'
+import { Banner, Button, Card, DeleteButton, DeleteDialog, EmptyState, ErrorState, LoadingState, Page, PageLayout, ResponsiveTable, StatusBadge } from '@boon/ui'
 import { CustomerDeleteDialog } from '../../components/CustomerDeleteDialog.tsx'
 import { deleteCustomerNote, WALK_IN_PHONE } from '../../lib/deletes.ts'
 import { formatDateTime, formatPaise } from '../../lib/format.ts'
@@ -32,7 +32,7 @@ export function CustomerDetailPage() {
       subtitle={`Customer since ${formatDateTime(customer.createdAt)}`}
       backTo="/customers"
       backLabel="Back to customers"
-      secondaryActions={customer.phone !== WALK_IN_PHONE && <DeleteButton size="md" name={`customer ${customer.name}`} onClick={() => setDeleteOpen(true)} />}
+      actions={customer.phone !== WALK_IN_PHONE ? [{ label: 'Delete customer', icon: 'trash', critical: true, onSelect: () => setDeleteOpen(true) }] : []}
     >
       <CustomerDeleteDialog
         customer={deleteOpen ? { id, name: customer.name, phone: customer.phone } : null}
@@ -61,32 +61,29 @@ export function CustomerDetailPage() {
               {orders.length === 0 ? (
                 <EmptyState heading="No orders yet" />
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
-                    <thead className="border-b border-line text-ink/60">
-                      <tr>
-                        <th scope="col" className="px-4 py-2 font-medium">Order</th>
-                        <th scope="col" className="px-4 py-2 font-medium">Date</th>
-                        <th scope="col" className="px-4 py-2 font-medium">Channel</th>
-                        <th scope="col" className="px-4 py-2 font-medium">Status</th>
-                        <th scope="col" className="px-4 py-2 text-right font-medium">Items</th>
-                        <th scope="col" className="px-4 py-2 text-right font-medium">Total</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {orders.map((o) => (
-                        <tr key={o.id} className="border-b border-ink/5 last:border-0">
-                          <td className="px-4 py-2 font-medium">{o.orderNo}</td>
-                          <td className="px-4 py-2">{formatDateTime(o.createdAt)}</td>
-                          <td className="px-4 py-2">{channelLabel(o.channel)}</td>
-                          <td className="px-4 py-2"><Badge>{o.status.replace(/_/g, ' ').toLowerCase()}</Badge></td>
-                          <td className="px-4 py-2 text-right">{o.itemCount}</td>
-                          <td className="px-4 py-2 text-right">{formatPaise(o.total)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <ResponsiveTable
+                  label="Orders"
+                  rows={orders}
+                  rowKey={(o) => o.id}
+                  columns={[
+                    { id: 'order', header: 'Order', cell: (o) => <span className="font-medium">{o.orderNo}</span> },
+                    { id: 'date', header: 'Date', cell: (o) => formatDateTime(o.createdAt) },
+                    { id: 'channel', header: 'Channel', cell: (o) => channelLabel(o.channel) },
+                    { id: 'status', header: 'Status', cell: (o) => <StatusBadge status={o.status} /> },
+                    { id: 'items', header: 'Items', numeric: true, cell: (o) => o.itemCount },
+                    { id: 'total', header: 'Total', numeric: true, cell: (o) => formatPaise(o.total) },
+                  ]}
+                  card={{
+                    primary: (o) => o.orderNo,
+                    secondary: (o) => `${formatDateTime(o.createdAt)} · ${channelLabel(o.channel)} · ${o.itemCount} items`,
+                    trailing: (o) => (
+                      <>
+                        <span className="font-medium">{formatPaise(o.total)}</span>
+                        <StatusBadge status={o.status} />
+                      </>
+                    ),
+                  }}
+                />
               )}
             </Card>
             <Notes id={id} notes={detail.data.notes} />
@@ -248,11 +245,11 @@ function Account({ id, customer }: { id: number; customer: CustomerRow }) {
   const queryClient = useQueryClient()
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState(customer.name)
-  const [phone, setPhone] = useState(customer.phone.slice(-10))
+  const [phone, setPhone] = useState((customer.phone ?? '').slice(-10))
   const [email, setEmail] = useState(customer.email ?? '')
   const [password, setPassword] = useState('')
   const [notice, setNotice] = useState('')
-  const phoneChanged = phone.replace(/\D/g, '').slice(-10) !== customer.phone.slice(-10)
+  const phoneChanged = phone.replace(/\D/g, '').slice(-10) !== (customer.phone ?? '').slice(-10)
 
   const save = useMutation({
     mutationFn: () =>

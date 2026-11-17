@@ -7,6 +7,11 @@ export type ShopSettings = {
   /** Read-only: checkout prices delivery from server config. */
   deliveryFee: number
   freeDeliveryThreshold: number
+  /** Paise; 0 = free. Added to the order total at checkout when the customer picks gift wrap. */
+  giftWrapFee: number
+  /** Delivery estimate shown at checkout, in days from the order. */
+  deliveryDaysMin: number
+  deliveryDaysMax: number
 }
 
 export type MessageTemplate = {
@@ -35,7 +40,9 @@ export const templatesQueryKey = ['admin', 'settings', 'templates'] as const
 
 export const fetchSettings = async () => (await request<{ settings: ShopSettings }>('GET', '/settings')).settings
 
-export const saveSettings = async (input: Pick<ShopSettings, 'shopName' | 'phone'>) =>
+export const saveSettings = async (
+  input: Pick<ShopSettings, 'shopName' | 'phone'> & Partial<Pick<ShopSettings, 'giftWrapFee' | 'deliveryDaysMin' | 'deliveryDaysMax'>>,
+) =>
   (await request<{ settings: ShopSettings }>('PUT', '/settings', input)).settings
 
 export const fetchTemplates = async () => (await request<{ templates: MessageTemplate[] }>('GET', '/settings/templates')).templates

@@ -5,7 +5,7 @@ type Kind = "text" | "secret" | "bool" | "port" | "cashfreeEnv" | "phone" | "url
 type Def = {
   env: readonly string[];
   kind: Kind;
-  group: "cashfree" | "smtp" | "whatsapp" | "sms" | "brand";
+  group: "cashfree" | "smtp" | "whatsapp" | "sms" | "brand" | "google" | "r2";
   label: string;
   /** For "url" settings: the only hosts accepted. */
   hosts?: readonly string[];
@@ -22,12 +22,12 @@ export const SERVICE_SETTINGS = {
     group: "cashfree",
     label: "Allow sandbox on the live server",
   },
-  "smtp.host": { env: ["SMTP_HOST"], kind: "text", group: "smtp", label: "Host" },
-  "smtp.port": { env: ["SMTP_PORT"], kind: "port", group: "smtp", label: "Port" },
-  "smtp.user": { env: ["SMTP_USER"], kind: "text", group: "smtp", label: "Username" },
-  "smtp.password": { env: ["SMTP_PASS"], kind: "secret", group: "smtp", label: "Password" },
-  "smtp.secure": { env: ["SMTP_SECURE"], kind: "bool", group: "smtp", label: "Use TLS from the start (port 465)" },
-  "smtp.from": { env: ["MAIL_FROM"], kind: "text", group: "smtp", label: "From address" },
+  "smtp.host": { env: ["SMTP_HOST"], kind: "text", group: "smtp", label: "Host (Gmail: smtp.gmail.com)" },
+  "smtp.port": { env: ["SMTP_PORT"], kind: "port", group: "smtp", label: "Port (Gmail: 465)" },
+  "smtp.user": { env: ["SMTP_USER"], kind: "text", group: "smtp", label: "Username (Gmail: the full Gmail address)" },
+  "smtp.password": { env: ["SMTP_PASS"], kind: "secret", group: "smtp", label: "Password (Gmail: a 16-letter App Password, not the account password)" },
+  "smtp.secure": { env: ["SMTP_SECURE"], kind: "bool", group: "smtp", label: "Use TLS from the start (port 465; Gmail: on)" },
+  "smtp.from": { env: ["MAIL_FROM"], kind: "text", group: "smtp", label: "From address (e.g. Boon Baby <the Gmail address>; empty uses the username)" },
   "whatsapp.number": {
     env: ["WHATSAPP_NUMBER", "VITE_WHATSAPP_NUMBER"],
     kind: "phone",
@@ -68,6 +68,12 @@ export const SERVICE_SETTINGS = {
     group: "brand",
     label: "Shop opening hours for Google (e.g. Mo-Su 09:00-20:00, or Mo-Sa 09:00-20:00; Su 10:00-14:00)",
   },
+  "google.clientId": { env: ["GOOGLE_CLIENT_ID"], kind: "text", group: "google", label: "OAuth client ID (…apps.googleusercontent.com)" },
+  "google.clientSecret": { env: ["GOOGLE_CLIENT_SECRET"], kind: "secret", group: "google", label: "OAuth client secret" },
+  "r2.accountId": { env: ["R2_ACCOUNT_ID"], kind: "text", group: "r2", label: "Cloudflare account ID" },
+  "r2.accessKeyId": { env: ["R2_ACCESS_KEY_ID"], kind: "text", group: "r2", label: "R2 access key ID" },
+  "r2.secretAccessKey": { env: ["R2_SECRET_ACCESS_KEY"], kind: "secret", group: "r2", label: "R2 secret access key" },
+  "r2.bucket": { env: ["R2_BUCKET"], kind: "text", group: "r2", label: "Bucket name" },
 } as const satisfies Record<string, Def>;
 
 export type SettingKey = keyof typeof SERVICE_SETTINGS;

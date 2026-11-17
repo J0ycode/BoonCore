@@ -31,6 +31,15 @@ export const locationBody = z.object({
   type: z.enum(["WAREHOUSE", "STORE"]),
   address: optionalText(300),
   phone: optionalText(20),
+  /** Public /stores/<slug> page address; empty makes one from name and town for shops. */
+  slug: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .max(80)
+    .refine((s) => s === "" || /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(s), "Use lowercase letters, digits and single dashes")
+    .transform((s) => s || null)
+    .nullish(),
   active: z.boolean().default(true),
 });
 

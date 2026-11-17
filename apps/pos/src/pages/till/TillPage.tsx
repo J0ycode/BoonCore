@@ -54,7 +54,7 @@ import {
 } from './dialogs.tsx'
 import { emptyPayText, PaymentPanel, toPayState } from './PaymentPanel.tsx'
 import { QuickItems } from './QuickItems.tsx'
-import { ReturnPanel } from './ReturnPanel.tsx'
+import { ReturnPanel, returnBlocked } from './ReturnPanel.tsx'
 import { ScanBar } from './ScanBar.tsx'
 import { TillToolbar, useOnline } from './TillToolbar.tsx'
 import { SummaryPanel } from './SummaryPanel.tsx'
@@ -117,6 +117,7 @@ export function TillPage() {
   const [returnOrderNo, setReturnOrderNo] = useState<string | null>(() => params.get('return'))
   const [picks, setPicks] = useState<ReturnPick[]>([])
   const [reason, setReason] = useState('')
+  const [unusedConfirmed, setUnusedConfirmed] = useState(false)
   const [refundMethod, setRefundMethod] = useState<PaymentMethod>('CASH')
   const [refundRef, setRefundRef] = useState('')
 
@@ -171,6 +172,7 @@ export function TillPage() {
     setPay(emptyPayText())
     setPicks([])
     setReason('')
+    setUnusedConfirmed(false)
     setRefundRef('')
     setRefundMethod('CASH')
     setReturnOrderNo(null)
@@ -278,6 +280,7 @@ export function TillPage() {
         const original = returnReceipt.data.orderNo
         const ret = {
           lines: activePicks,
+          unusedConfirmed: true as const,
           refundMethod,
           refundReference: refundRef.trim() || undefined,
           reason: reason.trim() || undefined,
@@ -316,6 +319,8 @@ export function TillPage() {
     if (returnMode) {
       if (!returnReceipt.data) return 'Find the bill being returned.'
       if (activePicks.length === 0) return 'Choose the items coming back.'
+      if (returnBlocked(returnReceipt.data, capped)) return 'This bill is past the 3-day return window.'
+      if (!unusedConfirmed) return 'Tick that the items are unused and undamaged.'
     } else if (lines.length === 0) return 'Add items to the bill.'
     if (discount.error) return discount.error
     if (totals.discountTooBig) return 'The bill discount is more than the bill.'
@@ -453,7 +458,11 @@ export function TillPage() {
               onOrderNo={(no) => {
                 setReturnOrderNo(no)
                 setPicks([])
+                setUnusedConfirmed(false)
               }}
+              limited={capped}
+              unusedConfirmed={unusedConfirmed}
+              onUnusedConfirmed={setUnusedConfirmed}
               receipt={returnReceipt.data}
               loading={returnReceipt.isFetching}
               error={returnReceipt.error}
@@ -569,8 +578,11 @@ export function TillPage() {
             disabled={lines.length === 0 && !returnMode}
             onClick={() => document.getElementById('payment')?.scrollIntoView({ block: 'start' })}
           >
-            <span>Pay</span>
-            <span className="tabular-nums">{formatPaise(refund > 0 ? refund : due)}</span>
+            <span>
+              {refund > 0 ? 'Refund' : 'Pay'}
+              {totals.totalQty > 0 && <span className="ml-2 text-sm font-medium opacity-80">{totals.totalQty} {totals.totalQty === 1 ? 'item' : 'items'}</span>}
+            </span>
+            <span className="text-xl tabular-nums">{formatPaise(refund > 0 ? refund : due)}</span>
           </Button>
         </div>
       )}

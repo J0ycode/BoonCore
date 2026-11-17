@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
-import { Badge, Banner, Button, CameraScanButton, Checkbox, Dialog, Field, FieldGroup, Input, Select } from '@boon/ui'
+import { useState, type FormEvent, type ReactNode } from 'react'
+import { Badge, Banner, Button, CameraScanButton, Checkbox, Dialog, Field, FieldGroup, Input, Select, breakpoints, useIsBelow } from '@boon/ui'
 import { DiscountBadge } from '../../components/DiscountBadge.tsx'
 import { formatPaise, parseRupees } from '../../lib/format.ts'
 import { searchVariants } from '../../lib/inventory.ts'
@@ -146,7 +146,7 @@ function MatchDialog({ item, suggestions, onPick, onClose }: { item: DraftItem; 
   const search = useQuery({ queryKey: ['store', 'variant-search', submitted], queryFn: () => searchVariants(submitted), enabled: submitted.length >= 2 })
   const via: Record<ItemSuggestion['via'], string> = { code: 'SKU/barcode on bill', supplier: 'Used before for this supplier', name: 'Similar name' }
   return (
-    <Dialog open title={`Match line ${item.line}`} onClose={onClose} size="lg">
+    <Dialog open title={`Match line ${item.line}`} onClose={onClose} size="lg" dismissible={false}>
       <div className="grid gap-4">
         <p className="text-sm text-ink/70">On the bill: <span className="font-medium text-ink">{item.description || '—'}</span></p>
         {suggestions.length > 0 && (
@@ -231,9 +231,84 @@ export function BillItemsEditor({
   const set = (key: string, patch: Partial<DraftItem>) => onChange(items.map((i) => (i.key === key ? { ...i, ...patch, cellConfidence: confirm(i, patch) } : i)))
   const low = (i: DraftItem, f: CellField) => isLowConfidence(i, f)
   const target = items.find((i) => i.key === matching)
+  // Phones get one stacked card per line; the 12-column grid only fits on wider screens.
+  const phone = useIsBelow(breakpoints.cards)
+  const cells = (i: DraftItem) => ({
+    description: (
+      <>
+        <input aria-label={`Line ${i.line} item`} className={`${cellInput} w-full min-w-48 ${low(i, 'description') ? lowClass : ''}`} value={i.description} disabled={disabled} onChange={(e) => set(i.key, { description: e.target.value })} maxLength={300} />
+        {lineAddsUp(i) === false && <span className="mt-1 block text-xs text-warning">Qty × cost does not match the amount</span>}
+      </>
+    ),
+    hsn: <input aria-label={`Line ${i.line} HSN`} className={`${cellInput} w-20 ${low(i, 'hsn') ? lowClass : ''}`} value={i.hsn ?? ''} disabled={disabled} onChange={(e) => set(i.key, { hsn: e.target.value || null })} maxLength={12} />,
+    qty: <NumberCell label={`Line ${i.line} quantity`} integer value={i.qty} low={low(i, 'qty')} onChange={(v) => set(i.key, { qty: v ?? 1 })} />,
+    cost: <MoneyCell key={`c${i.unitCost}`} label={`Line ${i.line} cost`} value={i.unitCost} low={low(i, 'rate')} onChange={(v) => set(i.key, { unitCost: v })} />,
+    disc: <NumberCell label={`Line ${i.line} discount percent`} value={i.discountPct} max={100} low={low(i, 'discountPct')} onChange={(v) => set(i.key, { discountPct: v })} />,
+    tax: <NumberCell label={`Line ${i.line} tax percent`} value={i.taxPct} max={100} low={low(i, 'taxPct')} onChange={(v) => set(i.key, { taxPct: v })} />,
+    amount: <MoneyCell key={`a${i.amount}`} label={`Line ${i.line} amount`} value={i.amount} low={low(i, 'amount')} onChange={(v) => set(i.key, { amount: v })} />,
+    mrp: (
+      <>
+        <MoneyCell key={`m${i.mrp}`} label={`Line ${i.line} MRP`} value={i.mrp} low={low(i, 'mrp')} onChange={(v) => set(i.key, { mrp: v })} />
+        <Checkbox className="mt-1 text-xs" label="Update" checked={i.updateMrp} disabled={disabled || !i.variantId} onChange={(e) => set(i.key, { updateMrp: e.target.checked })} />
+      </>
+    ),
+    sell: (
+      <>
+        <MoneyCell key={`s${i.sellingPrice}`} label={`Line ${i.line} selling price`} value={i.sellingPrice} onChange={(v) => set(i.key, { sellingPrice: v })} />
+        <Checkbox className="mt-1 text-xs" label="Update" checked={i.updatePrice} disabled={disabled || !i.variantId} onChange={(e) => set(i.key, { updatePrice: e.target.checked })} />
+        <div className="mt-1" aria-live="polite"><DiscountBadge mrp={i.mrp} price={i.sellingPrice} /></div>
+      </>
+    ),
+    product: (
+      <>
+        {i.variantId ? <span className="block max-w-48 text-sm">{i.variantName ?? `Variant #${i.variantId}`}</span> : <Badge tone="warning">Not matched</Badge>}
+        <Button size="sm" variant="plain" disabled={disabled} onClick={() => setMatching(i.key)}>{i.variantId ? 'Change' : 'Match'}</Button>
+      </>
+    ),
+    remove: (
+      <Button size="sm" variant="plain" icon="trash" disabled={disabled} onClick={() => onChange(items.filter((x) => x.key !== i.key))}>
+        <span className="sr-only">Remove line {i.line}</span>
+      </Button>
+    ),
+  })
 
   return (
     <div className="grid gap-3">
+      {phone ? (
+        <ol aria-label="Bill items" className="grid gap-3">
+          {items.map((i) => {
+            const c = cells(i)
+            const cell = (label: string, node: ReactNode) => (
+              <div className="min-w-0">
+                <span aria-hidden="true" className="mb-1 block text-xs font-medium text-ink/60">{label}</span>
+                {node}
+              </div>
+            )
+            return (
+              <li key={i.key} className="rounded-lg border border-line bg-white p-3">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold">Line {i.line}</span>
+                  {c.remove}
+                </div>
+                <div className="grid gap-3">
+                  {cell('Item on bill', c.description)}
+                  <div className="grid grid-cols-2 gap-3 [&_input]:w-full">
+                    {cell('Qty', c.qty)}
+                    {cell('HSN', c.hsn)}
+                    {cell('Cost ₹', c.cost)}
+                    {cell('Amount ₹', c.amount)}
+                    {cell('Disc %', c.disc)}
+                    {cell('Tax %', c.tax)}
+                    {cell('MRP ₹', c.mrp)}
+                    {cell('Sell ₹', c.sell)}
+                  </div>
+                  {cell('Product', c.product)}
+                </div>
+              </li>
+            )
+          })}
+        </ol>
+      ) : (
       <div className="overflow-x-auto">
         <table className="w-full min-w-[64rem] text-left text-sm">
           <caption className="sr-only">Bill items</caption>
@@ -255,50 +330,28 @@ export function BillItemsEditor({
           </thead>
           <tbody>
             {items.map((i) => {
-              const adds = lineAddsUp(i)
+              const c = cells(i)
               return (
                 <tr key={i.key} className="border-b border-ink/5 align-top last:border-0">
                   <td className="px-2 py-2 text-ink/60 tabular-nums">{i.line}</td>
-                  <td className="px-2 py-2">
-                    <input aria-label={`Line ${i.line} item`} className={`${cellInput} min-w-48 ${low(i, 'description') ? lowClass : ''}`} value={i.description} disabled={disabled} onChange={(e) => set(i.key, { description: e.target.value })} maxLength={300} />
-                    {adds === false && <span className="mt-1 block text-xs text-warning">Qty × cost does not match the amount</span>}
-                  </td>
-                  <td className="px-2 py-2">
-                    <input aria-label={`Line ${i.line} HSN`} className={`${cellInput} w-20 ${low(i, 'hsn') ? lowClass : ''}`} value={i.hsn ?? ''} disabled={disabled} onChange={(e) => set(i.key, { hsn: e.target.value || null })} maxLength={12} />
-                  </td>
-                  <td className="px-2 py-2"><NumberCell label={`Line ${i.line} quantity`} integer value={i.qty} low={low(i, 'qty')} onChange={(v) => set(i.key, { qty: v ?? 1 })} /></td>
-                  <td className="px-2 py-2"><MoneyCell key={`c${i.unitCost}`} label={`Line ${i.line} cost`} value={i.unitCost} low={low(i, 'rate')} onChange={(v) => set(i.key, { unitCost: v })} /></td>
-                  <td className="px-2 py-2"><NumberCell label={`Line ${i.line} discount percent`} value={i.discountPct} max={100} low={low(i, 'discountPct')} onChange={(v) => set(i.key, { discountPct: v })} /></td>
-                  <td className="px-2 py-2"><NumberCell label={`Line ${i.line} tax percent`} value={i.taxPct} max={100} low={low(i, 'taxPct')} onChange={(v) => set(i.key, { taxPct: v })} /></td>
-                  <td className="px-2 py-2"><MoneyCell key={`a${i.amount}`} label={`Line ${i.line} amount`} value={i.amount} low={low(i, 'amount')} onChange={(v) => set(i.key, { amount: v })} /></td>
-                  <td className="px-2 py-2">
-                    <MoneyCell key={`m${i.mrp}`} label={`Line ${i.line} MRP`} value={i.mrp} low={low(i, 'mrp')} onChange={(v) => set(i.key, { mrp: v })} />
-                    <Checkbox className="mt-1 text-xs" label="Update" checked={i.updateMrp} disabled={disabled || !i.variantId} onChange={(e) => set(i.key, { updateMrp: e.target.checked })} />
-                  </td>
-                  <td className="px-2 py-2">
-                    <MoneyCell key={`s${i.sellingPrice}`} label={`Line ${i.line} selling price`} value={i.sellingPrice} onChange={(v) => set(i.key, { sellingPrice: v })} />
-                    <Checkbox className="mt-1 text-xs" label="Update" checked={i.updatePrice} disabled={disabled || !i.variantId} onChange={(e) => set(i.key, { updatePrice: e.target.checked })} />
-                    <div className="mt-1" aria-live="polite"><DiscountBadge mrp={i.mrp} price={i.sellingPrice} /></div>
-                  </td>
-                  <td className="px-2 py-2">
-                    {i.variantId ? (
-                      <span className="block max-w-48 text-sm">{i.variantName ?? `Variant #${i.variantId}`}</span>
-                    ) : (
-                      <Badge tone="warning">Not matched</Badge>
-                    )}
-                    <Button size="sm" variant="plain" disabled={disabled} onClick={() => setMatching(i.key)}>{i.variantId ? 'Change' : 'Match'}</Button>
-                  </td>
-                  <td className="px-2 py-2">
-                    <Button size="sm" variant="plain" icon="trash" disabled={disabled} onClick={() => onChange(items.filter((x) => x.key !== i.key))}>
-                      <span className="sr-only">Remove line {i.line}</span>
-                    </Button>
-                  </td>
+                  <td className="px-2 py-2">{c.description}</td>
+                  <td className="px-2 py-2">{c.hsn}</td>
+                  <td className="px-2 py-2">{c.qty}</td>
+                  <td className="px-2 py-2">{c.cost}</td>
+                  <td className="px-2 py-2">{c.disc}</td>
+                  <td className="px-2 py-2">{c.tax}</td>
+                  <td className="px-2 py-2">{c.amount}</td>
+                  <td className="px-2 py-2">{c.mrp}</td>
+                  <td className="px-2 py-2">{c.sell}</td>
+                  <td className="px-2 py-2">{c.product}</td>
+                  <td className="px-2 py-2">{c.remove}</td>
                 </tr>
               )
             })}
           </tbody>
         </table>
       </div>
+      )}
       <div>
         <Button icon="plus" disabled={disabled} onClick={() => onChange([...items, newDraftItem(items)])}>Add row</Button>
       </div>

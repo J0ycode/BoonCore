@@ -208,6 +208,15 @@ export function ListingPage({ mode }: { mode: Mode }) {
               <p className="order-last w-full text-sm text-muted sm:order-none sm:w-auto" aria-live="polite">
                 {countText}
               </p>
+              <label className="flex min-h-11 items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={url.get('inStock') === '1'}
+                  onChange={(e) => update({ inStock: e.target.checked ? '1' : null })}
+                  className="size-4 accent-night"
+                />
+                In stock only
+              </label>
               <label className="flex items-center gap-2 text-sm">
                 <span className="text-muted">Sort by</span>
                 <select

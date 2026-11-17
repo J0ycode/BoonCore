@@ -15,6 +15,9 @@ export const statusLabels: Record<OrderStatus, string> = {
 }
 
 export type TimelineEntry = { status: OrderStatus; at: string }
+export type Shipment = { courier: string; trackingNo: string | null; trackingUrl: string | null; shippedAt: string }
+/** Refunds are paid by hand; the customer sees "being processed" until the owner marks them done. */
+export type RefundState = { status: 'PROCESSING' | 'REFUNDED'; amount: number; refundedAt: string | null }
 
 export type Coupon = { code: string; type: string; value: number }
 
@@ -36,11 +39,18 @@ export type Quote = {
   subtotal: number
   discount: number
   deliveryFee: number
+  giftWrap: boolean
+  /** Added to total only when gift wrap is chosen. */
+  giftWrapFee: number
+  /** What gift wrap costs if chosen (0 = free). */
+  giftWrapPrice: number
+  /** Delivery estimate in days from today, set in admin settings. */
+  deliveryDays: { min: number; max: number }
   total: number
   coupon: Coupon | null
 }
 
-export type CheckoutBody = { addressId: number; couponCode?: string }
+export type CheckoutBody = { addressId: number; couponCode?: string; giftWrap?: boolean; giftNote?: string }
 export type CheckoutStarted = { orderNo: string; paymentSessionId: string; cashfreeEnv: 'sandbox' | 'production' }
 /** 409 body from quote/checkout when some lines no longer have enough stock. */
 export type StockProblem = { variantId: number; available: number }
@@ -62,8 +72,15 @@ export type OrderDetail = {
   deliveryFee: number
   total: number
   couponCode: string | null
+  giftWrap: boolean
+  giftWrapFee: number
+  giftNote: string | null
   paidAt: string | null
   createdAt: string
+  /** Pending payment and the stock hold has not run out: "Pay now" can reopen Cashfree. */
+  canPay: boolean
+  shipment: Shipment | null
+  refund: RefundState | null
   shippingAddress: {
     name: string
     phone: string
@@ -90,7 +107,15 @@ export type OrderDetail = {
   timeline: TimelineEntry[]
 }
 
-export type Tracking = { orderNo: string; status: OrderStatus; placedAt: string; firstName: string; timeline: TimelineEntry[] }
+export type Tracking = {
+  orderNo: string
+  status: OrderStatus
+  placedAt: string
+  firstName: string
+  timeline: TimelineEntry[]
+  shipment: Shipment | null
+  refund: RefundState | null
+}
 
 export const fetchQuote = (body: CheckoutBody) => request<Quote>('POST', '/checkout/quote', body)
 export const startCheckout = (body: CheckoutBody) => request<CheckoutStarted>('POST', '/checkout', body)

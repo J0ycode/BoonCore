@@ -1,18 +1,29 @@
 import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
-import { Badge, buttonClass, Card, EmptyState, ErrorState, LoadingState, Page } from '@boon/ui'
+import { Badge, Card, EmptyState, ErrorState, LoadingState, Page, ResponsiveTable, StatCard, StatGrid } from '@boon/ui'
 import { fieldClass, nextParams } from '../../components/shared.tsx'
 import { CASH_CATEGORIES, CASH_TYPES, cashCsvUrl, cashTypeLabel, fetchCashReport, type CashFilters, type CashType } from '../../lib/cashReport.ts'
 import { formatDateTime, formatPaise } from '../../lib/format.ts'
 
 const DAY_MS = 24 * 3600_000
 const istDay = (daysAgo = 0) => new Date(Date.now() + 330 * 60_000 - daysAgo * DAY_MS).toISOString().slice(0, 10)
-const thClass = 'px-4 py-2 font-medium'
-const tdClass = 'px-4 py-2'
-const num = `${tdClass} text-right tabular-nums`
 const money = (paise: number | null) => (paise === null ? '—' : formatPaise(paise))
 const signed = (paise: number | null) => (paise === null ? '—' : paise === 0 ? formatPaise(0) : `${paise > 0 ? '+' : '−'}${formatPaise(Math.abs(paise))}`)
 const isType = (v: string | null): v is CashType => CASH_TYPES.some((t) => t.value === v)
+
+type CashEntry = Awaited<ReturnType<typeof fetchCashReport>>['entries'][number]
+
+function EntryStatus({ entry: e }: { entry: CashEntry }) {
+  if (!e.voidedAt) return <Badge tone="success">Counted</Badge>
+  return (
+    <>
+      <Badge tone="critical">Voided</Badge>
+      <span className="block text-xs text-ink/60">
+        {e.voidedByName}, {formatDateTime(e.voidedAt)}: {e.voidReason}
+      </span>
+    </>
+  )
+}
 
 /** POS cash drawer report: expenses, withdrawals and cash in per category, shop and day, with every entry and its void status. */
 export function CashReportPage() {
@@ -37,16 +48,10 @@ export function CashReportPage() {
     <Page
       title="Cash & expenses"
       subtitle="Shop till cash drawer: expenses, withdrawals and cash in. Dates are India time; voided entries are listed but not totalled."
-      secondaryActions={
-        !invalid && (
-          <a href={cashCsvUrl(filters)} className={buttonClass('secondary')} download>
-            Export CSV
-          </a>
-        )
-      }
+      actions={invalid ? [] : [{ label: 'Export CSV', icon: 'download', href: cashCsvUrl(filters), download: true }]}
     >
       <Card>
-        <div className="flex flex-wrap items-end gap-3 text-sm">
+        <div className="grid grid-cols-2 items-end gap-3 text-sm sm:flex sm:flex-wrap">
           <label className="grid gap-1">
             From
             <input type="date" value={filters.from} max={filters.to} onChange={(e) => set({ from: e.target.value })} className={fieldClass} />
@@ -77,7 +82,7 @@ export function CashReportPage() {
               ))}
             </select>
           </label>
-          <label className="grid gap-1">
+          <label className="col-span-2 grid gap-1">
             Category
             <select value={filters.category ?? ''} onChange={(e) => set({ category: e.target.value || undefined })} className={fieldClass}>
               <option value="">All categories</option>
@@ -100,75 +105,55 @@ export function CashReportPage() {
       {!invalid && report.isError && <ErrorState onRetry={() => report.refetch()} />}
       {!invalid && d && (
         <>
-          <Card title="Totals">
-            <dl className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
-              {(
-                [
-                  ['Expenses', formatPaise(d.totals.expenses)],
-                  ['Withdrawals', formatPaise(d.totals.withdrawals)],
-                  ['Cash in', formatPaise(d.totals.payIns)],
-                  ['Entries', `${d.totals.count}${d.totals.voidedCount ? ` (+${d.totals.voidedCount} voided)` : ''}`],
-                ] as const
-              ).map(([label, value]) => (
-                <div key={label}>
-                  <dt className="text-ink/60">{label}</dt>
-                  <dd className="text-lg font-semibold tabular-nums">{value}</dd>
-                </div>
-              ))}
-            </dl>
-          </Card>
+          <StatGrid>
+            <StatCard label="Expenses" value={formatPaise(d.totals.expenses)} />
+            <StatCard label="Withdrawals" value={formatPaise(d.totals.withdrawals)} />
+            <StatCard label="Cash in" value={formatPaise(d.totals.payIns)} />
+            <StatCard label="Entries" value={d.totals.count} hint={d.totals.voidedCount ? `+${d.totals.voidedCount} voided` : undefined} />
+          </StatGrid>
 
           <div className="grid gap-4 lg:grid-cols-2">
             <Card title="By category" flush>
               {d.byCategory.length === 0 ? (
                 <EmptyState heading="No entries in this range" />
               ) : (
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-line text-ink/60">
-                    <tr>
-                      <th scope="col" className={thClass}>Category</th>
-                      <th scope="col" className={thClass}>Type</th>
-                      <th scope="col" className={`${thClass} text-right`}>Entries</th>
-                      <th scope="col" className={`${thClass} text-right`}>Amount</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {d.byCategory.map((c) => (
-                      <tr key={`${c.type}-${c.category}`} className="border-b border-ink/5 last:border-0">
-                        <th scope="row" className={`${tdClass} font-medium`}>{c.label}</th>
-                        <td className={tdClass}>{cashTypeLabel(c.type)}</td>
-                        <td className={num}>{c.count}</td>
-                        <td className={num}>{formatPaise(c.amount)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <ResponsiveTable
+                  label="By category"
+                  rows={d.byCategory}
+                  rowKey={(c) => `${c.type}-${c.category}`}
+                  columns={[
+                    { id: 'category', header: 'Category', cell: (c) => <span className="font-medium">{c.label}</span> },
+                    { id: 'type', header: 'Type', cell: (c) => cashTypeLabel(c.type) },
+                    { id: 'count', header: 'Entries', numeric: true, cell: (c) => c.count },
+                    { id: 'amount', header: 'Amount', numeric: true, cell: (c) => formatPaise(c.amount) },
+                  ]}
+                  card={{
+                    primary: (c) => c.label,
+                    secondary: (c) => `${cashTypeLabel(c.type)} · ${c.count} entries`,
+                    trailing: (c) => <span className="font-medium">{formatPaise(c.amount)}</span>,
+                  }}
+                />
               )}
             </Card>
             <Card title="By shop" flush>
               {d.byShop.length === 0 ? (
                 <EmptyState heading="No entries in this range" />
               ) : (
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-line text-ink/60">
-                    <tr>
-                      <th scope="col" className={thClass}>Shop</th>
-                      <th scope="col" className={`${thClass} text-right`}>Expenses</th>
-                      <th scope="col" className={`${thClass} text-right`}>Withdrawals</th>
-                      <th scope="col" className={`${thClass} text-right`}>Cash in</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {d.byShop.map((s) => (
-                      <tr key={s.locationId} className="border-b border-ink/5 last:border-0">
-                        <th scope="row" className={`${tdClass} font-medium`}>{s.name}</th>
-                        <td className={num}>{formatPaise(s.expenses)}</td>
-                        <td className={num}>{formatPaise(s.withdrawals)}</td>
-                        <td className={num}>{formatPaise(s.payIns)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <ResponsiveTable
+                  label="By shop"
+                  rows={d.byShop}
+                  rowKey={(s) => s.locationId}
+                  columns={[
+                    { id: 'shop', header: 'Shop', cell: (s) => <span className="font-medium">{s.name}</span> },
+                    { id: 'expenses', header: 'Expenses', numeric: true, cell: (s) => formatPaise(s.expenses) },
+                    { id: 'withdrawals', header: 'Withdrawals', numeric: true, cell: (s) => formatPaise(s.withdrawals) },
+                    { id: 'in', header: 'Cash in', numeric: true, cell: (s) => formatPaise(s.payIns) },
+                  ]}
+                  card={{
+                    primary: (s) => s.name,
+                    secondary: (s) => `Expenses ${formatPaise(s.expenses)} · Withdrawals ${formatPaise(s.withdrawals)} · Cash in ${formatPaise(s.payIns)}`,
+                  }}
+                />
               )}
             </Card>
           </div>
@@ -177,47 +162,54 @@ export function CashReportPage() {
             {d.daily.length === 0 ? (
               <EmptyState heading="No opened or closed days in this range" />
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-line text-ink/60">
-                    <tr>
-                      <th scope="col" className={thClass}>Day</th>
-                      <th scope="col" className={thClass}>Shop</th>
-                      <th scope="col" className={`${thClass} text-right`}>Float</th>
-                      <th scope="col" className={`${thClass} text-right`}>Cash sales</th>
-                      <th scope="col" className={`${thClass} text-right`}>Cash refunds</th>
-                      <th scope="col" className={`${thClass} text-right`}>Cash in</th>
-                      <th scope="col" className={`${thClass} text-right`}>Expenses</th>
-                      <th scope="col" className={`${thClass} text-right`}>Withdrawals</th>
-                      <th scope="col" className={`${thClass} text-right`}>Expected</th>
-                      <th scope="col" className={`${thClass} text-right`}>Counted</th>
-                      <th scope="col" className={`${thClass} text-right`}>Variance</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {d.daily.map((r) => (
-                      <tr key={`${r.day}-${r.locationId}`} className="border-b border-ink/5 last:border-0">
-                        <th scope="row" className={`${tdClass} font-medium whitespace-nowrap`}>
-                          {r.day} {!r.closed && <Badge tone="warning">Not closed</Badge>}
-                        </th>
-                        <td className={tdClass}>{r.shop}</td>
-                        <td className={num}>
-                          {formatPaise(r.openingFloat)}
-                          {r.floatSource && <span className="block text-xs text-ink/60">{r.floatSource === 'CARRIED' ? 'Carried' : 'By hand'}</span>}
-                        </td>
-                        <td className={num}>{money(r.cashSales)}</td>
-                        <td className={num}>{r.cashRefunds === null ? '—' : `−${formatPaise(r.cashRefunds)}`}</td>
-                        <td className={num}>{formatPaise(r.payIns)}</td>
-                        <td className={num}>{formatPaise(r.expenses)}</td>
-                        <td className={num}>{formatPaise(r.withdrawals)}</td>
-                        <td className={num}>{money(r.expectedCash)}</td>
-                        <td className={num}>{money(r.countedCash)}</td>
-                        <td className={`${num} ${r.variance ? 'font-semibold text-critical' : ''}`}>{signed(r.variance)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <ResponsiveTable
+                label="Daily drawer"
+                rows={d.daily}
+                rowKey={(r) => `${r.day}-${r.locationId}`}
+                columns={[
+                  {
+                    id: 'day',
+                    header: 'Day',
+                    className: 'whitespace-nowrap',
+                    cell: (r) => (
+                      <span className="font-medium">
+                        {r.day} {!r.closed && <Badge tone="warning">Not closed</Badge>}
+                      </span>
+                    ),
+                  },
+                  { id: 'shop', header: 'Shop', cell: (r) => r.shop },
+                  {
+                    id: 'float',
+                    header: 'Float',
+                    numeric: true,
+                    cell: (r) => (
+                      <>
+                        {formatPaise(r.openingFloat)}
+                        {r.floatSource && <span className="block text-xs text-ink/60">{r.floatSource === 'CARRIED' ? 'Carried' : 'By hand'}</span>}
+                      </>
+                    ),
+                  },
+                  { id: 'sales', header: 'Cash sales', numeric: true, cell: (r) => money(r.cashSales) },
+                  { id: 'refunds', header: 'Cash refunds', numeric: true, cell: (r) => (r.cashRefunds === null ? '—' : `−${formatPaise(r.cashRefunds)}`) },
+                  { id: 'in', header: 'Cash in', numeric: true, cell: (r) => formatPaise(r.payIns) },
+                  { id: 'expenses', header: 'Expenses', numeric: true, cell: (r) => formatPaise(r.expenses) },
+                  { id: 'withdrawals', header: 'Withdrawals', numeric: true, cell: (r) => formatPaise(r.withdrawals) },
+                  { id: 'expected', header: 'Expected', numeric: true, cell: (r) => money(r.expectedCash) },
+                  { id: 'counted', header: 'Counted', numeric: true, cell: (r) => money(r.countedCash) },
+                  { id: 'variance', header: 'Variance', numeric: true, cell: (r) => <span className={r.variance ? 'font-semibold text-critical' : ''}>{signed(r.variance)}</span> },
+                ]}
+                card={{
+                  primary: (r) => `${r.day} · ${r.shop}`,
+                  secondary: (r) =>
+                    `Float ${formatPaise(r.openingFloat)} · Sales ${money(r.cashSales)} · Expected ${money(r.expectedCash)} · Counted ${money(r.countedCash)}`,
+                  trailing: (r) => (
+                    <>
+                      <span className={r.variance ? 'font-semibold text-critical' : ''}>{signed(r.variance)}</span>
+                      {!r.closed && <Badge tone="warning">Not closed</Badge>}
+                    </>
+                  ),
+                }}
+              />
             )}
           </Card>
 
@@ -226,50 +218,41 @@ export function CashReportPage() {
             {d.entries.length === 0 ? (
               <EmptyState heading="No entries in this range" />
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-line text-ink/60">
-                    <tr>
-                      <th scope="col" className={thClass}>When</th>
-                      <th scope="col" className={thClass}>Shop</th>
-                      <th scope="col" className={thClass}>Type</th>
-                      <th scope="col" className={thClass}>Category</th>
-                      <th scope="col" className={`${thClass} text-right`}>Amount</th>
-                      <th scope="col" className={thClass}>Note</th>
-                      <th scope="col" className={thClass}>By</th>
-                      <th scope="col" className={thClass}>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {d.entries.map((e) => (
-                      <tr key={e.id} className={`border-b border-ink/5 last:border-0 ${e.voidedAt ? 'text-ink/50' : ''}`}>
-                        <td className={`${tdClass} whitespace-nowrap`}>{formatDateTime(e.createdAt)}</td>
-                        <td className={tdClass}>{e.shop}</td>
-                        <td className={tdClass}>{cashTypeLabel(e.type)}</td>
-                        <td className={tdClass}>{e.categoryLabel}</td>
-                        <td className={`${num} ${e.voidedAt ? 'line-through' : ''}`}>{formatPaise(e.amount)}</td>
-                        <td className={`${tdClass} max-w-64`}>{e.note ?? '—'}</td>
-                        <td className={tdClass}>
-                          {e.createdByName}
-                          {e.approverName && <span className="block text-xs text-ink/60">Approved by {e.approverName}</span>}
-                        </td>
-                        <td className={tdClass}>
-                          {e.voidedAt ? (
-                            <>
-                              <Badge tone="critical">Voided</Badge>
-                              <span className="block text-xs">
-                                {e.voidedByName}, {formatDateTime(e.voidedAt)}: {e.voidReason}
-                              </span>
-                            </>
-                          ) : (
-                            <Badge tone="success">Counted</Badge>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <ResponsiveTable
+                label="Entries"
+                rows={d.entries}
+                rowKey={(e) => e.id}
+                columns={[
+                  { id: 'when', header: 'When', className: 'whitespace-nowrap', cell: (e) => formatDateTime(e.createdAt) },
+                  { id: 'shop', header: 'Shop', cell: (e) => e.shop },
+                  { id: 'type', header: 'Type', cell: (e) => cashTypeLabel(e.type) },
+                  { id: 'category', header: 'Category', cell: (e) => e.categoryLabel },
+                  { id: 'amount', header: 'Amount', numeric: true, cell: (e) => <span className={e.voidedAt ? 'text-ink/50 line-through' : ''}>{formatPaise(e.amount)}</span> },
+                  { id: 'note', header: 'Note', className: 'max-w-64', cell: (e) => e.note ?? '—' },
+                  {
+                    id: 'by',
+                    header: 'By',
+                    cell: (e) => (
+                      <>
+                        {e.createdByName}
+                        {e.approverName && <span className="block text-xs text-ink/60">Approved by {e.approverName}</span>}
+                      </>
+                    ),
+                  },
+                  { id: 'status', header: 'Status', cell: (e) => <EntryStatus entry={e} /> },
+                ]}
+                card={{
+                  primary: (e) => `${cashTypeLabel(e.type)} · ${e.categoryLabel}`,
+                  secondary: (e) =>
+                    [formatDateTime(e.createdAt), e.shop, e.createdByName, e.approverName && `approved by ${e.approverName}`, e.note].filter(Boolean).join(' · '),
+                  trailing: (e) => (
+                    <>
+                      <span className={`font-medium ${e.voidedAt ? 'text-ink/50 line-through' : ''}`}>{formatPaise(e.amount)}</span>
+                      <EntryStatus entry={e} />
+                    </>
+                  ),
+                }}
+              />
             )}
           </Card>
         </>

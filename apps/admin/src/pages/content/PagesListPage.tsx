@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router'
-import { Badge, ButtonLink, Card, EmptyState, ErrorState, LoadingState, Page } from '@boon/ui'
+import { Badge, ButtonLink, Card, EmptyState, Page, ResponsiveTable } from '@boon/ui'
 import { cmsKeys, fetchCmsPages } from '../../lib/cms.ts'
 import { formatDateTime } from '../../lib/format.ts'
 
@@ -14,39 +13,29 @@ export function PagesListPage() {
       primaryAction={<ButtonLink to="/content/pages/new" variant="primary">Add page</ButtonLink>}
     >
       <Card flush>
-        {pages.isPending ? (
-          <LoadingState label="Loading pages…" />
-        ) : pages.isError ? (
-          <ErrorState onRetry={() => pages.refetch()} />
-        ) : pages.data.length === 0 ? (
+        {pages.data?.length === 0 ? (
           <EmptyState heading="No pages yet" action={<ButtonLink to="/content/pages/new" variant="primary">Add page</ButtonLink>} />
         ) : (
-          <table className="w-full text-sm">
-            <thead className="border-b border-line text-left text-xs text-ink/60">
-              <tr>
-                <th scope="col" className="px-4 py-2 font-medium">Title</th>
-                <th scope="col" className="px-4 py-2 font-medium">Address</th>
-                <th scope="col" className="px-4 py-2 font-medium">Status</th>
-                <th scope="col" className="px-4 py-2 font-medium">Updated</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-ink/10">
-              {pages.data.map((p) => (
-                <tr key={p.id}>
-                  <td className="px-4 py-2.5">
-                    <Link to={`/content/pages/${p.id}`} className="font-medium hover:underline">
-                      {p.title}
-                    </Link>
-                  </td>
-                  <td className="px-4 py-2.5 text-ink/60">/pages/{p.slug}</td>
-                  <td className="px-4 py-2.5">
-                    <Badge tone={p.isPublished ? 'success' : 'neutral'}>{p.isPublished ? 'Published' : 'Draft'}</Badge>
-                  </td>
-                  <td className="px-4 py-2.5 text-ink/60">{formatDateTime(p.updatedAt)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <ResponsiveTable
+            label="Pages"
+            rows={pages.data}
+            rowKey={(p) => p.id}
+            loading={pages.isPending}
+            error={pages.isError}
+            onRetry={() => pages.refetch()}
+            rowHref={(p) => `/content/pages/${p.id}`}
+            columns={[
+              { id: 'title', header: 'Title', cell: (p) => p.title },
+              { id: 'slug', header: 'Address', cell: (p) => <span className="text-ink/60">/pages/{p.slug}</span> },
+              { id: 'status', header: 'Status', cell: (p) => <Badge tone={p.isPublished ? 'success' : 'neutral'}>{p.isPublished ? 'Published' : 'Draft'}</Badge> },
+              { id: 'updated', header: 'Updated', cell: (p) => <span className="text-ink/60">{formatDateTime(p.updatedAt)}</span> },
+            ]}
+            card={{
+              primary: (p) => p.title,
+              secondary: (p) => `/pages/${p.slug} · ${formatDateTime(p.updatedAt)}`,
+              trailing: (p) => <Badge tone={p.isPublished ? 'success' : 'neutral'}>{p.isPublished ? 'Published' : 'Draft'}</Badge>,
+            }}
+          />
         )}
       </Card>
     </Page>

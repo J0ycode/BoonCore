@@ -12,12 +12,12 @@ export const anonymisedPhone = (id: number) => `deleted-${id}`;
 const loadCustomer = (db: Tx | typeof prisma, id: number) =>
   db.customer.findUnique({ where: { id }, select: { id: true, phone: true, name: true, _count: { select: { orders: true } } } });
 
-function assertDeletable<T extends { phone: string }>(customer: T | null): asserts customer is T {
+function assertDeletable<T extends { phone: string | null }>(customer: T | null): asserts customer is T {
   if (!customer) throw new HttpError(404, "Customer not found");
   if (customer.phone === WALK_IN_PHONE) {
     throw new HttpError(409, "The shared walk-in customer is used by every shop sale and cannot be deleted");
   }
-  if (customer.phone.startsWith("deleted-")) throw new HttpError(409, "This customer was already deleted");
+  if (customer.phone?.startsWith("deleted-")) throw new HttpError(409, "This customer was already deleted");
 }
 
 export async function customerDeletePreview(id: number) {
@@ -54,7 +54,9 @@ export async function deleteCustomerTx(
     if (!opts.mode) {
       throw new HttpError(409, "This customer has orders. Choose to keep the orders (anonymise) or delete them too.", { needsMode: true });
     }
-    if (!opts.skipConfirm && opts.confirm !== customer.phone && opts.confirm !== customer.phone.slice(-10)) {
+    // Accounts made by Google or email-code login may have no phone: they confirm with "customer-<id>" instead.
+    const phone = customer.phone ?? `customer-${id}`;
+    if (!opts.skipConfirm && opts.confirm !== phone && opts.confirm !== phone.slice(-10)) {
       throw new HttpError(400, "Type the customer's phone number to confirm");
     }
   }
@@ -63,7 +65,7 @@ export async function deleteCustomerTx(
     notes: await tx.customerNote.count({ where: { customerId: id } }),
     reviews: await tx.review.count({ where: { customerId: id } }),
   };
-  await tx.otpRequest.deleteMany({ where: { phone: customer.phone } });
+  if (customer.phone) await tx.otpRequest.deleteMany({ where: { phone: customer.phone } });
 
   if (orderCount > 0 && opts.mode === "anonymise") {
     await tx.address.deleteMany({ where: { customerId: id } });
@@ -74,7 +76,14 @@ export async function deleteCustomerTx(
     await tx.review.deleteMany({ where: { customerId: id } });
     await tx.customer.update({
       where: { id },
-      data: { name: DELETED_CUSTOMER_NAME, phone: anonymisedPhone(id), email: null, tokenVersion: { increment: 1 } },
+      data: {
+        name: DELETED_CUSTOMER_NAME,
+        phone: anonymisedPhone(id),
+        email: null,
+        emailVerifiedAt: null,
+        googleSub: null,
+        tokenVersion: { increment: 1 },
+      },
     });
     await auditDelete(tx, actor, {
       action: "customer.anonymise",

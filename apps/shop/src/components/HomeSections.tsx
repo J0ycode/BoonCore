@@ -5,7 +5,6 @@ import { SIZES } from '../lib/images.ts'
 import { Markdown } from '../lib/markdown.tsx'
 import { usePublicSettings } from '../lib/settings.ts'
 import { ChevronIcon, ShieldIcon, StoreIcon, TruckIcon } from './Icons.tsx'
-import { NewsletterForm } from './NewsletterPopup.tsx'
 import { ProductCarousel } from './ProductCarousel.tsx'
 import { ResponsiveImage } from './ResponsiveImage.tsx'
 import { SmartLink } from './SmartLink.tsx'
@@ -79,22 +78,6 @@ export function TrustStrip() {
           </li>
         ))}
       </ul>
-    </section>
-  )
-}
-
-export function NewsletterBand() {
-  return (
-    <section aria-labelledby="newsletter-title" className="container-page pb-4">
-      <div className="grid items-center gap-6 rounded-card bg-indigo-50 px-6 py-10 sm:px-10 lg:grid-cols-2 lg:gap-12">
-        <div>
-          <h2 id="newsletter-title" className="type-h2">
-            Join the Boon Baby family
-          </h2>
-          <p className="mt-2 max-w-md text-muted">New arrivals, offers and baby-care tips, straight to your inbox.</p>
-        </div>
-        <NewsletterForm inline />
-      </div>
     </section>
   )
 }

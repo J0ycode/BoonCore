@@ -244,7 +244,7 @@ describe("cashfree webhook", () => {
     expect((await prisma.order.findUniqueOrThrow({ where: { orderNo } })).status).toBe("PENDING_PAYMENT");
   });
 
-  it("marks a signed success PAID once, emails once, and ignores replays", async () => {
+  it("marks a signed success PAID once, sends the customer no email, and ignores replays", async () => {
     sent.length = 0;
     await webhook(orderNo, 149).expect(200);
     const order = await prisma.order.findUniqueOrThrow({ where: { orderNo }, include: { payments: true, events: true } });
@@ -253,8 +253,8 @@ describe("cashfree webhook", () => {
     await webhook(orderNo, 149).expect(200);
     const events = await prisma.orderStatusEvent.count({ where: { orderId: order.id, status: "PAID" } });
     expect(events).toBe(1);
-    expect(sent.filter((m) => m.subject.includes(orderNo))).toHaveLength(1);
-    expect(sent[0].to).toBe("parent4@example.com");
+    // Order updates reach customers by WhatsApp, never email.
+    expect(sent).toHaveLength(0);
   });
 
   it("does not mark paid when the amount does not match", async () => {
@@ -326,7 +326,10 @@ describe("customer orders and tracking", () => {
   it("tracks by order number and phone without leaking PII", async () => {
     const { orderNo } = (await agents[0].get("/api/orders").expect(200)).body.items[0];
     const res = await request(app).post("/api/track").send({ orderNo, phone: "98765 43210" }).expect(200);
-    expect(Object.keys(res.body).sort()).toEqual(["firstName", "orderNo", "placedAt", "status", "timeline"]);
+    expect(Object.keys(res.body).sort()).toEqual(["firstName", "orderNo", "placedAt", "refund", "shipment", "status", "timeline"]);
+    // Shipment shows courier and tracking only; refund shows status and amount. No address, phone, email or payment ids.
+    expect(res.body.shipment === null || Object.keys(res.body.shipment).sort().join() === "courier,shippedAt,trackingNo,trackingUrl").toBe(true);
+    expect(res.body.refund === null || Object.keys(res.body.refund).sort().join() === "amount,refundedAt,status").toBe(true);
     expect(res.body.firstName).toBe("Asha");
     expect(JSON.stringify(res.body)).not.toMatch(/Kochi|MG Road|9876543210|Kumar/);
     await request(app).post("/api/track").send({ orderNo, phone: "9123456789" }).expect(404);

@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState, type DragEvent, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
-import { Banner, Button, ButtonLink, Card, DocumentCapture, Page } from '@boon/ui'
+import { Banner, Button, Card, DocumentCapture, Page } from '@boon/ui'
 import {
   ACCEPTED_BILL_TYPES,
   MAX_BILL_FILES,
@@ -130,7 +130,7 @@ export function PurchaseBillsPage() {
     <Page
       title="Purchase bills"
       subtitle="Capture or upload a dealer's bill, check what was read, then add the stock. Every bill is kept in the archive below."
-      secondaryActions={<ButtonLink to="/purchase-bills/suppliers">Suppliers</ButtonLink>}
+      actions={[{ label: 'Suppliers', icon: 'users', to: '/purchase-bills/suppliers' }]}
     >
       <div className="grid gap-6">
         <UploadPanel />

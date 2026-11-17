@@ -51,12 +51,12 @@ export function PostsListPage() {
             {posts.data.items.map((p) => {
               const s = status(p)
               return (
-                <li key={p.id} className="flex items-center gap-4 p-3">
-                  <div className="h-12 w-20 shrink-0 overflow-hidden rounded-md bg-mist ring-1 ring-line">
+                <li key={p.id} className="relative flex min-h-14 items-center gap-3 p-3 sm:gap-4">
+                  <div className="h-12 w-16 shrink-0 sm:w-20 overflow-hidden rounded-md bg-mist ring-1 ring-line">
                     {p.coverImageUrl && <Thumb url={p.coverImageUrl} alt="" loading="lazy" className="size-full object-cover" />}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <Link to={`/content/blog/${p.id}`} className="font-medium hover:underline">
+                    <Link to={`/content/blog/${p.id}`} className="font-medium [overflow-wrap:anywhere] after:absolute after:inset-0 hover:underline">
                       {p.title}
                     </Link>
                     <p className="truncate text-xs text-ink/60">

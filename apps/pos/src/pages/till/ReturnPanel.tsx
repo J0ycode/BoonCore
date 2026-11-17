@@ -1,11 +1,22 @@
-import { useMutation } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Banner, Button, LoadingState } from '@boon/ui'
 import { remainingQty, type ReturnPick } from '../../lib/bill.ts'
 import { formatPaise } from '../../lib/format.ts'
 import { errorMessage, fieldClass } from '../../lib/forms.ts'
-import { findCustomer, formatIst, type Customer, type Receipt, type ReturnCondition } from '../../lib/pos.ts'
-import { cleanPhone, phoneValid } from './CustomerBox.tsx'
+import { formatIst, type Receipt } from '../../lib/pos.ts'
+
+/** STAFF and STORE_STAFF take returns until sale day + 3 (IST); owners and developers have no limit. */
+export const RETURN_DAYS = 3
+
+/** Today in IST as YYYY-MM-DD. */
+export const istToday = (now = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(now)
+
+/** True when a limited role may no longer take this bill back. The API applies the same rule. */
+export const returnBlocked = (receipt: Pick<Receipt, 'returnBy'> | undefined, limited: boolean, today = istToday()) =>
+  !!receipt && limited && today > receipt.returnBy
+
+const dayLabel = (ymd: string) =>
+  new Date(`${ymd}T00:00:00+05:30`).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' })
 
 /** "123" and "pos-123" both mean POS-000123. */
 const toOrderNo = (s: string) => {
@@ -16,8 +27,8 @@ const toOrderNo = (s: string) => {
 const stepClass = 'inline-flex size-11 items-center justify-center rounded-lg border border-line-strong bg-white text-lg font-semibold hover:border-night disabled:opacity-40'
 
 /**
- * Return mode: find the bill by number or phone, choose lines, quantities and condition. Items added to the bill
- * below become an exchange; the right panel shows the net.
+ * Return mode: find the bill by its number (no phone lookup), choose lines and quantities. Only unused, undamaged items
+ * come back, and they go back into stock. Items added to the bill below become an exchange; the right panel shows the net.
  */
 export function ReturnPanel({
   orderNo,
@@ -29,6 +40,9 @@ export function ReturnPanel({
   onPicks,
   reason,
   onReason,
+  limited,
+  unusedConfirmed,
+  onUnusedConfirmed,
 }: {
   orderNo: string | null
   onOrderNo: (orderNo: string | null) => void
@@ -39,27 +53,26 @@ export function ReturnPanel({
   onPicks: (picks: ReturnPick[]) => void
   reason: string
   onReason: (reason: string) => void
+  /** STAFF and STORE_STAFF: the 3-day rule applies. */
+  limited: boolean
+  unusedConfirmed: boolean
+  onUnusedConfirmed: (confirmed: boolean) => void
 }) {
   const [lookup, setLookup] = useState('')
-  const customer = useMutation({ mutationFn: (phone: string) => findCustomer(phone) })
-  const [matches, setMatches] = useState<Customer['recent'] | null>(null)
+  const [lookupError, setLookupError] = useState<string | null>(null)
 
-  const onFind = async (e: FormEvent) => {
+  const onFind = (e: FormEvent) => {
     e.preventDefault()
     const q = lookup.trim()
-    if (!q) return
-    setMatches(null)
-    if (phoneValid(q)) {
-      const found = await customer.mutateAsync(cleanPhone(q)).catch(() => null)
-      setMatches(found ? found.recent.filter((b) => b.channel === 'POS') : [])
-      return
-    }
+    if (!q) return setLookupError('Enter the bill number from the receipt.')
+    setLookupError(null)
     onOrderNo(toOrderNo(q))
   }
 
+  const blocked = returnBlocked(receipt, limited)
   const pickFor = (id: number) => picks.find((p) => p.orderItemId === id)
-  const setPick = (id: number, qty: number, condition: ReturnCondition) =>
-    onPicks([...picks.filter((p) => p.orderItemId !== id), ...(qty > 0 ? [{ orderItemId: id, qty, condition }] : [])])
+  const setPick = (id: number, qty: number) =>
+    onPicks([...picks.filter((p) => p.orderItemId !== id), ...(qty > 0 ? [{ orderItemId: id, qty, condition: 'RESTOCK' as const }] : [])])
 
   return (
     <section aria-labelledby="return-heading" className="rounded-xl border-2 border-tangerine bg-tangerine-50 p-3">
@@ -75,42 +88,31 @@ export function ReturnPanel({
       </div>
 
       {!orderNo && (
-        <form onSubmit={onFind} className="mt-2 flex gap-2">
-          <label className="flex-1">
-            <span className="sr-only">Bill number or customer mobile</span>
-            <input
-              value={lookup}
-              onChange={(e) => setLookup(e.target.value)}
-              placeholder="Bill no. (e.g. 123 or POS-000123) or mobile"
-              autoComplete="off"
-              className={`${fieldClass} h-12 w-full text-base`}
-            />
-          </label>
-          <Button type="submit" variant="primary" loading={customer.isPending} className="min-h-12 px-5">
-            Find bill
-          </Button>
-        </form>
-      )}
-      {customer.isError && <Banner>{errorMessage(customer.error)}</Banner>}
-      {!orderNo && matches && (
-        <div aria-live="polite" className="mt-2">
-          {matches.length === 0 ? (
-            <p className="text-sm">No shop bills for that number.</p>
-          ) : (
-            <ul className="grid gap-1 sm:grid-cols-3">
-              {matches.map((b) => (
-                <li key={b.orderNo}>
-                  <button type="button" onClick={() => onOrderNo(b.orderNo)} className="min-h-11 w-full rounded-lg border border-line bg-white px-3 py-2 text-left text-sm hover:border-night">
-                    <span className="block font-mono font-semibold">{b.orderNo}</span>
-                    <span className="text-ink/70">
-                      {formatIst(b.createdAt)} · {formatPaise(b.total)}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+        <>
+          <form onSubmit={onFind} className="mt-2 flex gap-2">
+            <label className="flex-1">
+              <span className="sr-only">Bill number</span>
+              <input
+                value={lookup}
+                onChange={(e) => setLookup(e.target.value)}
+                placeholder="Bill no. from the receipt (e.g. 123 or POS-000123)"
+                autoComplete="off"
+                required
+                aria-describedby="return-rule"
+                className={`${fieldClass} h-12 w-full text-base`}
+              />
+            </label>
+            <Button type="submit" variant="primary" className="min-h-12 px-5">
+              Find bill
+            </Button>
+          </form>
+          {lookupError && <p role="alert" className="mt-1 text-sm text-critical">{lookupError}</p>}
+          <p id="return-rule" className="mt-2 text-xs text-ink/70">
+            {limited
+              ? `Returns and exchanges need the bill number and are taken up to ${RETURN_DAYS} days after the sale day. Unused, undamaged items only.`
+              : 'Returns need the bill number. Owners can take a return on any day. Unused, undamaged items only.'}
+          </p>
+        </>
       )}
 
       {orderNo && loading && <LoadingState label="Loading bill…" />}
@@ -121,12 +123,20 @@ export function ReturnPanel({
             {formatIst(receipt.createdAt)} · {receipt.customer ? `${receipt.customer.name} ${receipt.customer.phone.slice(-10)}` : 'Walk-in'} · paid{' '}
             {formatPaise(receipt.total)}
           </p>
-          <ul className="divide-y divide-line rounded-lg border border-line bg-white">
+          {blocked ? (
+            <Banner title="Past the return window">
+              This bill could be returned until {dayLabel(receipt.returnBy)}. Returns and exchanges are accepted only within {RETURN_DAYS} days of the sale.
+            </Banner>
+          ) : (
+            <p className="text-xs text-ink/70">
+              {limited ? `Return or exchange by ${dayLabel(receipt.returnBy)}.` : `Staff could return this until ${dayLabel(receipt.returnBy)}; you have no limit.`}
+            </p>
+          )}
+          {!blocked && <ul className="divide-y divide-line rounded-lg border border-line bg-white">
             {receipt.items.map((item) => {
               const left = remainingQty(item)
               const pick = pickFor(item.id)
               const qty = pick?.qty ?? 0
-              const condition = pick?.condition ?? 'RESTOCK'
               return (
                 <li key={item.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
                   <span className="min-w-40 flex-1">
@@ -138,32 +148,34 @@ export function ReturnPanel({
                     </span>
                   </span>
                   <span className="flex items-center gap-1">
-                    <button type="button" className={stepClass} disabled={qty <= 0} aria-label={`Return one less ${item.productName}`} onClick={() => setPick(item.id, qty - 1, condition)}>
+                    <button type="button" className={stepClass} disabled={qty <= 0} aria-label={`Return one less ${item.productName}`} onClick={() => setPick(item.id, qty - 1)}>
                       −
                     </button>
                     <span className="w-8 text-center font-semibold tabular-nums" aria-label={`${qty} to return`}>
                       {qty}
                     </span>
-                    <button type="button" className={stepClass} disabled={qty >= left} aria-label={`Return one more ${item.productName}`} onClick={() => setPick(item.id, qty + 1, condition)}>
+                    <button type="button" className={stepClass} disabled={qty >= left} aria-label={`Return one more ${item.productName}`} onClick={() => setPick(item.id, qty + 1)}>
                       +
                     </button>
                   </span>
-                  <label className="text-xs">
-                    <span className="sr-only">Condition of {item.productName}</span>
-                    <select
-                      value={condition}
-                      disabled={qty === 0}
-                      onChange={(e) => setPick(item.id, qty, e.target.value as ReturnCondition)}
-                      className={`${fieldClass} h-11`}
-                    >
-                      <option value="RESTOCK">Restock</option>
-                      <option value="DAMAGED">Damaged — don’t restock</option>
-                    </select>
-                  </label>
                 </li>
               )
             })}
-          </ul>
+          </ul>}
+          {!blocked && (
+            <label className="flex min-h-11 items-start gap-2 rounded-lg bg-white px-3 py-2 text-sm">
+              <input
+                type="checkbox"
+                checked={unusedConfirmed}
+                onChange={(e) => onUnusedConfirmed(e.target.checked)}
+                className="mt-0.5 size-5"
+              />
+              <span>
+                <span className="font-medium">I checked: every item is unused and undamaged, with tags on.</span>
+                <span className="block text-xs text-ink/70">Damaged items are not taken back. Returned items go back into stock.</span>
+              </span>
+            </label>
+          )}
           <label className="block text-sm">
             <span className="mb-1 block font-medium">Reason (optional)</span>
             <input value={reason} maxLength={200} onChange={(e) => onReason(e.target.value)} className={`${fieldClass} h-11 w-full`} />

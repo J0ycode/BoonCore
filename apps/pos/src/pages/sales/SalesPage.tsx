@@ -3,12 +3,14 @@ import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useShop } from '../../components/Layout.tsx'
 import { SaleDeleteDialog, useCanDelete } from '../../components/SaleDeleteDialog.tsx'
-import { ButtonLink, Card, DeleteButton, EmptyState, ErrorState, LoadingState, Page } from '@boon/ui'
+import { ButtonLink, Card, DeleteButton, EmptyState, Page, ResponsiveTable, Toolbar } from '@boon/ui'
 import { formatPaise } from '../../lib/format.ts'
 import { fieldClass } from '../../lib/forms.ts'
 import { fetchSales, formatIstTime, methodLabel, paymentMethods, salesWindowStart, todayIst, type PaymentMethod } from '../../lib/pos.ts'
 import { isShopStaff } from '../../lib/access.ts'
 import { fetchMe, meQueryKey } from '../../lib/api.ts'
+
+type Sale = Awaited<ReturnType<typeof fetchSales>>[number]
 
 export function SalesPage() {
   const shop = useShop()
@@ -29,6 +31,7 @@ export function SalesPage() {
   const canDelete = useCanDelete()
   const queryClient = useQueryClient()
   const [deleting, setDeleting] = useState<string | null>(null)
+  const [draft, setDraft] = useState(q)
 
   const setParam = (key: string, value: string) => {
     const next = new URLSearchParams(params)
@@ -37,88 +40,102 @@ export function SalesPage() {
     setParams(next, { replace: true })
   }
 
+  const filtersOn = (method ? 1 : 0) + (returned ? 1 : 0)
+  const customerText = (s: Sale) => (s.customer ? `${s.customer.name} · ${s.customer.phone.slice(-10)}` : 'Walk-in')
+  const total = (s: Sale) => (
+    <>
+      <span className="font-medium">{formatPaise(s.total)}</span>
+      {s.refunded > 0 && <span className="block text-xs text-critical">−{formatPaise(s.refunded)} returned</span>}
+    </>
+  )
+
   return (
     <Page title="Sales" subtitle={`${shop.name} · ${day === todayIst() ? 'Today' : day}`}>
-      <form role="search" onSubmit={(e) => e.preventDefault()} className="flex flex-wrap items-end gap-3">
-        <label className="text-sm">
-          <span className="mb-1 block font-medium">Bill no. or mobile</span>
-          <input
-            type="search"
-            defaultValue={q}
-            onChange={(e) => setParam('q', e.target.value.trim())}
-            className={`${fieldClass} w-64 py-2.5 text-base`}
-          />
-        </label>
-        <label className="text-sm">
-          <span className="mb-1 block font-medium">Day</span>
-          <input
-            type="date"
-            value={day}
-            min={firstDay}
-            max={todayIst()}
-            onChange={(e) => setParam('day', e.target.value)}
-            className={`${fieldClass} py-2.5 text-base`}
-          />
-        </label>
-        <label className="text-sm">
-          <span className="mb-1 block font-medium">Paid by</span>
-          <select value={method} onChange={(e) => setParam('method', e.target.value)} className={`${fieldClass} min-h-11 py-2.5 text-base`}>
-            <option value="">Any</option>
-            {paymentMethods.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex min-h-11 items-center gap-2 text-sm font-medium">
-          <input type="checkbox" checked={returned} onChange={(e) => setParam('returned', e.target.checked ? '1' : '')} className="size-5" />
-          With returns only
-        </label>
-      </form>
-      {firstDay && <p className="mt-2 text-sm text-ink/60">Showing the last 7 days.</p>}
+      <Toolbar
+        search={draft}
+        onSearch={(v) => {
+          setDraft(v)
+          setParam('q', v.trim())
+        }}
+        searchLabel="Bill no. or mobile"
+        searchPlaceholder="Bill no. or mobile"
+        filters={
+          <>
+            <label className="flex items-center gap-2 text-sm max-sm:flex-col max-sm:items-stretch max-sm:gap-1">
+              <span className="font-medium">Paid by</span>
+              <select value={method} onChange={(e) => setParam('method', e.target.value)} className={`${fieldClass} min-h-11 py-2.5 text-base`}>
+                <option value="">Any</option>
+                {paymentMethods.map((m) => (
+                  <option key={m.value} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex min-h-11 items-center gap-2 text-sm font-medium">
+              <input type="checkbox" checked={returned} onChange={(e) => setParam('returned', e.target.checked ? '1' : '')} className="size-5" />
+              With returns only
+            </label>
+          </>
+        }
+        activeFilters={filtersOn}
+        onClearFilters={() => {
+          const next = new URLSearchParams(params)
+          next.delete('method')
+          next.delete('returned')
+          setParams(next, { replace: true })
+        }}
+        actions={
+          <label className="text-sm">
+            <span className="sr-only">Day</span>
+            <input
+              type="date"
+              value={day}
+              min={firstDay}
+              max={todayIst()}
+              onChange={(e) => setParam('day', e.target.value)}
+              className={`${fieldClass} min-h-11 py-2 text-base`}
+            />
+          </label>
+        }
+      />
+      {firstDay && <p className="text-sm text-ink/60">Showing the last 7 days.</p>}
       <Card flush>
-        {sales.isPending && <LoadingState />}
-        {sales.isError && <ErrorState onRetry={() => sales.refetch()} />}
-        {sales.data?.length === 0 && <EmptyState heading="No sales">{q ? 'Nothing matches that search.' : 'No bills on this day yet.'}</EmptyState>}
-        {sales.data && sales.data.length > 0 && (
-          <table className="w-full text-sm">
-            <thead className="border-b border-line text-left text-ink/60">
-              <tr>
-                <th scope="col" className="px-4 py-2 font-medium">Bill</th>
-                <th scope="col" className="px-4 py-2 font-medium">Time</th>
-                <th scope="col" className="px-4 py-2 font-medium">Customer</th>
-                <th scope="col" className="px-4 py-2 font-medium">Paid by</th>
-                <th scope="col" className="px-4 py-2 text-right font-medium">Total</th>
-                <th scope="col" className="px-4 py-2"><span className="sr-only">Actions</span></th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-ink/5">
-              {sales.data.map((s) => (
-                <tr key={s.orderNo}>
-                  <td className="px-4 py-2 font-medium">{s.orderNo}</td>
-                  <td className="px-4 py-2">{formatIstTime(s.createdAt)}</td>
-                  <td className="px-4 py-2">{s.customer ? `${s.customer.name} · ${s.customer.phone.slice(-10)}` : 'Walk-in'}</td>
-                  <td className="px-4 py-2">{s.methods.map(methodLabel).join(' + ')}</td>
-                  <td className="px-4 py-2 text-right tabular-nums">
-                    {formatPaise(s.total)}
-                    {s.refunded > 0 && <span className="block text-xs text-critical">−{formatPaise(s.refunded)} returned</span>}
-                  </td>
-                  <td className="px-4 py-2">
-                    <div className="flex justify-end gap-2">
-                      <ButtonLink to={`/receipt/${encodeURIComponent(s.orderNo)}`} className="min-h-11 px-4">
-                        View / reprint
-                      </ButtonLink>
-                      <ButtonLink to={`/?return=${encodeURIComponent(s.orderNo)}`} className="min-h-11 px-4">
-                        Return
-                      </ButtonLink>
-                      {canDelete && <DeleteButton size="md" name={`sale ${s.orderNo}`} onClick={() => setDeleting(s.orderNo)} />}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        {sales.data?.length === 0 ? (
+          <EmptyState heading="No sales">{q ? 'Nothing matches that search.' : 'No bills on this day yet.'}</EmptyState>
+        ) : (
+          <ResponsiveTable
+            label="Sales"
+            rows={sales.data}
+            rowKey={(s) => s.orderNo}
+            loading={sales.isPending}
+            error={sales.isError}
+            onRetry={() => sales.refetch()}
+            rowHref={(s) => `/receipt/${encodeURIComponent(s.orderNo)}`}
+            columns={[
+              { id: 'bill', header: 'Bill', cell: (s) => s.orderNo },
+              { id: 'time', header: 'Time', cell: (s) => formatIstTime(s.createdAt) },
+              { id: 'customer', header: 'Customer', cell: customerText },
+              { id: 'method', header: 'Paid by', cell: (s) => s.methods.map(methodLabel).join(' + ') },
+              { id: 'total', header: 'Total', numeric: true, cell: total },
+            ]}
+            card={{
+              primary: (s) => s.orderNo,
+              secondary: (s) => `${formatIstTime(s.createdAt)} · ${customerText(s)} · ${s.methods.map(methodLabel).join(' + ')}`,
+              trailing: total,
+            }}
+            rowActions={(s) => (
+              <div className="flex justify-end gap-2">
+                <ButtonLink to={`/receipt/${encodeURIComponent(s.orderNo)}`} className="min-h-11 px-4 max-sm:hidden">
+                  View / reprint
+                </ButtonLink>
+                <ButtonLink to={`/?return=${encodeURIComponent(s.orderNo)}`} className="min-h-11 px-4">
+                  Return
+                </ButtonLink>
+                {canDelete && <DeleteButton size="md" name={`sale ${s.orderNo}`} onClick={() => setDeleting(s.orderNo)} />}
+              </div>
+            )}
+          />
         )}
       </Card>
       <SaleDeleteDialog

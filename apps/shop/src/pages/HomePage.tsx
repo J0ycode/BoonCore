@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { BannerCarousel } from '../components/BannerCarousel.tsx'
-import { CategoryTiles, HomeSections, NewsletterBand, TrustStrip } from '../components/HomeSections.tsx'
+import { CategoryTiles, HomeSections, TrustStrip } from '../components/HomeSections.tsx'
 import { ProductCarousel } from '../components/ProductCarousel.tsx'
 import { useCategories, useCollections } from '../lib/api.ts'
+import { useStores } from '../lib/stores.ts'
 import { useCmsHome, useHomeMeta } from '../lib/cms.ts'
 
 const slides = [
@@ -112,6 +113,30 @@ function DefaultSections() {
 }
 
 /** CMS banners and sections when the owner has set them up; otherwise (or if the CMS fails) the built-in layout. */
+/** Links the real shops' /stores pages; hidden while loading, on error and when there are none. */
+function StoresBand() {
+  const { data } = useStores()
+  const stores = data?.stores ?? []
+  if (stores.length === 0) return null
+  return (
+    <section aria-labelledby="home-stores" className="container-page py-10">
+      <h2 id="home-stores" className="type-h2">Visit our stores</h2>
+      <ul className="mt-4 flex flex-wrap gap-3">
+        {stores.map((s) => (
+          <li key={s.slug}>
+            <Link to={`/stores/${s.slug}`} className="btn-secondary">
+              {s.name}
+            </Link>
+          </li>
+        ))}
+        <li>
+          <Link to="/stores" className="btn-secondary">All stores</Link>
+        </li>
+      </ul>
+    </section>
+  )
+}
+
 export function HomePage() {
   const cms = useCmsHome()
   useHomeMeta()
@@ -128,7 +153,7 @@ export function HomePage() {
       {banners.length ? <BannerCarousel banners={banners} /> : <Hero />}
       {sections.length ? <HomeSections sections={sections} /> : <DefaultSections />}
       <TrustStrip />
-      <NewsletterBand />
+      <StoresBand />
     </>
   )
 }

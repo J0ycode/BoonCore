@@ -48,29 +48,30 @@ enum WebsiteStatus {
 }
 
 model Product {
-  id                 Int                 @id @default(autoincrement())
+  id                 Int                  @id @default(autoincrement())
   name               String
-  slug               String              @unique
+  slug               String               @unique
   description        String
-  gender             Gender              @default(UNISEX)
-  isActive           Boolean             @default(true)
+  gender             Gender               @default(UNISEX)
+  isActive           Boolean              @default(true)
   /// Website listing state. Shop, search, SEO and sitemap show only LIVE && isActive. Stock reaches the website only via transfers to the WEB location.
-  websiteStatus      WebsiteStatus       @default(NOT_LISTED)
+  websiteStatus      WebsiteStatus        @default(NOT_LISTED)
   /// Pieces kept back for the shops. Website stock per size = all active physical locations minus this, floored at 0. 0 = sell everything online.
-  websiteReserve     Int                 @default(2)
+  websiteReserve     Int                  @default(2)
   websiteSubmissions WebsiteSubmission[]
   /// Lowest variant sale price and its MRP; kept in sync whenever variants change. Used for listing, sorting and price filters.
   price              Int
   mrp                Int
   categoryId         Int
-  category           Category            @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  category           Category             @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   variants           ProductVariant[]
   images             ProductImage[]
   collections        Collection[]
   wishlistedBy       WishlistItem[]
   reviews            Review[]
-  createdAt          DateTime            @default(now())
-  updatedAt          DateTime            @updatedAt
+  backInStock        BackInStockRequest[]
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
 
   @@index([categoryId])
   @@index([price])
@@ -81,10 +82,10 @@ model Product {
 }
 
 model ProductVariant {
-  id            Int                 @id @default(autoincrement())
+  id            Int                  @id @default(autoincrement())
   productId     Int
-  product       Product             @relation(fields: [productId], references: [id], onDelete: Cascade)
-  sku           String              @unique
+  product       Product              @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sku           String               @unique
   /// Display label, e.g. "0-3 M", "S", "Pack of 3".
   label         String
   ageBand       AgeBand?
@@ -92,11 +93,11 @@ model ProductVariant {
   price         Int
   /// Denormalised mirror of InventoryLevel.quantity at the MAIN location (the website sells from MAIN).
   /// Kept only until checkout reads InventoryLevel directly; every write to MAIN stock must update both in one transaction.
-  stock         Int                 @default(0)
-  sortOrder     Int                 @default(0)
+  stock         Int                  @default(0)
+  sortOrder     Int                  @default(0)
   /// Inactive variants are hidden from the shop and cannot be bought.
-  isActive      Boolean             @default(true)
-  barcode       String?             @unique
+  isActive      Boolean              @default(true)
+  barcode       String?              @unique
   cartItems     CartItem[]
   orderItems    OrderItem[]
   inventory     InventoryLevel[]
@@ -106,6 +107,7 @@ model ProductVariant {
   purchaseItems PurchaseBillItem[]
   supplierMaps  SupplierItemMap[]
   requestLines  StockRequestLine[]
+  backInStock   BackInStockRequest[]
 
   @@index([productId])
   @@index([ageBand])
@@ -150,20 +152,25 @@ enum StaffRole {
 
 /// Phone is E.164 Indian format: +91XXXXXXXXXX.
 model Customer {
-  id           Int            @id @default(autoincrement())
-  name         String
-  phone        String         @unique
-  email        String?
+  id              Int            @id @default(autoincrement())
+  name            String
+  /// Null for accounts made by Google or email-code login until the customer adds a phone.
+  phone           String?        @unique
+  email           String?
+  /// Set only when the email was proven (Google verified email or an email code). Login links accounts by verified email only.
+  emailVerifiedAt DateTime?
+  /// Google account id ("sub"), set on the first Google login.
+  googleSub       String?        @unique
   /// Embedded in the session JWT; bump to revoke all sessions.
-  tokenVersion Int            @default(0)
-  createdAt    DateTime       @default(now())
-  cart         Cart?
-  wishlist     WishlistItem[]
-  addresses    Address[]
-  orders       Order[]
-  reviews      Review[]
-  notes        CustomerNote[]
-  tags         CustomerTag[]
+  tokenVersion    Int            @default(0)
+  createdAt       DateTime       @default(now())
+  cart            Cart?
+  wishlist        WishlistItem[]
+  addresses       Address[]
+  orders          Order[]
+  reviews         Review[]
+  notes           CustomerNote[]
+  tags            CustomerTag[]
 }
 
 /// OTP is kept in plaintext so staff can send it manually from admin. Rows are deleted on successful use or expiry.
@@ -233,6 +240,8 @@ model User {
   shopAccessRequests    ShopAccessRequest[] @relation("ShopAccessRequester")
   shopAccessDecided     ShopAccessRequest[] @relation("ShopAccessDecidedBy")
   shopAccessRevoked     ShopAccessRequest[] @relation("ShopAccessRevokedBy")
+  refundTasksCreated    RefundTask[]        @relation("RefundTaskCreatedBy")
+  refundTasksDone       RefundTask[]        @relation("RefundTaskDoneBy")
   /// argon2 hash of the 4-6 digit attendance kiosk PIN. Set by a DEVELOPER on the Roles page; never returned.
   attendancePinHash     String?
 }
@@ -350,6 +359,10 @@ model Order {
   cancelledReason String?
   /// Staff-only note, never shown to the customer.
   internalNote    String?
+  /// Gift wrap chosen at checkout; giftWrapFee (paise) is already included in total. giftNote goes on the packing slip.
+  giftWrap        Boolean            @default(false)
+  giftWrapFee     Int                @default(0)
+  giftNote        String?
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
   items           OrderItem[]
@@ -360,6 +373,7 @@ model Order {
   messageLogs     MessageLog[]
   posSale         PosSale?
   posReturns      PosReturn[]
+  refundTasks     RefundTask[]
 
   @@index([customerId, createdAt])
   @@index([status, reservedUntil])
@@ -475,18 +489,20 @@ enum LocationType {
 /// Stock-holding place. Code MAIN is the warehouse that receives all stock; code WEB (type ONLINE) is the stock the website sells.
 /// Neither may be deleted or renamed in code.
 model Location {
-  id             Int              @id @default(autoincrement())
+  id             Int                 @id @default(autoincrement())
   name           String
-  code           String           @unique
+  code           String              @unique
   type           LocationType
   address        String?
   phone          String?
-  active         Boolean          @default(true)
-  createdAt      DateTime         @default(now())
+  /// Public /stores/<slug> page address for a shop. Made from name and town when left empty.
+  slug           String?             @unique
+  active         Boolean             @default(true)
+  createdAt      DateTime            @default(now())
   inventory      InventoryLevel[]
   movements      StockMovement[]
-  transfersOut   StockTransfer[]  @relation("TransferFrom")
-  transfersIn    StockTransfer[]  @relation("TransferTo")
+  transfersOut   StockTransfer[]     @relation("TransferFrom")
+  transfersIn    StockTransfer[]     @relation("TransferTo")
   posSales       PosSale[]
   posReturns     PosReturn[]
   posDayCloses   PosDayClose[]
@@ -496,8 +512,8 @@ model Location {
   staff          StaffLocation[]
   attendance     Attendance[]
   purchaseBills  PurchaseBill[]
-  requestsOut    StockRequest[]   @relation("StockRequestFrom")
-  requestsIn     StockRequest[]   @relation("StockRequestTo")
+  requestsOut    StockRequest[]      @relation("StockRequestFrom")
+  requestsIn     StockRequest[]      @relation("StockRequestTo")
   orderPicks     OrderPick[]
   accessRequests ShopAccessRequest[]
 }
@@ -617,12 +633,12 @@ model StockTransfer {
 }
 
 model StockTransferItem {
-  id         Int            @id @default(autoincrement())
-  transferId Int
-  transfer   StockTransfer  @relation(fields: [transferId], references: [id], onDelete: Cascade)
-  variantId  Int
-  variant    ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
-  qty        Int
+  id          Int            @id @default(autoincrement())
+  transferId  Int
+  transfer    StockTransfer  @relation(fields: [transferId], references: [id], onDelete: Cascade)
+  variantId   Int
+  variant     ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  qty         Int
   /// Pieces confirmed at the destination; set on receive. Less than qty means a shortage (written off, see receiveNote).
   receivedQty Int?
 
@@ -716,6 +732,75 @@ model OrderShipment {
   trackingNo  String?
   trackingUrl String?
   shippedAt   DateTime @default(now())
+}
+
+enum RefundTaskStatus {
+  TODO
+  DONE
+}
+
+enum RefundMethod {
+  CASHFREE
+  UPI
+  BANK
+  CASH
+}
+
+/// A refund owed to a customer, paid by hand (Cashfree dashboard, UPI, bank or cash); the API never calls a refund API.
+/// Created when a paid online order is cancelled, a payment lands on a released order, or staff accept a return.
+model RefundTask {
+  id          Int              @id @default(autoincrement())
+  orderId     Int
+  order       Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  /// Paise.
+  amount      Int
+  reason      String
+  /// What raised it: ORDER_CANCELLED, LATE_PAYMENT or RETURN.
+  source      String
+  /// Stops a retried cancel or webhook from creating the same task twice, e.g. "cancel-123".
+  dedupeKey   String?          @unique
+  status      RefundTaskStatus @default(TODO)
+  createdById Int?
+  createdBy   User?            @relation("RefundTaskCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  method      RefundMethod?
+  reference   String?
+  note        String?
+  doneById    Int?
+  doneBy      User?            @relation("RefundTaskDoneBy", fields: [doneById], references: [id], onDelete: SetNull)
+  doneAt      DateTime?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@index([status, createdAt])
+  @@index([orderId])
+}
+
+enum BackInStockStatus {
+  /// Out of stock, waiting.
+  WAITING
+  /// Stock came back; the notice is not sent yet (no email address, or SMTP not configured).
+  PENDING
+  SENT
+}
+
+/// "Notify me" on an out-of-stock size. Email or phone (at least one). WhatsApp sending comes later.
+model BackInStockRequest {
+  id          Int               @id @default(autoincrement())
+  productId   Int
+  product     Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variantId   Int
+  variant     ProductVariant    @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  email       String?
+  phone       String?
+  status      BackInStockStatus @default(WAITING)
+  /// When the stock came back.
+  triggeredAt DateTime?
+  sentAt      DateTime?
+  createdAt   DateTime          @default(now())
+
+  @@index([variantId, status])
+  @@index([productId, status])
+  @@index([status, triggeredAt])
 }
 
 enum MessageTemplateKey {
@@ -1375,22 +1460,22 @@ model NotificationRead {
 /// A browser/device where a DEVELOPER or OWNER allowed notifications (Web Push). `categories` are this device's
 /// choices; SECURITY is only ever delivered to DEVELOPER accounts.
 model PushSubscription {
-  id         Int       @id @default(autoincrement())
-  userId     Int
-  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  endpoint   String    @unique
-  p256dh     String
-  auth       String
-  userAgent  String?
-  categories String[]  @default(["SALE", "LOGIN", "SECURITY", "APPROVAL"])
+  id               Int             @id @default(autoincrement())
+  userId           Int
+  user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint         String          @unique
+  p256dh           String
+  auth             String
+  userAgent        String?
+  categories       String[]        @default(["SALE", "LOGIN", "SECURITY", "APPROVAL"])
   /// MOBILE keeps receiving after sign-out (the installed web app); DESKTOP only while its session lasts.
   deviceClass      PushDeviceClass @default(DESKTOP)
   /// Browser and OS for display, e.g. "Chrome on Android". Derived from the user agent.
   uaFamily         String?
   /// DESKTOP: end of the staff session last seen from this device. Pushes stop after it; null counts as ended.
   sessionExpiresAt DateTime?
-  createdAt  DateTime  @default(now())
-  lastUsedAt DateTime?
+  createdAt        DateTime        @default(now())
+  lastUsedAt       DateTime?
 
   @@index([userId])
 }
@@ -1562,4 +1647,69 @@ model SupplierItemMap {
 
   @@unique([supplierId, key])
   @@index([variantId])
+}
+
+/// A scheduled job's run, one row per job and run key (an IST date for daily jobs). The unique key is the cross-process lock.
+model JobRun {
+  id         Int       @id @default(autoincrement())
+  /// "daily-summary" or "backup".
+  job        String
+  /// IST date (YYYY-MM-DD) for scheduled runs, "manual-<epoch ms>" for runs started from ops.
+  runKey     String
+  /// RUNNING, OK, FAILED or SKIPPED.
+  status     String
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+  /// Short, secret-free outcome text for ops.
+  detail     String?
+  sizeBytes  BigInt?
+
+  @@unique([job, runKey])
+  @@index([job, startedAt])
+}
+
+/// One in-process health check every 5 minutes (slot = start of the 5-minute window, so several processes record once). Kept 30 days.
+model UptimeCheck {
+  id             Int      @id @default(autoincrement())
+  slot           DateTime @unique
+  apiOk          Boolean
+  dbOk           Boolean
+  diskOk         Boolean
+  diskFreeBytes  BigInt?
+  /// Null when R2 backups are not configured.
+  backupOk       Boolean?
+  backupAgeHours Int?
+  ok             Boolean
+  detail         String?
+
+  @@index([slot, ok])
+}
+
+/// A pending "Email me a code" login. Only a hash of the code is stored.
+model EmailOtp {
+  id        Int      @id @default(autoincrement())
+  email     String
+  codeHash  String
+  expiresAt DateTime
+  attempts  Int      @default(0)
+  ip        String
+  createdAt DateTime @default(now())
+
+  @@index([email])
+  @@index([expiresAt])
+}
+
+/// A Google sign-in in progress: the state (stored hashed), the PKCE verifier and the nonce, valid for 10 minutes.
+model OAuthLogin {
+  id             Int      @id @default(autoincrement())
+  stateHash      String   @unique
+  codeVerifier   String
+  nonce          String
+  returnTo       String
+  /// Signed-in customer who started the flow to link Google to their account.
+  linkCustomerId Int?
+  expiresAt      DateTime
+  createdAt      DateTime @default(now())
+
+  @@index([expiresAt])
 }

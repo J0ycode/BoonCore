@@ -8,7 +8,18 @@ const couponCode = z
   .transform((s) => s.toUpperCase() || undefined)
   .optional();
 
-export const checkoutBody = z.object({ addressId: z.number().int().positive(), couponCode });
+export const checkoutBody = z.object({
+  addressId: z.number().int().positive(),
+  couponCode,
+  giftWrap: z.boolean().default(false),
+  /** Printed on the packing slip; only kept when gift wrap is chosen. */
+  giftNote: z
+    .string()
+    .trim()
+    .max(300)
+    .optional()
+    .transform((s) => s || undefined),
+});
 
 export const orderNo = z
   .string()

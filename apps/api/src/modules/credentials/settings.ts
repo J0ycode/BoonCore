@@ -1,7 +1,7 @@
 import nodemailer from "nodemailer";
 import { z } from "zod";
 import { commerce, paymentConfigProblem } from "../../lib/config.js";
-import { smtpTransportOptions } from "../../lib/mailer.js";
+import { getMailer, mailConfigured, smtpTransportOptions } from "../../lib/mailer.js";
 import {
   SERVICE_SETTINGS,
   SETTING_KEYS,
@@ -14,6 +14,8 @@ import { settingsKey } from "../../lib/settingsCrypto.js";
 import { indianPhone } from "../../lib/validators.js";
 import { HttpError } from "../../middleware/error.js";
 import { cashfreeApi, CashfreeError } from "../payments/cashfree.js";
+import { emailLoginAvailable } from "../auth/emailOtp.js";
+import { googleConfigured } from "../auth/google.js";
 import { currentPassword } from "./reauth.js";
 
 const text = z.string().trim().min(1).max(500);
@@ -120,6 +122,22 @@ export async function testSmtp(): Promise<ConnectionResult> {
   }
 }
 
+/** Sends a real email through the saved SMTP settings, so the owner sees it arrive (and not only that the login works). */
+export async function sendTestEmail(to: string): Promise<ConnectionResult> {
+  if (!mailConfigured()) return { ok: false, message: "SMTP host is not set" };
+  try {
+    await getMailer().send({
+      to,
+      subject: "Boon Baby test email",
+      text: "This is a test email from Boon Baby ops. If you can read it, email sending works.",
+    });
+    return { ok: true, message: `Test email sent to ${to}` };
+  } catch (err) {
+    const code = typeof err === "object" && err !== null && "code" in err ? String(err.code) : "error";
+    return { ok: false, message: `Sending failed (${code})` };
+  }
+}
+
 export const SOCIAL_NETWORKS = ["instagram", "facebook", "youtube", "x", "linkedin", "whatsappChannel"] as const;
 export type SocialNetwork = (typeof SOCIAL_NETWORKS)[number];
 
@@ -138,5 +156,7 @@ export function socialProfiles(): Partial<Record<SocialNetwork, string>> {
 export function publicSettings() {
   const { freeDeliveryThresholdPaise, deliveryFeePaise } = commerce();
   const whatsapp = setting("whatsapp.number")?.replace(/\D/g, "") || null;
-  return { whatsappNumber: whatsapp, freeDeliveryThresholdPaise, deliveryFeePaise, social: socialProfiles() };
+  // Which extra sign-in options the shop shows: Google needs its keys, email codes need working SMTP.
+  const login = { google: googleConfigured(), email: emailLoginAvailable() };
+  return { whatsappNumber: whatsapp, freeDeliveryThresholdPaise, deliveryFeePaise, social: socialProfiles(), login };
 }

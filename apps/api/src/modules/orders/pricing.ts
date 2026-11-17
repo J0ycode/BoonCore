@@ -2,6 +2,7 @@ import type { Prisma } from "../../generated/prisma/client.js";
 import { commerce } from "../../lib/config.js";
 import { prisma } from "../../lib/prisma.js";
 import { HttpError } from "../../middleware/error.js";
+import { getCheckoutSettings } from "../admin-settings/service.js";
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -50,7 +51,7 @@ export async function findApplicableCoupon(db: Db, code: string, subtotal: numbe
 /** Only live, non-archived products can be bought on the website. */
 const onSale = (p: { isActive: boolean; websiteStatus: string }) => p.isActive && p.websiteStatus === "LIVE";
 
-export async function quoteCart(db: Db, customerId: number, couponCode?: string) {
+export async function quoteCart(db: Db, customerId: number, couponCode?: string, giftWrap = false) {
   const rows = await db.cartItem.findMany({
     where: { cart: { customerId } },
     orderBy: { variantId: "asc" },
@@ -92,12 +93,20 @@ export async function quoteCart(db: Db, customerId: number, couponCode?: string)
   const coupon = couponCode ? await findApplicableCoupon(db, couponCode, subtotal) : null;
   const discount = coupon ? discountFor(coupon, subtotal) : 0;
   const deliveryFee = deliveryFeeFor(subtotal - discount);
+  // Priced from settings on the server; the client only says yes or no.
+  const extras = await getCheckoutSettings(db);
+  const giftWrapFee = giftWrap ? extras.giftWrapFee : 0;
   return {
     items,
     subtotal,
     discount,
     deliveryFee,
-    total: subtotal - discount + deliveryFee,
+    giftWrap,
+    giftWrapFee,
+    /** What gift wrap costs if chosen, so checkout can show it before the box is ticked. */
+    giftWrapPrice: extras.giftWrapFee,
+    deliveryDays: { min: extras.deliveryDaysMin, max: extras.deliveryDaysMax },
+    total: subtotal - discount + deliveryFee + giftWrapFee,
     coupon: coupon ? { id: coupon.id, code: coupon.code, type: coupon.type, value: coupon.value } : null,
   };
 }

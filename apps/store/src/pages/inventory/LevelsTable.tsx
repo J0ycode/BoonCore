@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
-import { Button } from '@boon/ui'
+import { Button, ResponsiveTable, type Column } from '@boon/ui'
 import { inventoryQueryKey, updateThreshold, type InventoryLevel } from '../../lib/inventory.ts'
 import { errorMessage, fieldClass, variantName } from './shared.tsx'
 
@@ -10,46 +10,45 @@ export function LevelsTable({ items, showLocation, onAdjust }: {
   showLocation?: boolean
   onAdjust?: (level: InventoryLevel) => void
 }) {
+  const low = (l: InventoryLevel) => (l.quantity <= l.lowStockThreshold ? 'font-semibold text-critical' : '')
+  const threshold = (l: InventoryLevel) => (onAdjust ? <ThresholdForm key={l.lowStockThreshold} level={l} /> : l.lowStockThreshold)
+  const columns: Column<InventoryLevel>[] = [
+    { id: 'variant', header: 'Variant', cell: (l) => <span className="font-medium">{variantName(l.variant)}</span> },
+    { id: 'sku', header: 'SKU', cell: (l) => <span className="font-mono text-xs text-ink/70">{l.variant.sku}</span> },
+    ...(showLocation ? [{ id: 'location', header: 'Location', cell: (l: InventoryLevel) => <span className="text-ink/80">{l.location.name}</span> }] : []),
+    { id: 'qty', header: 'On hand', numeric: true, cell: (l) => <span className={low(l)}>{l.quantity}</span> },
+    { id: 'alert', header: 'Low-stock alert at', className: 'tabular-nums', cell: threshold },
+  ]
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
-        <caption className="sr-only">Stock levels</caption>
-        <thead className="border-b border-line bg-mist/70 text-xs font-semibold text-ink/70">
-          <tr>
-            <th scope="col" className="px-4 py-2">Variant</th>
-            <th scope="col" className="px-4 py-2">SKU</th>
-            {showLocation && <th scope="col" className="px-4 py-2">Location</th>}
-            <th scope="col" className="px-4 py-2 text-right">On hand</th>
-            <th scope="col" className="px-4 py-2">Low-stock alert at</th>
-            {onAdjust && <th scope="col" className="px-4 py-2"><span className="sr-only">Actions</span></th>}
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((level) => (
-            <tr key={level.id} className="border-b border-ink/5 last:border-0 hover:bg-mist/60">
-              <td className="px-4 py-2 font-medium">{variantName(level.variant)}</td>
-              <td className="px-4 py-2 font-mono text-xs text-ink/70">{level.variant.sku}</td>
-              {showLocation && <td className="px-4 py-2 text-ink/80">{level.location.name}</td>}
-              <td
-                className={`px-4 py-2 text-right tabular-nums ${level.quantity <= level.lowStockThreshold ? 'font-semibold text-critical' : ''}`}
-              >
-                {level.quantity}
-              </td>
-              <td className="px-4 py-2 tabular-nums">
-                {onAdjust ? <ThresholdForm key={level.lowStockThreshold} level={level} /> : level.lowStockThreshold}
-              </td>
-              {onAdjust && (
-                <td className="px-4 py-2 text-right">
-                  <Button variant="plain" onClick={() => onAdjust(level)}>
-                    Adjust<span className="sr-only"> {level.variant.sku}</span>
-                  </Button>
-                </td>
-              )}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <ResponsiveTable
+      label="Stock levels"
+      rows={items}
+      rowKey={(l) => l.id}
+      columns={columns}
+      card={{
+        primary: (l) => variantName(l.variant),
+        secondary: (l) => (
+          <>
+            <span className="font-mono text-xs">{l.variant.sku}</span>
+            {showLocation && ` · ${l.location.name}`}
+            <span className="mt-1 flex items-center gap-2">
+              Alert at {threshold(l)}
+            </span>
+          </>
+        ),
+        trailing: (l) => <span className={`text-base ${low(l)}`}>{l.quantity}</span>,
+      }}
+      rowActionsLabel="Actions"
+      rowActions={
+        onAdjust
+          ? (l) => (
+              <Button variant="plain" onClick={() => onAdjust(l)}>
+                Adjust<span className="sr-only"> {l.variant.sku}</span>
+              </Button>
+            )
+          : undefined
+      }
+    />
   )
 }
 

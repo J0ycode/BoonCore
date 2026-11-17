@@ -19,6 +19,8 @@ describe('store menu', () => {
   it('shows read-only staff only the stock pages and attendance', () => {
     const sections = storeSections({ canManage: false, canPurchase: false })
     expect(paths(sections.flatMap((s) => s.items))).toEqual(['/', '/low-stock', '/attendance'])
+    // Shop STAFF never pack website orders.
+    expect(paths(sections.flatMap((s) => s.items))).not.toContain('/online-orders')
     expect(paths(storeTabs(sections))).toEqual(['/', '/low-stock', '/attendance'])
   })
 
@@ -28,6 +30,7 @@ describe('store menu', () => {
     expect(keys).toEqual({
       '/transfers': 'transfers',
       '/transfers?tab=returns': 'returnRequests',
+      '/online-orders': 'toPack',
       '/notifications': 'notifications',
       '/purchase-bills': 'purchaseBills',
       '/attendance': 'attendance',

@@ -27,6 +27,7 @@ type AmountTarget = 'tendered' | PaymentMethod
 const MODES: { value: PayMode; label: string }[] = [...paymentMethods, { value: 'SPLIT', label: 'Split' }]
 const QUICK_CASH = [10_000, 20_000, 50_000, 200_000]
 const rupees = (paise: number) => String(paise / 100)
+const quickClass = 'min-h-12 rounded-lg border border-line-strong bg-white px-2 text-base font-semibold tabular-nums hover:border-night'
 
 /**
  * Inline payment: Cash / UPI / Card / Split, amounts typed on the keyboard (Enter completes), quick-cash buttons and
@@ -83,7 +84,7 @@ export function PaymentPanel({
         enterKeyHint="done"
         maxLength={10}
         placeholder={t === 'tendered' ? `${formatPaise(due)} (exact)` : '0'}
-        className={`${fieldClass} h-12 w-full text-lg tabular-nums`}
+        className={`${fieldClass} h-14 w-full text-xl font-semibold tabular-nums`}
       />
     </label>
   )
@@ -137,16 +138,27 @@ export function PaymentPanel({
           {pay.mode === 'SPLIT' && (parseRupees(pay.split.CARD) ?? 0) > 0 && refField('CARD')}
 
           {pay.mode === 'CASH' && (
-                <div className="grid grid-cols-5 gap-1" role="group" aria-label="Quick cash">
-                  <button type="button" onClick={() => onPay({ ...pay, tendered: '' })} className="min-h-11 rounded-lg border border-line-strong px-3 text-sm font-semibold hover:border-night">
-                    Exact
-                  </button>
-                  {QUICK_CASH.map((n) => (
-                    <button key={n} type="button" onClick={() => onPay({ ...pay, tendered: rupees(n) })} className="min-h-11 rounded-lg border border-line-strong px-3 text-sm font-semibold tabular-nums hover:border-night">
-                      {formatPaise(n)}
-                    </button>
-                  ))}
-                </div>
+            <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5 md:grid-cols-3 xl:grid-cols-5" role="group" aria-label="Quick cash">
+              <button
+                type="button"
+                aria-pressed={pay.tendered === ''}
+                onClick={() => onPay({ ...pay, tendered: '' })}
+                className={`${quickClass} aria-pressed:border-night aria-pressed:bg-night aria-pressed:text-white`}
+              >
+                Exact
+              </button>
+              {QUICK_CASH.map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  aria-pressed={pay.tendered === rupees(n)}
+                  onClick={() => onPay({ ...pay, tendered: rupees(n) })}
+                  className={`${quickClass} aria-pressed:border-night aria-pressed:bg-night aria-pressed:text-white`}
+                >
+                  {formatPaise(n)}
+                </button>
+              ))}
+            </div>
           )}
 
           <div aria-live="polite" aria-atomic="true" className="rounded-lg bg-mist px-3 py-2">
@@ -194,21 +206,24 @@ export function PaymentPanel({
         </>
       )}
 
-      {blocker && (
-        <p role="status" className="text-sm text-critical">
-          {blocker}
-        </p>
-      )}
-      <Button
-        variant="primary"
-        onClick={onComplete}
-        disabled={!!blocker}
-        loading={completing}
-        loadingLabel="Saving…"
-        className="min-h-14 w-full text-lg"
-      >
-        {completeLabel} (F10)
-      </Button>
+      {/* Stays at the bottom of the scrolling payment column on tablets and desktops, so Complete never scrolls away. */}
+      <div className="flex flex-col gap-2 bg-white md:sticky md:bottom-0 md:-mx-3 md:-mb-3 md:rounded-b-xl md:px-3 md:pt-2 md:pb-3">
+        {blocker && (
+          <p role="status" className="text-sm text-critical">
+            {blocker}
+          </p>
+        )}
+        <Button
+          variant="primary"
+          onClick={onComplete}
+          disabled={!!blocker}
+          loading={completing}
+          loadingLabel="Saving…"
+          className="min-h-14 w-full text-lg"
+        >
+          {completeLabel} (F10)
+        </Button>
+      </div>
     </section>
   )
 }

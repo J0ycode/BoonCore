@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useId, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useId, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { Badge, Banner, Button, ButtonLink, Card, controlClass, ErrorState, LoadingState, Page, PageLayout } from '@boon/ui'
+import { Badge, Banner, Button, ButtonLink, Card, controlClass, ErrorState, LoadingState, Page, PageLayout, SaveBar, breakpoints, useIsBelow } from '@boon/ui'
 import { DiscountBadge } from '../../components/DiscountBadge.tsx'
 import { LabelPreview } from '../../components/LabelPreview.tsx'
 import { formatPaise, parseRupees } from '../../lib/format.ts'
@@ -241,13 +241,13 @@ function ProductForm({ product }: { product?: Product }) {
           </>
         )
       }
-      secondaryActions={
-        product && (
-          <>
-            <ButtonLink to={`/labels?variants=${product.variants.map((v) => v.id).join(',')}`}>Print labels</ButtonLink>
-            {product.isActive && <Button disabled={dirty} onClick={() => setSending(true)}>Send to website</Button>}
-          </>
-        )
+      actions={
+        product
+          ? [
+              { label: 'Print labels', icon: 'receipt', to: `/labels?variants=${product.variants.map((v) => v.id).join(',')}` },
+              ...(product.isActive ? [{ label: 'Send to website', icon: 'next' as const, disabled: dirty, onSelect: () => setSending(true) }] : []),
+            ]
+          : []
       }
     >
       {product && (
@@ -257,7 +257,7 @@ function ProductForm({ product }: { product?: Product }) {
           onClose={() => setSending(false)}
         />
       )}
-      <form id={formId} onSubmit={onSubmit} noValidate className="pb-24">
+      <form id={formId} onSubmit={onSubmit} noValidate>
         {error && <div className="mb-4"><Banner title="Could not save the product">{error}</Banner></div>}
         <PageLayout
           main={
@@ -406,26 +406,21 @@ function ProductForm({ product }: { product?: Product }) {
         />
       </form>
 
-      <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-night text-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
-          <p className="text-sm" aria-live="polite">{dirty ? 'Unsaved changes' : product ? 'No changes' : 'New product'}</p>
-          <div className="flex gap-2">
-            <Button
-              className="border-white/30 bg-transparent text-white hover:bg-white/10"
-              disabled={!dirty || save.isPending}
-              onClick={() => {
-                setForm(initial)
-                setFormError(null)
-              }}
-            >
-              Discard
-            </Button>
-            <Button type="submit" form={formId} variant="primary" className="bg-white text-night hover:bg-white/90" loading={save.isPending} loadingLabel="Saving…" disabled={!dirty && Boolean(product)}>
-              Save
-            </Button>
-          </div>
-        </div>
-      </div>
+      {/* Sticks above the phone tab bar (the shell sets --shell-bottom), so Save stays in reach on a long form. */}
+      <SaveBar message={<span aria-live="polite">{dirty ? 'Unsaved changes' : product ? 'No changes' : 'New product'}</span>}>
+        <Button
+          disabled={!dirty || save.isPending}
+          onClick={() => {
+            setForm(initial)
+            setFormError(null)
+          }}
+        >
+          Discard
+        </Button>
+        <Button type="submit" form={formId} variant="primary" loading={save.isPending} loadingLabel="Saving…" disabled={!dirty && Boolean(product)}>
+          Save
+        </Button>
+      </SaveBar>
     </Page>
   )
 }
@@ -468,7 +463,84 @@ function VariantsTable({
   onMove: (index: number, by: -1 | 1) => void
   onRemove: (rowKey: string) => void
 }) {
+  const phone = useIsBelow(breakpoints.cards)
   if (rows.length === 0) return <p className="px-4 py-6 text-sm text-ink/60">No sizes. Add at least one before saving.</p>
+  const fields = (v: VariantRow, i: number) => {
+    const n = `Size ${i + 1}`
+    const text = (key: 'sku' | 'label' | 'mrp' | 'price' | 'barcode') => ({
+      value: v[key],
+      onChange: (e: ChangeEvent<HTMLInputElement>) => onChange(v.rowKey, { [key]: e.target.value }),
+      className: cellInput,
+    })
+    return {
+      n,
+      sku: <input aria-label={`${n} SKU`} {...text('sku')} />,
+      label: <input aria-label={`${n} label`} placeholder="0–3 M" {...text('label')} />,
+      age: (
+        <select aria-label={`${n} age band`} className={cellInput} value={v.ageBand} onChange={(e) => onChange(v.rowKey, { ageBand: e.target.value as AgeBand | '' })}>
+          <option value="">None</option>
+          {AGE_BANDS.map((a) => (
+            <option key={a.value} value={a.value}>{a.label}</option>
+          ))}
+        </select>
+      ),
+      mrp: <input aria-label={`${n} MRP in rupees`} inputMode="decimal" {...text('mrp')} />,
+      price: <input aria-label={`${n} price in rupees`} inputMode="decimal" {...text('price')} />,
+      discount: <DiscountBadge mrp={parseRupees(v.mrp)} price={parseRupees(v.price)} />,
+      barcode: (
+        <>
+          <input aria-label={`${n} barcode`} placeholder="Automatic" {...text('barcode')} />
+          {v.id !== undefined && (
+            <Button variant="plain" size="sm" className="mt-1" loading={regenerating === v.id} loadingLabel="Changing…" onClick={() => onRegenerate(v)}>
+              New barcode
+            </Button>
+          )}
+        </>
+      ),
+      active: <input type="checkbox" aria-label={`${n} active`} checked={v.isActive} onChange={(e) => onChange(v.rowKey, { isActive: e.target.checked })} className="size-5" />,
+      actions: (
+        <>
+          <Button variant="plain" aria-label={`Move ${n} up`} disabled={i === 0} onClick={() => onMove(i, -1)}>↑</Button>
+          <Button variant="plain" aria-label={`Move ${n} down`} disabled={i === rows.length - 1} onClick={() => onMove(i, 1)}>↓</Button>
+          <Button variant="plain" aria-label={`Remove ${n}`} onClick={() => onRemove(v.rowKey)}>Remove</Button>
+        </>
+      ),
+    }
+  }
+  if (phone) {
+    // Phones: one stacked card per size instead of a 10-column grid.
+    const cell = (label: string, node: ReactNode) => (
+      <div className="min-w-0 [&_input:not([type=checkbox])]:w-full [&_select]:w-full">
+        <span aria-hidden="true" className="mb-1 block text-xs font-medium text-ink/60">{label}</span>
+        {node}
+      </div>
+    )
+    return (
+      <ol aria-label="Sizes" className="divide-y divide-line">
+        {rows.map((v, i) => {
+          const f = fields(v, i)
+          return (
+            <li key={v.rowKey} className="grid gap-3 px-4 py-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-semibold">{f.n} · {v.stock} in stock</span>
+                <label className="flex min-h-11 items-center gap-2 text-sm">{f.active}<span aria-hidden="true">Active</span></label>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                {cell('SKU', f.sku)}
+                {cell('Size', f.label)}
+                {cell('MRP (₹)', f.mrp)}
+                {cell('Price (₹)', f.price)}
+                {cell('Age', f.age)}
+                {cell('Discount', <span aria-live="polite">{f.discount}</span>)}
+              </div>
+              {cell('Barcode', f.barcode)}
+              <div className="flex flex-wrap justify-end gap-1">{f.actions}</div>
+            </li>
+          )
+        })}
+      </ol>
+    )
+  }
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[64rem] text-left text-sm">
@@ -489,54 +561,19 @@ function VariantsTable({
         </thead>
         <tbody>
           {rows.map((v, i) => {
-            const n = `Size ${i + 1}`
-            const text = (key: 'sku' | 'label' | 'mrp' | 'price' | 'barcode') => ({
-              value: v[key],
-              onChange: (e: ChangeEvent<HTMLInputElement>) => onChange(v.rowKey, { [key]: e.target.value }),
-              className: cellInput,
-            })
+            const f = fields(v, i)
             return (
               <tr key={v.rowKey} className="border-b border-ink/5 last:border-0">
-                <td className="px-3 py-2"><input aria-label={`${n} SKU`} {...text('sku')} /></td>
-                <td className="px-3 py-2"><input aria-label={`${n} label`} placeholder="0–3 M" {...text('label')} /></td>
-                <td className="px-3 py-2">
-                  <select
-                    aria-label={`${n} age band`}
-                    className={cellInput}
-                    value={v.ageBand}
-                    onChange={(e) => onChange(v.rowKey, { ageBand: e.target.value as AgeBand | '' })}
-                  >
-                    <option value="">None</option>
-                    {AGE_BANDS.map((a) => (
-                      <option key={a.value} value={a.value}>{a.label}</option>
-                    ))}
-                  </select>
-                </td>
-                <td className="px-3 py-2"><input aria-label={`${n} MRP in rupees`} inputMode="decimal" {...text('mrp')} /></td>
-                <td className="px-3 py-2"><input aria-label={`${n} price in rupees`} inputMode="decimal" {...text('price')} /></td>
-                <td className="px-3 py-2" aria-live="polite"><DiscountBadge mrp={parseRupees(v.mrp)} price={parseRupees(v.price)} /></td>
-                <td className="px-3 py-2">
-                  <input aria-label={`${n} barcode`} placeholder="Automatic" {...text('barcode')} />
-                  {v.id !== undefined && (
-                    <Button variant="plain" size="sm" className="mt-1" loading={regenerating === v.id} loadingLabel="Changing…" onClick={() => onRegenerate(v)}>
-                      New barcode
-                    </Button>
-                  )}
-                </td>
-                <td className="px-3 py-2 text-center">
-                  <input
-                    type="checkbox"
-                    aria-label={`${n} active`}
-                    checked={v.isActive}
-                    onChange={(e) => onChange(v.rowKey, { isActive: e.target.checked })}
-                  />
-                </td>
+                <td className="px-3 py-2">{f.sku}</td>
+                <td className="px-3 py-2">{f.label}</td>
+                <td className="px-3 py-2">{f.age}</td>
+                <td className="px-3 py-2">{f.mrp}</td>
+                <td className="px-3 py-2">{f.price}</td>
+                <td className="px-3 py-2" aria-live="polite">{f.discount}</td>
+                <td className="px-3 py-2">{f.barcode}</td>
+                <td className="px-3 py-2 text-center">{f.active}</td>
                 <td className="px-3 py-2 text-right tabular-nums">{v.stock}</td>
-                <td className="whitespace-nowrap px-3 py-2 text-right">
-                  <Button variant="plain" aria-label={`Move ${n} up`} disabled={i === 0} onClick={() => onMove(i, -1)}>↑</Button>
-                  <Button variant="plain" aria-label={`Move ${n} down`} disabled={i === rows.length - 1} onClick={() => onMove(i, 1)}>↓</Button>
-                  <Button variant="plain" aria-label={`Remove ${n}`} onClick={() => onRemove(v.rowKey)}>Remove</Button>
-                </td>
+                <td className="whitespace-nowrap px-3 py-2 text-right">{f.actions}</td>
               </tr>
             )
           })}

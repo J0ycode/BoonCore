@@ -47,7 +47,8 @@ export const channelLabel = (c: Channel) => (c === 'POS' ? 'Shop (POS)' : 'Websi
 export type CustomerRow = {
   id: number
   name: string
-  phone: string
+  /** Null for accounts made by Google or an email code until a phone is added. */
+  phone: string | null
   email: string | null
   createdAt: string
   tags: string[]

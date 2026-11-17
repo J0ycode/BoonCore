@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { Badge, Banner, Button, Card, controlClass, DeleteButton, ErrorState, LoadingState, Page, PageLayout } from '@boon/ui'
+import { Badge, Banner, Button, Card, controlClass, ErrorState, LoadingState, Page, PageLayout, SaveBar } from '@boon/ui'
 import { ProductDeleteDialog, useCanDelete } from '../../components/ProductDeleteDialog.tsx'
 import { Thumb } from '../../components/Thumb.tsx'
 import { formatPaise } from '../../lib/format.ts'
@@ -130,7 +130,7 @@ function ProductForm({ product }: { product: Product }) {
           <Badge tone="neutral">Archived</Badge>
         )
       }
-      secondaryActions={isOwner && <DeleteButton size="md" name={product.name} onClick={() => setDeleteOpen(true)} />}
+      actions={isOwner ? [{ label: 'Delete product', icon: 'trash', critical: true, onSelect: () => setDeleteOpen(true) }] : []}
     >
       <ProductDeleteDialog
         product={deleteOpen ? { id: product.id, name: product.name } : null}
@@ -140,7 +140,7 @@ function ProductForm({ product }: { product: Product }) {
           void queryClient.invalidateQueries({ queryKey: productsQueryKey })
         }}
       />
-      <form id={formId} onSubmit={onSubmit} noValidate className="pb-24">
+      <form id={formId} onSubmit={onSubmit} noValidate>
         {error && <div className="mb-4"><Banner title="Could not save the product">{error}</Banner></div>}
         <PageLayout
           main={
@@ -269,26 +269,21 @@ function ProductForm({ product }: { product: Product }) {
         />
       </form>
 
-      <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-night text-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
-          <p className="text-sm" aria-live="polite">{dirty ? 'Unsaved changes' : 'No changes'}</p>
-          <div className="flex gap-2">
-            <Button
-              className="border-white/30 bg-transparent text-white hover:bg-white/10"
-              disabled={!dirty || save.isPending}
-              onClick={() => {
-                setForm(initial)
-                setFormError(null)
-              }}
-            >
-              Discard
-            </Button>
-            <Button type="submit" form={formId} variant="primary" className="bg-white text-night hover:bg-white/90" loading={save.isPending} loadingLabel="Saving…" disabled={!dirty}>
-              Save
-            </Button>
-          </div>
-        </div>
-      </div>
+      {/* Sticks above the phone tab bar (the shell sets --shell-bottom), so Save stays in reach on a long form. */}
+      <SaveBar message={<span aria-live="polite">{dirty ? 'Unsaved changes' : 'No changes'}</span>}>
+        <Button
+          disabled={!dirty || save.isPending}
+          onClick={() => {
+            setForm(initial)
+            setFormError(null)
+          }}
+        >
+          Discard
+        </Button>
+        <Button type="submit" form={formId} variant="primary" loading={save.isPending} loadingLabel="Saving…" disabled={!dirty}>
+          Save
+        </Button>
+      </SaveBar>
     </Page>
   )
 }

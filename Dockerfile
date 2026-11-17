@@ -32,6 +32,12 @@ ENV NODE_ENV=production
 # (pdftoppm) to rasterise scanned PDFs, libheif-examples (heif-dec / heif-convert) for iPhone HEIC photos.
 RUN apt-get update && apt-get install -y --no-install-recommends openssl tesseract-ocr tesseract-ocr-eng poppler-utils libheif-examples \
  && rm -rf /var/lib/apt/lists/*
+# Nightly R2 backups run pg_dump from this image. It must match the Postgres 17 server, and Debian bookworm only ships
+# 15, so the client comes from the PostgreSQL apt repository (postgresql-common's pgdg script adds it with its bundled key).
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates postgresql-common \
+ && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
+ && apt-get install -y --no-install-recommends postgresql-client-17 \
+ && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 # Full node_modules on purpose: the prisma CLI and tsx run migrations, the seed and create-admin from this image.
 COPY --from=build /app/node_modules ./node_modules

@@ -1,6 +1,7 @@
 import { Link } from 'react-router'
 import { formatPrice, type ProductListItem } from '../lib/api.ts'
 import { SIZES } from '../lib/images.ts'
+import { ProductBadges, SizeRun } from './ProductBadges.tsx'
 import { ResponsiveImage } from './ResponsiveImage.tsx'
 import { Stars } from './Stars.tsx'
 import { WishlistButton } from './WishlistButton.tsx'
@@ -24,14 +25,7 @@ export function ProductCard({ product }: { product: ProductListItem }) {
           ) : (
             <img src="/brand/icon.png" alt="" className="mx-auto h-full w-1/3 object-contain opacity-20" />
           )}
-          {product.discountPercent > 0 && product.inStock && (
-            <span className="badge-deal absolute left-3 top-3">{product.discountPercent}% off</span>
-          )}
-          {!product.inStock && (
-            <span className="absolute left-3 top-3 rounded-pill bg-white px-2.5 py-0.5 text-xs font-semibold text-ink shadow-soft">
-              Sold out
-            </span>
-          )}
+          <ProductBadges product={product} max={2} className="absolute left-3 right-12 top-3" />
         </div>
         <h3 className="mt-3 line-clamp-2 min-h-[2.75rem] text-sm font-medium leading-snug text-ink group-hover:underline sm:text-[15px]">
           {product.name}
@@ -45,6 +39,7 @@ export function ProductCard({ product }: { product: ProductListItem }) {
             </span>
           )}
         </p>
+        <SizeRun sizes={product.sizes} />
         {product.avgRating != null && !!product.reviewCount && (
           <span className="mt-1.5 flex items-center gap-1 text-xs text-muted">
             <Stars rating={product.avgRating} className="size-3.5" />({product.reviewCount})

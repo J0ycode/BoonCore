@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useState, type FormEvent } from 'react'
-import { Banner, Button, Card, ErrorState, LoadingState, Page } from '@boon/ui'
-import { formatDateTime, formatPaise } from '../../lib/format.ts'
+import { Banner, Button, Card, ErrorState, LoadingState, Page, StickyActionBar } from '@boon/ui'
+import { formatDateTime, formatPaise, parseRupees } from '../../lib/format.ts'
 import { templateLabels } from '../../lib/orders.ts'
 import {
   fetchSettings,
@@ -30,6 +30,18 @@ export function SettingsPage() {
           <ErrorState onRetry={() => settings.refetch()} />
         ) : (
           <StoreForm key={`${settings.data.shopName}|${settings.data.phone}`} settings={settings.data} />
+        )}
+      </Card>
+      <Card title="Checkout">
+        {settings.isPending ? (
+          <LoadingState />
+        ) : settings.isError ? (
+          <ErrorState onRetry={() => settings.refetch()} />
+        ) : (
+          <CheckoutForm
+            key={`${settings.data.giftWrapFee}|${settings.data.deliveryDaysMin}|${settings.data.deliveryDaysMax}`}
+            settings={settings.data}
+          />
         )}
       </Card>
       <Card title="WhatsApp message templates">
@@ -90,9 +102,63 @@ function StoreForm({ settings }: { settings: ShopSettings }) {
         </div>
         <p className="text-xs text-ink/60 sm:col-span-2">Delivery pricing is set in the server configuration and cannot be changed here.</p>
       </dl>
-      <div className="flex justify-end">
+      <StickyActionBar>
         <Button type="submit" variant="primary" loading={save.isPending} disabled={!dirty}>Save</Button>
+      </StickyActionBar>
+    </form>
+  )
+}
+
+/** Gift wrap price and the delivery estimate customers see at checkout. Store name and phone are sent unchanged. */
+function CheckoutForm({ settings }: { settings: ShopSettings }) {
+  const ids = { wrap: useId(), min: useId(), max: useId() }
+  const queryClient = useQueryClient()
+  const [wrap, setWrap] = useState(String(settings.giftWrapFee / 100))
+  const [min, setMin] = useState(String(settings.deliveryDaysMin))
+  const [max, setMax] = useState(String(settings.deliveryDaysMax))
+  const fee = parseRupees(wrap)
+  const minDays = /^\d{1,2}$/.test(min) ? Number(min) : null
+  const maxDays = /^\d{1,2}$/.test(max) ? Number(max) : null
+  const problem =
+    fee === null
+      ? 'Enter the gift wrap price in rupees (0 for free).'
+      : minDays === null || maxDays === null
+        ? 'Enter delivery days as whole numbers.'
+        : minDays > maxDays
+          ? 'The fastest delivery cannot be later than the slowest.'
+          : null
+  const save = useMutation({
+    mutationFn: () =>
+      saveSettings({ shopName: settings.shopName, phone: settings.phone, giftWrapFee: fee!, deliveryDaysMin: minDays!, deliveryDaysMax: maxDays! }),
+    onSuccess: (saved) => queryClient.setQueryData(settingsQueryKey, saved),
+  })
+  const dirty = fee !== settings.giftWrapFee || minDays !== settings.deliveryDaysMin || maxDays !== settings.deliveryDaysMax
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    if (!problem) save.mutate()
+  }
+
+  return (
+    <form onSubmit={onSubmit} className="space-y-3">
+      {save.isError && <Banner>{errorMessage(save.error)}</Banner>}
+      {dirty && problem && <Banner tone="warning">{problem}</Banner>}
+      {save.isSuccess && !dirty && <Banner tone="success">Checkout settings saved.</Banner>}
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div>
+          <label htmlFor={ids.wrap} className="block text-sm font-medium">Gift wrap price (₹)</label>
+          <input id={ids.wrap} inputMode="decimal" value={wrap} onChange={(e) => setWrap(e.target.value)} className={`${fieldClass} mt-1 w-full`} />
+        </div>
+        <div>
+          <label htmlFor={ids.min} className="block text-sm font-medium">Delivery from (days)</label>
+          <input id={ids.min} inputMode="numeric" value={min} onChange={(e) => setMin(e.target.value)} className={`${fieldClass} mt-1 w-full`} />
+        </div>
+        <div>
+          <label htmlFor={ids.max} className="block text-sm font-medium">Delivery up to (days)</label>
+          <input id={ids.max} inputMode="numeric" value={max} onChange={(e) => setMax(e.target.value)} className={`${fieldClass} mt-1 w-full`} />
+        </div>
       </div>
+      <p className="text-xs text-ink/60">The gift wrap price is added to the order total on the server. Checkout shows the delivery dates as an estimate.</p>
+      <Button type="submit" variant="primary" loading={save.isPending} disabled={!dirty || !!problem}>Save checkout settings</Button>
     </form>
   )
 }

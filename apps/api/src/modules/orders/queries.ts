@@ -1,8 +1,10 @@
 import { prisma } from "../../lib/prisma.js";
 import { HttpError } from "../../middleware/error.js";
+import { refundStateFor } from "../refunds/service.js";
 
 const timeline = (events: { status: string; createdAt: Date }[]) => events.map((e) => ({ status: e.status, at: e.createdAt }));
 const eventsSelect = { select: { status: true, createdAt: true }, orderBy: { id: "asc" } } as const;
+const shipmentSelect = { select: { courier: true, trackingNo: true, trackingUrl: true, shippedAt: true } } as const;
 
 export async function listMyOrders(customerId: number, page: number, limit: number) {
   const where = { customerId };
@@ -38,6 +40,7 @@ export async function getMyOrder(customerId: number, orderNo: string) {
   const order = await prisma.order.findFirst({
     where: { orderNo, customerId },
     select: {
+      id: true,
       orderNo: true,
       channel: true,
       status: true,
@@ -46,6 +49,9 @@ export async function getMyOrder(customerId: number, orderNo: string) {
       deliveryFee: true,
       total: true,
       couponCode: true,
+      giftWrap: true,
+      giftWrapFee: true,
+      giftNote: true,
       reservedUntil: true,
       paidAt: true,
       createdAt: true,
@@ -71,13 +77,17 @@ export async function getMyOrder(customerId: number, orderNo: string) {
         },
       },
       events: eventsSelect,
+      shipment: shipmentSelect,
     },
   });
   if (!order) throw new HttpError(404, "Order not found");
-  const { shipName, shipPhone, shipLine1, shipLine2, shipLandmark, shipCity, shipState, shipPincode, items, events, ...rest } =
+  const { id, shipName, shipPhone, shipLine1, shipLine2, shipLandmark, shipCity, shipState, shipPincode, items, events, ...rest } =
     order;
   return {
     ...rest,
+    // Pay now: a pending order whose stock hold (and Cashfree order) has not run out yet.
+    canPay: order.status === "PENDING_PAYMENT" && !!order.reservedUntil && order.reservedUntil.getTime() > Date.now(),
+    refund: await refundStateFor(id),
     shippingAddress: {
       name: shipName,
       phone: shipPhone,
@@ -109,7 +119,7 @@ export async function getMyOrderStatus(customerId: number, orderNo: string) {
 export async function trackOrder(orderNo: string, phone: string) {
   const order = await prisma.order.findFirst({
     where: { orderNo, OR: [{ shipPhone: phone }, { customer: { phone } }] },
-    select: { orderNo: true, status: true, createdAt: true, shipName: true, events: eventsSelect },
+    select: { id: true, orderNo: true, status: true, createdAt: true, shipName: true, events: eventsSelect, shipment: shipmentSelect },
   });
   if (!order) throw new HttpError(404, "No order found with that number and phone");
   return {
@@ -118,5 +128,7 @@ export async function trackOrder(orderNo: string, phone: string) {
     placedAt: order.createdAt,
     firstName: order.shipName.trim().split(/\s+/)[0],
     timeline: timeline(order.events),
+    shipment: order.shipment,
+    refund: await refundStateFor(order.id),
   };
 }

@@ -7,8 +7,10 @@ import { listProductsQuery } from "../catalog/schema.js";
 import { getCategoryTree, getCollections, listProducts } from "../catalog/service.js";
 import { socialProfiles } from "../credentials/settings.js";
 import { ratingSummary } from "../reviews/routes.js";
+import { shopLabels, shopPlace } from "../stores/copy.js";
+import { listPublicShops, mapLinks } from "../stores/service.js";
 import { breadcrumbNav, inr, link, linkItems, pageBody, paragraph, paragraphs, productItems, section } from "./body.js";
-import { DEFAULT_DESCRIPTION, SITE, absoluteUrl, defaultImage, describe, logoUrl, pageTitle, plainText, type PageMeta } from "./head.js";
+import { DEFAULT_DESCRIPTION, SITE, absoluteUrl, defaultImage, describe, escapeHtml, logoUrl, pageTitle, plainText, type PageMeta } from "./head.js";
 
 type Query = Record<string, unknown>;
 type Crumb = { name: string; path: string };
@@ -158,7 +160,7 @@ export function openingHoursSpec(raw: string) {
 }
 
 /** A shop's public name: the location name if it already says "Boon Baby", otherwise "Boon Baby <name>". */
-const storeName = (name: string) => (name.trim().toLowerCase().startsWith(SITE.toLowerCase()) ? name.trim() : `${SITE} ${name.trim()}`);
+export const storeName = (name: string) => (name.trim().toLowerCase().startsWith(SITE.toLowerCase()) ? name.trim() : `${SITE} ${name.trim()}`);
 
 const LANGUAGE_NAMES: Record<string, string> = { en: "English", hi: "Hindi" };
 
@@ -232,7 +234,7 @@ async function homeMeta(): Promise<PageMeta> {
     section("Collections", linkItems(collections.map((c) => ({ name: c.name, path: `/collections/${encodeURIComponent(c.slug)}` })))),
     section("New arrivals", productItems(latest.items)),
     section("Our shops", shops.map((s) => `${paragraph(storeName(s.name))}${paragraph(plainText(s.address ?? ""))}`)),
-    section("More", linkItems([{ name: "Blog", path: "/blog" }])),
+    section("More", linkItems([{ name: "Our stores", path: "/stores" }, { name: "Blog", path: "/blog" }])),
   ]);
 
   return base({
@@ -501,8 +503,10 @@ export async function resolvePage(rawPath: string, query: Query): Promise<PageMe
     return base({ title: pageTitle(PRIVATE_TITLES[path] ?? "Your order"), description: DEFAULT_DESCRIPTION, canonical: canonicalFor(path), robots: NOINDEX_FOLLOW });
   }
   if (path === "/blog") return blogIndexMeta(query);
+  if (path === "/stores") return storesIndexMeta();
 
-  const match = /^\/(p|c|collections|pages|blog)\/([^/]+)$/.exec(path);
+
+  const match = /^\/(p|c|collections|pages|blog|stores)\/([^/]+)$/.exec(path);
   const slug = match && decode(match[2]);
   if (!match || !slug) return notFoundMeta();
   switch (match[1]) {
@@ -514,9 +518,89 @@ export async function resolvePage(rawPath: string, query: Query): Promise<PageMe
       return collectionMeta(slug, query);
     case "pages":
       return cmsPageMeta(slug);
+    case "stores":
+      return storeMeta(slug);
     default:
       return postMeta(slug);
   }
+}
+
+/** /stores: every real shop (active STORE locations with an address), never invented town pages. */
+async function storesIndexMeta(): Promise<PageMeta> {
+  const shops = await listPublicShops();
+  const region = homeRegion();
+  const url = canonicalFor("/stores");
+  const crumbs = [{ name: "Our stores", path: "/stores" }];
+  const places = shops.map((s) => shopPlace(s.address)).filter((p): p is string => Boolean(p));
+  return base({
+    title: pageTitle(`Our Baby Shops in ${region}`),
+    description: shops.length
+      ? describe(`Visit a Boon Baby baby shop${places.length ? ` in ${places.join("; ")}` : ""}. Addresses, opening hours, phone numbers and directions.`)
+      : DEFAULT_DESCRIPTION,
+    canonical: url,
+    // An empty list is not worth indexing.
+    robots: shops.length ? null : NOINDEX_FOLLOW,
+    body: pageBody(
+      `Boon Baby shops in ${region}`,
+      [section("Our shops", shops.map((s) => `${link(`/stores/${encodeURIComponent(s.slug)}`, shopLabels(s, shops, region).heading)}${paragraph(plainText(s.address))}`))],
+      breadcrumbNav(crumbs),
+    ),
+    jsonLd: [breadcrumbs(crumbs)],
+  });
+}
+
+/** /stores/<slug>: one shop's Store JSON-LD (address, hours, phone, map) and a unique title from its own town. */
+async function storeMeta(slug: string): Promise<PageMeta> {
+  // Every public shop, not just this one: two shops in one town get the first address part in their labels.
+  const shops = await listPublicShops();
+  const shop = shops.find((s) => s.slug === slug);
+  if (!shop) return notFoundMeta();
+  const region = homeRegion();
+  const path = `/stores/${encodeURIComponent(shop.slug)}`;
+  const url = canonicalFor(path);
+  const { heading: name, title, description } = shopLabels(shop, shops, region);
+  const hoursRaw = setting("brand.openingHours")?.trim() || DEFAULT_OPENING_HOURS;
+  const hours = openingHoursSpec(hoursRaw);
+  const phone = telephone(shop.phone);
+  const { mapsUrl } = mapLinks(name, shop.address);
+  const crumbs = [
+    { name: "Our stores", path: "/stores" },
+    { name, path },
+  ];
+  return base({
+    title,
+    description: describe(description),
+    canonical: url,
+    body: pageBody(
+      name,
+      [
+        paragraph(description),
+        section("Address", [escapeHtml(plainText(shop.address)), link(mapsUrl, "Open in Google Maps")]),
+        ...(hours.length ? [section("Opening hours", [escapeHtml(plainText(hoursRaw))])] : []),
+        ...(phone ? [section("Phone", [escapeHtml(phone)])] : []),
+        section("More", linkItems([{ name: "All our stores", path: "/stores" }])),
+      ],
+      breadcrumbNav(crumbs),
+    ),
+    jsonLd: [
+      {
+        "@context": "https://schema.org",
+        "@type": ["Store", "ClothingStore"],
+        "@id": `${url}#store`,
+        name,
+        description,
+        url,
+        image: logoUrl(),
+        address: postalAddress(shop.address),
+        hasMap: mapsUrl,
+        areaServed: { "@type": "State", name: region },
+        ...(hours.length && { openingHoursSpecification: hours }),
+        ...(phone && { telephone: phone }),
+        parentOrganization: { "@type": "Organization", name: SITE, url: canonicalFor("/") },
+      },
+      breadcrumbs(crumbs),
+    ],
+  });
 }
 
 export function robotsTxt(): string {
@@ -537,7 +621,7 @@ export function robotsTxt(): string {
 const xmlEscape = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]!);
 
 export async function sitemapXml(now = new Date()): Promise<string> {
-  const [categories, collections, products, pages, posts] = await Promise.all([
+  const [categories, collections, products, pages, posts, shops] = await Promise.all([
     // Top-level categories always; subcategories only once they have something to sell (as in the shop menu).
     prisma.category.findMany({
       where: { OR: [{ parentId: null }, { products: { some: { isActive: true, websiteStatus: "LIVE" } } }] },
@@ -552,6 +636,7 @@ export async function sitemapXml(now = new Date()): Promise<string> {
       orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
       select: { slug: true, updatedAt: true },
     }),
+    listPublicShops(),
   ]);
   const enc = encodeURIComponent;
   const urls: { path: string; lastmod?: Date }[] = [
@@ -562,6 +647,7 @@ export async function sitemapXml(now = new Date()): Promise<string> {
     ...pages.map((p) => ({ path: `/pages/${enc(p.slug)}`, lastmod: p.updatedAt })),
     { path: "/blog", lastmod: posts.reduce<Date | undefined>((max, p) => (!max || p.updatedAt > max ? p.updatedAt : max), undefined) },
     ...posts.map((p) => ({ path: `/blog/${enc(p.slug)}`, lastmod: p.updatedAt })),
+    ...(shops.length ? [{ path: "/stores" }, ...shops.map((s) => ({ path: `/stores/${enc(s.slug)}` }))] : []),
   ];
   const body = urls
     .map((u) => `  <url><loc>${xmlEscape(canonicalFor(u.path))}</loc>${u.lastmod ? `<lastmod>${u.lastmod.toISOString()}</lastmod>` : ""}</url>`)

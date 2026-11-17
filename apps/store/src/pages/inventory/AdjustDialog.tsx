@@ -15,7 +15,7 @@ export function AdjustDialog({ open, location, variant: given, quantity, onClose
   onClose: () => void
 }) {
   return (
-    <Dialog open={open} title={`Adjust stock at ${location.name}`} onClose={onClose}>
+    <Dialog open={open} title={`Adjust stock at ${location.name}`} onClose={onClose} dismissible={false}>
       <AdjustForm key={given?.id ?? 'pick'} location={location} given={given} quantity={quantity} onClose={onClose} />
     </Dialog>
   )

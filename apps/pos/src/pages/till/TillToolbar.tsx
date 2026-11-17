@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { Icon } from '@boon/ui'
+import { Icon, OverflowMenu, breakpoints, useIsBelow } from '@boon/ui'
 
 const subscribeOnline = (cb: () => void) => {
   window.addEventListener('online', cb)
@@ -58,9 +58,11 @@ export function TillToolbar({
   onCash: () => void
 }) {
   const online = useOnline()
+  // Phones keep Returns in view and fold the rest into the "⋯" menu, so the bar stays one row at 360px.
+  const phone = useIsBelow(breakpoints.cards)
   return (
-    <section aria-label="Till status" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-card border border-line bg-surface px-3 py-2 shadow-card print:hidden">
-      <dl className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+    <section aria-label="Till status" className="flex items-center gap-x-4 gap-y-2 rounded-card border border-line bg-surface px-3 py-1.5 shadow-card sm:flex-wrap print:hidden">
+      <dl className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1 text-sm">
         <div className="min-w-0">
           <dt className="sr-only">Counter</dt>
           <dd>
@@ -89,16 +91,27 @@ export function TillToolbar({
           </div>
         )}
       </dl>
-      <div className="ml-auto flex flex-wrap items-center gap-2">
+      <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2">
         <button type="button" onClick={onToggleReturn} aria-pressed={returnMode} className={actionClass}>
           <Icon name="back" className="size-4" /> Returns
         </button>
-        <button type="button" onClick={onCash} aria-keyshortcuts="Shift+F3" className={actionClass}>
-          <Icon name="till" className="size-4" /> Cash
-        </button>
-        <button type="button" onClick={onReprint} className={actionClass}>
-          <Icon name="download" className="size-4" /> Reprint last
-        </button>
+        {phone ? (
+          <OverflowMenu
+            actions={[
+              { label: 'Cash drawer', icon: 'till', onSelect: onCash },
+              { label: 'Reprint last bill', icon: 'download', onSelect: onReprint },
+            ]}
+          />
+        ) : (
+          <>
+            <button type="button" onClick={onCash} aria-keyshortcuts="Shift+F3" className={actionClass}>
+              <Icon name="till" className="size-4" /> Cash
+            </button>
+            <button type="button" onClick={onReprint} className={actionClass}>
+              <Icon name="download" className="size-4" /> Reprint last
+            </button>
+          </>
+        )}
       </div>
     </section>
   )

@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useId, useState, type FormEvent } from 'react'
-import { Badge, Banner, Button, Card, DeleteButton, EmptyState, ErrorState, LoadingState, Page } from '@boon/ui'
+import { Badge, Banner, Button, Card, DeleteButton, EmptyState, ErrorState, LoadingState, Page, ResponsiveTable } from '@boon/ui'
 import { LocationDeleteDialog, useCanDelete } from '../../components/StoreDeleteDialogs.tsx'
 import {
   createLocation,
@@ -37,57 +37,63 @@ export function LocationsPage() {
         ) : locations.data.length === 0 ? (
           <EmptyState heading="No locations yet">Add each shop that holds stock.</EmptyState>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <caption className="sr-only">Locations</caption>
-              <thead className="border-b border-line bg-mist/70 text-xs font-semibold text-ink/70">
-                <tr>
-                  <th scope="col" className="px-4 py-2">Name</th>
-                  <th scope="col" className="px-4 py-2">Code</th>
-                  <th scope="col" className="px-4 py-2">Type</th>
-                  <th scope="col" className="px-4 py-2">Contact</th>
-                  <th scope="col" className="px-4 py-2">Status</th>
-                  <th scope="col" className="px-4 py-2"><span className="sr-only">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {locations.data.map((l) => (
-                  <tr key={l.id} className="border-b border-ink/5 last:border-0">
-                    <td className="px-4 py-2 font-medium">
-                      {l.name}
-                      {l.code === 'MAIN' && <div className="text-xs font-normal text-ink/60">Receives all stock</div>}
-                      {l.type === 'ONLINE' && <div className="text-xs font-normal text-ink/60">Stock the website sells</div>}
-                    </td>
-                    <td className="px-4 py-2 font-mono text-xs">{l.code}</td>
-                    <td className="px-4 py-2">{typeLabels[l.type]}</td>
-                    <td className="px-4 py-2 text-ink/80">
-                      {l.address && <div>{l.address}</div>}
-                      {l.phone && <div className="text-ink/60">{l.phone}</div>}
-                    </td>
-                    <td className="px-4 py-2">
-                      <Badge tone={l.active ? 'success' : 'neutral'}>{l.active ? 'Active' : 'Inactive'}</Badge>
-                    </td>
-                    <td className="px-4 py-2 text-right">
-                      {l.type !== 'ONLINE' && (
-                        <Button variant="plain" onClick={() => setEditing({ location: l })}>
-                          Edit<span className="sr-only"> {l.name}</span>
-                        </Button>
-                      )}
-                      {canDelete && l.type !== 'ONLINE' && l.code !== 'MAIN' && (
-                        <DeleteButton name={l.name} onClick={() => setDeleting({ id: l.id, name: l.name })} />
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ResponsiveTable
+            label="Locations"
+            rows={locations.data}
+            rowKey={(l) => l.id}
+            columns={[
+              {
+                id: 'name',
+                header: 'Name',
+                cell: (l) => (
+                  <span className="font-medium">
+                    {l.name}
+                    {l.code === 'MAIN' && <span className="block text-xs font-normal text-ink/60">Receives all stock</span>}
+                    {l.type === 'ONLINE' && <span className="block text-xs font-normal text-ink/60">Stock the website sells</span>}
+                  </span>
+                ),
+              },
+              { id: 'code', header: 'Code', cell: (l) => <span className="font-mono text-xs">{l.code}</span> },
+              { id: 'type', header: 'Type', cell: (l) => typeLabels[l.type] },
+              {
+                id: 'contact',
+                header: 'Contact',
+                cell: (l) => (
+                  <span className="text-ink/80">
+                    {l.address && <span className="block">{l.address}</span>}
+                    {l.phone && <span className="block text-ink/60">{l.phone}</span>}
+                  </span>
+                ),
+              },
+              { id: 'status', header: 'Status', cell: (l) => <Badge tone={l.active ? 'success' : 'neutral'}>{l.active ? 'Active' : 'Inactive'}</Badge> },
+            ]}
+            card={{
+              primary: (l) => l.name,
+              secondary: (l) =>
+                [l.code, typeLabels[l.type], l.code === 'MAIN' ? 'Receives all stock' : l.type === 'ONLINE' ? 'Stock the website sells' : null, l.address, l.phone]
+                  .filter(Boolean)
+                  .join(' · '),
+              trailing: (l) => <Badge tone={l.active ? 'success' : 'neutral'}>{l.active ? 'Active' : 'Inactive'}</Badge>,
+            }}
+            rowActionsLabel="Actions"
+            rowActions={(l) => (
+              <div className="flex items-center justify-end gap-1">
+                {l.type !== 'ONLINE' && (
+                  <Button variant="plain" onClick={() => setEditing({ location: l })}>
+                    Edit<span className="sr-only"> {l.name}</span>
+                  </Button>
+                )}
+                {canDelete && l.type !== 'ONLINE' && l.code !== 'MAIN' && <DeleteButton name={l.name} onClick={() => setDeleting({ id: l.id, name: l.name })} />}
+              </div>
+            )}
+          />
         )}
       </Card>
       <Dialog
         open={editing !== null}
         title={editing?.location ? `Edit ${editing.location.name}` : 'Add location'}
         onClose={() => setEditing(null)}
+        dismissible={false}
       >
         {editing && <LocationForm location={editing.location} onDone={() => setEditing(null)} />}
       </Dialog>
@@ -110,6 +116,7 @@ function LocationForm({ location, onDone }: { location: Location | null; onDone:
     type: location?.type ?? 'STORE',
     address: location?.address ?? '',
     phone: location?.phone ?? '',
+    slug: location?.slug ?? '',
     active: location?.active ?? true,
   })
   const save = useMutation({
@@ -164,6 +171,24 @@ function LocationForm({ location, onDone }: { location: Location | null; onDone:
         <label htmlFor={`${formId}-phone`} className="mb-1 block font-medium">Phone <span className="font-normal text-ink/60">(optional)</span></label>
         <input id={`${formId}-phone`} type="tel" maxLength={20} value={form.phone ?? ''} onChange={(e) => set('phone', e.target.value)} className={`${fieldClass} w-full`} />
       </div>
+      {form.type === 'STORE' && (
+        <div>
+          <label htmlFor={`${formId}-slug`} className="mb-1 block font-medium">Shop page address <span className="font-normal text-ink/60">(optional)</span></label>
+          <input
+            id={`${formId}-slug`}
+            maxLength={80}
+            pattern="[a-z0-9]+(-[a-z0-9]+)*"
+            title="Lowercase letters, digits and single dashes"
+            aria-describedby={`${formId}-slug-help`}
+            value={form.slug ?? ''}
+            onChange={(e) => set('slug', e.target.value.toLowerCase())}
+            className={`${fieldClass} w-full font-mono`}
+          />
+          <p id={`${formId}-slug-help`} className="mt-1 text-xs text-ink/60">
+            www.boonbaby.in/stores/{form.slug || '…'}. Leave empty to make one from the name and town. Changing it breaks links already shared.
+          </p>
+        </div>
+      )}
       {!isMain && (
         <label className="flex items-center gap-2">
           <input type="checkbox" checked={form.active} onChange={(e) => set('active', e.target.checked)} />

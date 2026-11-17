@@ -1,6 +1,8 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
-import { ChevronIcon, ShieldIcon, TruckIcon } from '../components/Icons.tsx'
+import { ChevronIcon, ShieldIcon, TruckIcon, WhatsAppIcon } from '../components/Icons.tsx'
+import { NotifyMe } from '../components/NotifyMe.tsx'
+import { ProductBadges } from '../components/ProductBadges.tsx'
 import { ProductCard } from '../components/ProductCard.tsx'
 import { ResponsiveImage } from '../components/ResponsiveImage.tsx'
 import { Reviews } from '../components/Reviews.tsx'
@@ -10,6 +12,7 @@ import { ApiError, errorMessage, formatPrice, useProduct, type ProductDetail } f
 import { freeDeliveryCopy, usePublicSettings } from '../lib/settings.ts'
 import { useCmsPages } from '../lib/cms.ts'
 import { SIZES } from '../lib/images.ts'
+import { recentlyViewed, rememberViewed, type ViewedProduct } from '../lib/recentlyViewed.ts'
 import { useCart } from '../lib/shop.ts'
 import { NotFoundPage } from './NotFoundPage.tsx'
 
@@ -81,6 +84,25 @@ function Accordion({ title, open = false, children }: { title: string; open?: bo
 
 const policySlug = /return|refund|exchange|shipping|delivery/
 
+/** Opens WhatsApp (app or web) with the product name and link ready to send. */
+const whatsAppShareUrl = (name: string, url: string) => `https://wa.me/?text=${encodeURIComponent(`${name}\n${url}`)}`
+
+function RecentlyViewed({ items }: { items: ViewedProduct[] }) {
+  if (items.length === 0) return null
+  return (
+    <section className="mt-16 sm:mt-20" aria-labelledby="recently-viewed">
+      <h2 id="recently-viewed" className="type-h2">Recently viewed</h2>
+      <ul className="-mx-4 mt-6 flex snap-x gap-4 overflow-x-auto px-4 pb-4 sm:-mx-6 sm:gap-6 sm:px-6 lg:-mx-8 lg:px-8">
+        {items.map((p) => (
+          <li key={p.id} className="w-[46%] shrink-0 snap-start sm:w-[30%] lg:w-[calc((100%-6rem)/5)]">
+            <ProductCard product={p} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 function ProductView({ product }: { product: ProductDetail }) {
   const deliveryCopy = freeDeliveryCopy(usePublicSettings().freeDeliveryThresholdPaise)
   const firstAvailable = product.variants.find((v) => v.inStock) ?? product.variants[0]
@@ -96,6 +118,24 @@ function ProductView({ product }: { product: ProductDetail }) {
   const image = product.images[0]?.url ?? null
   const { data: pages = [] } = useCmsPages()
   const policies = pages.filter((p) => policySlug.test(p.slug))
+  // Read once per product: the list shown excludes this product and is as it was before this visit.
+  const [viewed] = useState(() => recentlyViewed().filter((v) => v.id !== product.id))
+  const shareUrl = typeof window === 'undefined' ? `/p/${product.slug}` : `${window.location.origin}/p/${product.slug}`
+
+  // Syncs with localStorage (outside React): remember this product for the "Recently viewed" row.
+  useEffect(() => {
+    rememberViewed({
+      id: product.id,
+      slug: product.slug,
+      name: product.name,
+      price: product.price,
+      mrp: product.mrp,
+      gender: product.gender,
+      image: product.images[0] ?? null,
+      inStock: product.variants.some((v) => v.inStock),
+      discountPercent: product.discountPercent,
+    })
+  }, [product])
 
   const addToCart = () => {
     if (!variant?.inStock) return
@@ -130,6 +170,10 @@ function ProductView({ product }: { product: ProductDetail }) {
         <Gallery images={product.images} />
 
         <div className="md:sticky md:top-36 md:self-start">
+          <ProductBadges
+            product={{ inStock: !soldOut, lowStock: product.lowStock, isNew: product.isNew, bestSeller: product.bestSeller, discountPercent: product.discountPercent }}
+            className="mb-3"
+          />
           <h1 className="type-h1 text-2xl leading-snug sm:text-3xl">{product.name}</h1>
           {product.reviewCount > 0 && (
             <a href="#reviews-title" className="mt-2 inline-flex min-h-11 items-center hover:underline">
@@ -160,14 +204,13 @@ function ProductView({ product }: { product: ProductDetail }) {
                     key={v.id}
                     className={`relative inline-flex min-h-11 min-w-14 items-center justify-center rounded-xl border px-4 text-sm font-medium transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-sky-700 ${
                       v.id === variant?.id ? 'border-night bg-night text-white' : 'border-line bg-white hover:border-ink'
-                    } ${v.inStock ? 'cursor-pointer' : 'cursor-not-allowed border-dashed bg-mist text-muted line-through hover:border-line'}`}
+                    } cursor-pointer ${v.inStock || v.id === variant?.id ? '' : 'border-dashed bg-mist text-muted line-through'}`}
                   >
                     <input
                       type="radio"
                       name="variant"
                       value={v.id}
                       checked={v.id === variant?.id}
-                      disabled={!v.inStock}
                       onChange={() => setVariantId(v.id)}
                       className="sr-only"
                     />
@@ -180,13 +223,14 @@ function ProductView({ product }: { product: ProductDetail }) {
           ) : null}
 
           <p className="mt-5 flex items-center gap-2 text-sm font-medium" aria-live="polite">
-            {soldOut ? (
-              <span className="text-berry-700">Sold out</span>
-            ) : variant?.lowStock ? (
-              <>
-                <span aria-hidden className="size-2 rounded-full bg-tangerine" />
-                <span className="text-tangerine-700">Only a few left in this size</span>
-              </>
+            {!variant?.inStock ? (
+              <span className="inline-flex items-center rounded-pill bg-mist px-2.5 py-0.5 text-xs font-semibold text-ink">
+                Out of stock{soldOut ? '' : ' in this size'}
+              </span>
+            ) : variant.lowStock ? (
+              <span className="inline-flex items-center rounded-pill bg-tangerine-700 px-2.5 py-0.5 text-xs font-semibold text-white">
+                Low stock
+              </span>
             ) : (
               <>
                 <span aria-hidden className="size-2 rounded-full bg-leaf" />
@@ -202,13 +246,23 @@ function ProductView({ product }: { product: ProductDetail }) {
               disabled={!variant?.inStock || cart.isSaving}
               className="btn-primary btn-lg flex-1"
             >
-              {soldOut ? 'Sold out' : cart.isSaving ? 'Adding…' : 'Add to cart'}
+              {!variant?.inStock ? 'Out of stock' : cart.isSaving ? 'Adding…' : 'Add to cart'}
             </button>
             <WishlistButton
               product={{ id: product.id, slug: product.slug, name: product.name, price: product.price, mrp: product.mrp, image }}
               className="size-12 border border-line shadow-none"
             />
           </div>
+          {variant && !variant.inStock && <NotifyMe key={variant.id} variantId={variant.id} sizeLabel={variant.label} />}
+          <a
+            href={whatsAppShareUrl(product.name, shareUrl)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-4 inline-flex min-h-11 items-center gap-2 text-sm font-medium hover:underline"
+          >
+            <WhatsAppIcon width={20} height={20} aria-hidden className="text-leaf-700" />
+            Share on WhatsApp
+          </a>
           <p className="mt-3 min-h-5 text-sm" aria-live="polite">
             {status && (
               <span className={status.ok ? 'text-leaf-700' : 'text-berry-700'}>
@@ -230,10 +284,12 @@ function ProductView({ product }: { product: ProductDetail }) {
           </ul>
 
           <div className="mt-6 border-t border-line">
-            <Accordion title="Product details" open>
-              <p className="max-w-prose whitespace-pre-line">{product.description}</p>
-              {variant && <p className="mt-3 text-xs">SKU: {variant.sku}</p>}
-            </Accordion>
+            {product.description.trim() && (
+              <Accordion title="Product details" open>
+                <p className="max-w-prose whitespace-pre-line">{product.description}</p>
+                {variant && <p className="mt-3 text-xs">SKU: {variant.sku}</p>}
+              </Accordion>
+            )}
             <Accordion title="Delivery and returns">
               <p>{deliveryCopy}. We'll also send order updates on WhatsApp.</p>
               <p className="mt-2">
@@ -265,7 +321,27 @@ function ProductView({ product }: { product: ProductDetail }) {
           </ul>
         </section>
       )}
+      <RecentlyViewed items={viewed} />
       <Reviews slug={product.slug} />
+
+      {/* Phones: price and add to cart stay in reach while scrolling. Leaves room for the WhatsApp chat button. */}
+      <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-white/95 py-3 pl-4 pr-20 shadow-lift backdrop-blur md:hidden print:hidden">
+        <div className="flex items-center gap-3">
+          <div className="min-w-0 text-sm">
+            <p className="font-semibold">{formatPrice(price)}</p>
+            {variant && <p className="truncate text-xs text-muted">Size {variant.label}</p>}
+          </div>
+          <button
+            type="button"
+            onClick={addToCart}
+            disabled={!variant?.inStock || cart.isSaving}
+            className="btn-primary flex-1"
+          >
+            {!variant?.inStock ? 'Out of stock' : cart.isSaving ? 'Adding…' : 'Add to cart'}
+          </button>
+        </div>
+      </div>
+      <div aria-hidden className="h-20 md:hidden" />
     </div>
   )
 }

@@ -119,7 +119,7 @@ export function LineEditDialog({
   onClose: () => void
 }) {
   return (
-    <Dialog open={!!line} title={line ? `${line.productName} · ${line.label}` : 'Edit line'} onClose={onClose}>
+    <Dialog open={!!line} title={line ? `${line.productName} · ${line.label}` : 'Edit line'} onClose={onClose} dismissible={false}>
       {line && <LineEditForm key={`${line.variantId}-${field}`} line={line} field={field} onSave={onSave} onClose={onClose} />}
     </Dialog>
   )
@@ -221,7 +221,7 @@ export function ApprovalDialog({
     setPassword('')
   }
   return (
-    <Dialog open={open} title="Owner approval needed" onClose={onClose}>
+    <Dialog open={open} title="Owner approval needed" onClose={onClose} dismissible={false}>
       <form onSubmit={submit} className="space-y-3">
         <p className="text-sm text-ink/70">{message}</p>
         {!!error && <Banner title="Not approved">{errorMessage(error)}</Banner>}

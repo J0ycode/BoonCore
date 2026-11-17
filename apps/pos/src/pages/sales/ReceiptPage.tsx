@@ -23,18 +23,12 @@ export function ReceiptPage() {
           </ButtonLink>
         ) : undefined
       }
+      actions={receipt.data && canReturn ? [{ label: 'Return / exchange', icon: 'back', to: `/sales/${encodeURIComponent(orderNo)}/return` }] : []}
       secondaryActions={
         receipt.data && (
-          <>
-            {canReturn && (
-              <ButtonLink to={`/sales/${encodeURIComponent(orderNo)}/return`} className="px-5 py-3 text-base">
-                Return / exchange
-              </ButtonLink>
-            )}
-            <Button onClick={() => window.print()} autoFocus={fresh} className="px-5 py-3 text-base">
-              Print receipt
-            </Button>
-          </>
+          <Button size="lg" onClick={() => window.print()} autoFocus={fresh} className="max-sm:flex-1">
+            Print receipt
+          </Button>
         )
       }
       narrow

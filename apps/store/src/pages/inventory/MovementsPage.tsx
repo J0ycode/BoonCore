@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
-import { Card, EmptyState, ErrorState, LoadingState, Page } from '@boon/ui'
+import { Card, EmptyState, ErrorState, LoadingState, Page, ResponsiveTable } from '@boon/ui'
 import { formatDateTime } from '../../lib/format.ts'
 import {
   fetchMovements,
@@ -20,6 +20,10 @@ function Reference({ m }: { m: StockMovement }) {
   }
   if (m.refType === 'order' && m.refId) return <span>Order #{m.refId}</span>
   return null
+}
+
+function Delta({ delta }: { delta: number }) {
+  return <span className={`font-medium tabular-nums ${delta < 0 ? 'text-critical' : 'text-ink'}`}>{delta > 0 ? `+${delta}` : delta}</span>
 }
 
 export function MovementsPage() {
@@ -65,7 +69,7 @@ export function MovementsPage() {
           {variantId && data?.items[0] && (
             <p className="flex items-center gap-2 text-sm">
               Variant: <span className="font-medium">{data.items[0].variant.sku}</span>
-              <button type="button" className="text-indigo hover:underline" onClick={() => update({ variantId: undefined })}>
+              <button type="button" className="min-h-11 px-1 text-indigo hover:underline" onClick={() => update({ variantId: undefined })}>
                 Show all
               </button>
             </p>
@@ -78,49 +82,56 @@ export function MovementsPage() {
         ) : data && data.items.length === 0 ? (
           <EmptyState heading={filtered ? 'No changes match these filters' : 'No stock changes yet'} />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <caption className="sr-only">Stock changes</caption>
-              <thead className="border-b border-line bg-mist/70 text-xs font-semibold text-ink/70">
-                <tr>
-                  <th scope="col" className="px-4 py-2">When</th>
-                  <th scope="col" className="px-4 py-2">Variant</th>
-                  <th scope="col" className="px-4 py-2">Location</th>
-                  <th scope="col" className="px-4 py-2">Reason</th>
-                  <th scope="col" className="px-4 py-2 text-right">Change</th>
-                  <th scope="col" className="px-4 py-2">Reference</th>
-                  <th scope="col" className="px-4 py-2">By</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data?.items.map((m) => (
-                  <tr key={m.id} className="border-b border-ink/5 last:border-0">
-                    <td className="whitespace-nowrap px-4 py-2 text-ink/80">{formatDateTime(m.createdAt)}</td>
-                    <td className="px-4 py-2">
-                      <button
-                        type="button"
-                        className="text-left hover:underline"
-                        onClick={() => update({ variantId: String(m.variant.id) })}
-                      >
-                        {variantName(m.variant)}
-                      </button>
-                      <div className="font-mono text-xs text-ink/60">{m.variant.sku}</div>
-                    </td>
-                    <td className="px-4 py-2 text-ink/80">{m.location.name}</td>
-                    <td className="px-4 py-2">
-                      {movementReasonLabels[m.reason]}
-                      {m.note && <div className="text-xs text-ink/60">{m.note}</div>}
-                    </td>
-                    <td className={`px-4 py-2 text-right font-medium tabular-nums ${m.delta < 0 ? 'text-critical' : 'text-ink'}`}>
-                      {m.delta > 0 ? `+${m.delta}` : m.delta}
-                    </td>
-                    <td className="px-4 py-2"><Reference m={m} /></td>
-                    <td className="px-4 py-2 text-ink/70">{m.user?.name ?? 'System'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ResponsiveTable
+            label="Stock changes"
+            rows={data?.items}
+            rowKey={(m) => m.id}
+            stale={movements.isPlaceholderData}
+            columns={[
+              { id: 'when', header: 'When', className: 'whitespace-nowrap text-ink/80', cell: (m) => formatDateTime(m.createdAt) },
+              {
+                id: 'variant',
+                header: 'Variant',
+                cell: (m) => (
+                  <>
+                    <button type="button" className="text-left hover:underline" onClick={() => update({ variantId: String(m.variant.id) })}>
+                      {variantName(m.variant)}
+                    </button>
+                    <div className="font-mono text-xs text-ink/60">{m.variant.sku}</div>
+                  </>
+                ),
+              },
+              { id: 'location', header: 'Location', className: 'text-ink/80', cell: (m) => m.location.name },
+              {
+                id: 'reason',
+                header: 'Reason',
+                cell: (m) => (
+                  <>
+                    {movementReasonLabels[m.reason]}
+                    {m.note && <div className="text-xs text-ink/60">{m.note}</div>}
+                  </>
+                ),
+              },
+              { id: 'delta', header: 'Change', numeric: true, cell: (m) => <Delta delta={m.delta} /> },
+              { id: 'ref', header: 'Reference', cell: (m) => <Reference m={m} /> },
+              { id: 'by', header: 'By', className: 'text-ink/70', cell: (m) => m.user?.name ?? 'System' },
+            ]}
+            card={{
+              primary: (m) => (
+                <button type="button" className="text-left hover:underline" onClick={() => update({ variantId: String(m.variant.id) })}>
+                  {variantName(m.variant)}
+                </button>
+              ),
+              secondary: (m) => (
+                <>
+                  {[formatDateTime(m.createdAt), m.location.name, movementReasonLabels[m.reason], m.user?.name ?? 'System'].join(' · ')}
+                  {m.note && <span className="block">{m.note}</span>}
+                  <span className="block"><Reference m={m} /></span>
+                </>
+              ),
+              trailing: (m) => <Delta delta={m.delta} />,
+            }}
+          />
         )}
         {data && (
           <Pagination page={page} total={data.total} pageSize={data.pageSize} noun="changes" onPage={(p) => update({ page: String(p) })} />

@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
-import { Badge, Banner, Button, Card, Checkbox, ErrorState, Field, Input, LoadingState, Page, Select } from '@boon/ui'
+import { Badge, Banner, Button, Card, Checkbox, ErrorState, Field, Input, LoadingState, Page, Select, StickyActionBar } from '@boon/ui'
 import { errorMessage } from '../../components/shared.tsx'
 import {
+  fetchGoogleRedirectUri,
   fetchSettings,
   saveSettings,
+  sendTestEmail,
   SETTING_GROUPS,
   settingSummary,
   settingsQueryKey,
@@ -49,6 +51,8 @@ export function ServiceSettingsPage() {
                 ))}
               </dl>
               {group.test && <ConnectionTest service={group.test} />}
+              {group.id === 'smtp' && <SendTestEmail />}
+              {group.id === 'google' && <GoogleRedirectUri />}
             </Card>
           )
         })
@@ -67,6 +71,39 @@ function ConnectionTest({ service }: { service: 'cashfree' | 'smtp' }) {
         {test.data && <span className={test.data.ok ? 'text-success' : 'text-critical'}>{test.data.message}</span>}
       </p>
     </div>
+  )
+}
+
+function SendTestEmail() {
+  const [to, setTo] = useState('')
+  const send = useMutation({ mutationFn: () => sendTestEmail(to.trim() || undefined) })
+  return (
+    <form
+      className="mt-3 flex flex-wrap items-end gap-3"
+      onSubmit={(e) => {
+        e.preventDefault()
+        send.mutate()
+      }}
+    >
+      <Field label="Send a test email to" help="Empty sends it to your own staff email.">
+        <Input type="email" value={to} onChange={(e) => setTo(e.target.value)} autoComplete="email" />
+      </Field>
+      <Button type="submit" loading={send.isPending}>Send test email</Button>
+      <p role="status" className="text-sm">
+        {send.isError && <span className="text-critical">{errorMessage(send.error)}</span>}
+        {send.data && <span className={send.data.ok ? 'text-success' : 'text-critical'}>{send.data.message}</span>}
+      </p>
+    </form>
+  )
+}
+
+function GoogleRedirectUri() {
+  const uri = useQuery({ queryKey: [...settingsQueryKey, 'google-redirect'], queryFn: fetchGoogleRedirectUri })
+  return (
+    <p className="mt-4 border-t border-line pt-3 text-sm">
+      Authorised redirect URI to add in Google Cloud Console:{' '}
+      {uri.data ? <code className="break-all">{uri.data}</code> : uri.isError ? 'could not load' : 'loading…'}
+    </p>
   )
 }
 
@@ -124,10 +161,10 @@ function GroupForm({ title, rows, onDone }: { title: string; rows: ServiceSettin
         <Field label="Your password" help="Required to save credential changes.">
           <Input type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
         </Field>
-        <div className="flex gap-2">
-          <Button type="submit" variant="primary" loading={save.isPending} disabled={nothingChanged}>Save</Button>
+        <StickyActionBar>
           <Button onClick={onDone}>Cancel</Button>
-        </div>
+          <Button type="submit" variant="primary" loading={save.isPending} disabled={nothingChanged}>Save</Button>
+        </StickyActionBar>
       </form>
     </Card>
   )

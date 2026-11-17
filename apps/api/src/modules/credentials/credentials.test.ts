@@ -172,7 +172,7 @@ describe("service settings", () => {
 
   it("serves public settings without secrets", async () => {
     const res = await request(app).get("/api/settings/public").expect(200);
-    expect(Object.keys(res.body).sort()).toEqual(["deliveryFeePaise", "freeDeliveryThresholdPaise", "social", "whatsappNumber"]);
+    expect(Object.keys(res.body).sort()).toEqual(["deliveryFeePaise", "freeDeliveryThresholdPaise", "login", "social", "whatsappNumber"]);
     expect(typeof res.body.freeDeliveryThresholdPaise).toBe("number");
     expect(typeof res.body.deliveryFeePaise).toBe("number");
   });

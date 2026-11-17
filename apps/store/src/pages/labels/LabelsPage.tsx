@@ -251,8 +251,8 @@ function LabelsWorkspace({
                   <thead className="border-b border-line text-xs font-semibold text-ink/70">
                     <tr>
                       <th scope="col" className="py-2 pr-3">Size</th>
-                      <th scope="col" className="py-2 pr-3">Barcode</th>
-                      <th scope="col" className="py-2 pr-3 text-right">MRP</th>
+                      <th scope="col" className="py-2 pr-3 max-sm:hidden">Barcode</th>
+                      <th scope="col" className="py-2 pr-3 text-right max-sm:hidden">MRP</th>
                       <th scope="col" className="py-2 pr-3">Labels</th>
                       <th scope="col" className="py-2"><span className="sr-only">Actions</span></th>
                     </tr>
@@ -260,9 +260,15 @@ function LabelsWorkspace({
                   <tbody>
                     {lines.map((l) => (
                       <tr key={l.item.variantId} className="border-b border-ink/5 last:border-0">
-                        <td className="py-2 pr-3">{labelTitle(l.item)}</td>
-                        <td className="py-2 pr-3 font-mono text-xs">{l.item.barcode ?? <span className="text-critical">No barcode</span>}</td>
-                        <td className="py-2 pr-3 text-right tabular-nums">{formatPaise(l.item.mrp)}</td>
+                        <td className="py-2 pr-3">
+                          {labelTitle(l.item)}
+                          {/* Phones: barcode and MRP fold under the size so the row fits at 360px. */}
+                          <span className="block font-mono text-xs text-ink/60 [overflow-wrap:anywhere] sm:hidden">
+                            {l.item.barcode ?? <span className="text-critical">No barcode</span>} · {formatPaise(l.item.mrp)}
+                          </span>
+                        </td>
+                        <td className="py-2 pr-3 font-mono text-xs max-sm:hidden">{l.item.barcode ?? <span className="text-critical">No barcode</span>}</td>
+                        <td className="py-2 pr-3 text-right tabular-nums max-sm:hidden">{formatPaise(l.item.mrp)}</td>
                         <td className="py-2 pr-3">
                           <input
                             type="number"

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useState, type FormEvent } from 'react'
-import { useNavigate, useParams } from 'react-router'
-import { Banner, Button, buttonClass, Card, DeleteButton, ErrorState, LoadingState, Page, PageLayout } from '@boon/ui'
+import { Link, useNavigate, useParams } from 'react-router'
+import { Banner, Button, buttonClass, Card, ErrorState, LoadingState, Page, PageLayout, ResponsiveTable } from '@boon/ui'
 import { OrderDeleteDialog } from '../../components/OrderDeleteDialog.tsx'
 import { ApiError } from '../../lib/api.ts'
 import { dashboardQueryKey } from '../../lib/dashboard.ts'
@@ -13,6 +13,7 @@ import {
   fetchOrderMessage,
   invoicePdfUrl,
   logOrderMessage,
+  packingSlipUrl,
   orderQueryKey,
   ordersQueryKey,
   pickStatusText,
@@ -86,12 +87,10 @@ function OrderView({ order }: { order: Order }) {
       subtitle={`Placed ${formatDateTime(order.createdAt)} · ${order.channel === 'POS' ? 'In store' : 'Online'}`}
       backTo="/orders"
       backLabel="Orders"
-      secondaryActions={
-        <>
-          {next.includes('CANCELLED') && <Button variant="critical" onClick={() => setDialog('cancel')}>Cancel order</Button>}
-          <DeleteButton size="md" name={`order ${order.orderNo}`} onClick={() => setDialog('delete')} />
-        </>
-      }
+      actions={[
+        ...(next.includes('CANCELLED') ? [{ label: 'Cancel order', icon: 'close' as const, critical: true, onSelect: () => setDialog('cancel') }] : []),
+        { label: `Delete order`, icon: 'trash', critical: true, onSelect: () => setDialog('delete') },
+      ]}
       primaryAction={
         next.includes('PACKED') ? (
           <Button variant="primary" loading={status.isPending} onClick={() => status.mutate({ status: 'PACKED' })}>Mark as packed</Button>
@@ -125,14 +124,15 @@ function OrderView({ order }: { order: Order }) {
             <CustomerCard order={order} />
             <PaymentCard order={order} />
             <InvoiceCard order={order} />
+            <PackingCard order={order} />
             <NoteCard key={order.internalNote ?? ''} order={order} />
           </>
         }
       />
-      <Dialog open={dialog === 'ship'} title="Mark as shipped" onClose={() => setDialog(null)}>
+      <Dialog open={dialog === 'ship'} title="Mark as shipped" onClose={() => setDialog(null)} dismissible={false}>
         <ShipForm pending={status.isPending} error={status.isError ? errorMessage(status.error) : null} onCancel={() => setDialog(null)} onSubmit={(c) => status.mutate(c)} />
       </Dialog>
-      <Dialog open={dialog === 'cancel'} title="Cancel order" onClose={() => setDialog(null)}>
+      <Dialog open={dialog === 'cancel'} title="Cancel order" onClose={() => setDialog(null)} dismissible={false}>
         <CancelForm pending={status.isPending} error={status.isError ? errorMessage(status.error) : null} onCancel={() => setDialog(null)} onSubmit={(c) => status.mutate(c)} />
       </Dialog>
     </Page>
@@ -197,46 +197,51 @@ function CancelForm({ pending, error, onCancel, onSubmit }: FormProps) {
   )
 }
 
+/** Product line text; `meta` drops the name (the phone card already shows it as its title). */
+function ItemText({ item: i, meta }: { item: Order['items'][number]; meta?: boolean }) {
+  return (
+    <>
+      {!meta && <div className="font-medium">{i.productName}</div>}
+      <div className="text-xs text-ink/60">{i.variantLabel} · <span className="font-mono">{i.sku}</span></div>
+      {i.pickFrom && i.pickFrom.length > 0 && (
+        <div className="text-xs text-ink/70">
+          Pick from:{' '}
+          {i.pickFrom
+            .map((p) => {
+              const pick = i.picks?.find((k) => k.locationId === p.locationId)
+              return `${p.name} × ${p.qty}${pick ? ` (${pickStatusText(pick)})` : ''}`
+            })
+            .join(', ')}
+        </div>
+      )}
+    </>
+  )
+}
+
 function ItemsCard({ order }: { order: Order }) {
   return (
     <Card title="Items" flush>
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
-          <caption className="sr-only">Items in this order</caption>
-          <thead className="border-y border-line bg-mist/60 text-xs uppercase text-ink/60">
-            <tr>
-              <th scope="col" className="px-4 py-2">Product</th>
-              <th scope="col" className="px-4 py-2 text-right">Price</th>
-              <th scope="col" className="px-4 py-2 text-right">Qty</th>
-              <th scope="col" className="px-4 py-2 text-right">Total</th>
-            </tr>
-          </thead>
-          <tbody>
-            {order.items.map((i) => (
-              <tr key={i.id} className="border-b border-ink/5">
-                <td className="px-4 py-2">
-                  <div className="font-medium">{i.productName}</div>
-                  <div className="text-xs text-ink/60">{i.variantLabel} · <span className="font-mono">{i.sku}</span></div>
-                  {i.pickFrom && i.pickFrom.length > 0 && (
-                    <div className="text-xs text-ink/70">
-                      Pick from:{' '}
-                      {i.pickFrom
-                        .map((p) => {
-                          const pick = i.picks?.find((k) => k.locationId === p.locationId)
-                          return `${p.name} × ${p.qty}${pick ? ` (${pickStatusText(pick)})` : ''}`
-                        })
-                        .join(', ')}
-                    </div>
-                  )}
-                </td>
-                <td className="px-4 py-2 text-right tabular-nums">{formatPaise(i.price)}</td>
-                <td className="px-4 py-2 text-right tabular-nums">{i.qty}</td>
-                <td className="px-4 py-2 text-right tabular-nums">{formatPaise(i.price * i.qty)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <ResponsiveTable
+        label="Items in this order"
+        rows={order.items}
+        rowKey={(i) => i.id}
+        columns={[
+          { id: 'product', header: 'Product', cell: (i) => <ItemText item={i} /> },
+          { id: 'price', header: 'Price', numeric: true, cell: (i) => formatPaise(i.price) },
+          { id: 'qty', header: 'Qty', numeric: true, cell: (i) => i.qty },
+          { id: 'total', header: 'Total', numeric: true, cell: (i) => formatPaise(i.price * i.qty) },
+        ]}
+        card={{
+          primary: (i) => i.productName,
+          secondary: (i) => <ItemText item={i} meta />,
+          trailing: (i) => (
+            <>
+              <span className="font-medium">{formatPaise(i.price * i.qty)}</span>
+              <span className="text-[13px] text-muted">{i.qty} × {formatPaise(i.price)}</span>
+            </>
+          ),
+        }}
+      />
       <dl className="ml-auto max-w-xs space-y-1 px-4 py-3 text-sm">
         <div className="flex justify-between"><dt className="text-ink/70">Subtotal</dt><dd className="tabular-nums">{formatPaise(order.subtotal)}</dd></div>
         {order.discount > 0 && (
@@ -407,6 +412,44 @@ function InvoiceCard({ order }: { order: Order }) {
         </>
       ) : (
         <p className="text-sm text-ink/60">Available once the order is paid.</p>
+      )}
+    </Card>
+  )
+}
+
+const PACKABLE: OrderStatus[] = ['PAID', 'PACKED', 'SHIPPED', 'DELIVERED']
+
+/** Gift wrap, the packing slip and any manual refunds owed on this order. */
+function PackingCard({ order }: { order: Order }) {
+  if (order.channel !== 'ONLINE') return null
+  const refunds = order.refundTasks ?? []
+  return (
+    <Card title="Packing and refunds">
+      {order.giftWrap ? (
+        <p className="text-sm">
+          <span className="font-medium">Gift wrap</span> ({order.giftWrapFee === 0 ? 'free' : formatPaise(order.giftWrapFee)})
+          {order.giftNote && <span className="block text-ink/70">Note: {order.giftNote}</span>}
+        </p>
+      ) : (
+        <p className="text-sm text-ink/60">No gift wrap.</p>
+      )}
+      {PACKABLE.includes(order.status) && (
+        <a href={packingSlipUrl(order.orderNo)} target="_blank" rel="noopener noreferrer" className={buttonClass('secondary', 'mt-3')}>
+          Print packing slip
+        </a>
+      )}
+      {refunds.length > 0 && (
+        <ul className="mt-4 space-y-2 text-sm" aria-label="Refunds">
+          {refunds.map((r) => (
+            <li key={r.id}>
+              <span className="font-medium">{formatPaise(r.amount)}</span> · {r.status === 'DONE' ? `refunded${r.method ? ` by ${r.method}` : ''}` : 'to refund'}
+              <span className="block text-xs text-ink/60">{r.reason}</span>
+            </li>
+          ))}
+          <li>
+            <Link to="/refunds" className="text-indigo underline">Open refunds</Link>
+          </li>
+        </ul>
       )}
     </Card>
   )

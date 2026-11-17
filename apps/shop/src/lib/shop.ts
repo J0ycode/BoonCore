@@ -22,6 +22,27 @@ export const requestOtp = (name: string, phone: string) =>
 
 export async function verifyOtp(qc: QueryClient, phone: string, otp: string) {
   const { customer } = await request<{ customer: Customer }>('POST', '/auth/verify-otp', { phone, otp })
+  return afterLogin(qc, customer)
+}
+
+export const requestEmailCode = (email: string) =>
+  request<{ ok: true; cooldownSeconds: number }>('POST', '/auth/email/request', { email })
+
+export async function verifyEmailCode(qc: QueryClient, email: string, code: string) {
+  const { customer } = await request<{ customer: Customer }>('POST', '/auth/email/verify', { email, code })
+  return afterLogin(qc, customer)
+}
+
+/** Full-page link: the API redirects to Google and back to `returnTo` with ?login=google added. */
+export function googleLoginHref(returnTo: string) {
+  const back = new URL(returnTo, window.location.origin)
+  back.searchParams.delete('login_error')
+  back.searchParams.set('login', 'google')
+  return `/api/auth/google/start?returnTo=${encodeURIComponent(`${back.pathname}${back.search}`)}`
+}
+
+/** Moves the guest cart and wishlist into the account that just signed in. */
+export async function afterLogin(qc: QueryClient, customer: Customer | null) {
   await mergeGuest({
     mergeCart: (items) => request<Cart>('POST', '/cart/merge', { items }),
     addWish: (productId) => request<void>('POST', '/wishlist', { productId }),

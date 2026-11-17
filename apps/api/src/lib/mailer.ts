@@ -35,9 +35,20 @@ export function smtpTransportOptions() {
 
 export const createSmtpTransport = () => nodemailer.createTransport(smtpTransportOptions());
 
+/** True when real email can go out (an SMTP host is set). */
+export const mailConfigured = () => Boolean(setting("smtp.host"));
+
+/** smtp.from, else the SMTP login when it is an email address (Gmail rewrites any other sender to it), else no-reply. */
+export function defaultFrom() {
+  const from = setting("smtp.from");
+  if (from) return from;
+  const user = setting("smtp.user");
+  return user?.includes("@") ? `Boon Baby <${user}>` : "Boon Baby <no-reply@boonbaby.in>";
+}
+
 function smtpMailer(): Mailer {
   const transport = createSmtpTransport();
-  const from = setting("smtp.from") || "Boon Baby <no-reply@boonbaby.in>";
+  const from = defaultFrom();
   return {
     name: "smtp",
     async send({ to, subject, text }) {

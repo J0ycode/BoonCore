@@ -11,6 +11,8 @@ import { NoAppAccess } from './NoAccess.tsx'
 const nav: (ShellNavItem & { area: Area })[] = [
   { to: '/', label: 'Home', area: 'dashboard', icon: 'home', end: true },
   { to: '/orders', label: 'Orders', area: 'orders', icon: 'orders', badgeKey: 'orders' },
+  { to: '/refunds', label: 'Refunds', area: 'orders', icon: 'receipt', badgeKey: 'refunds' },
+  { to: '/back-in-stock', label: 'Back in stock', area: 'orders', icon: 'bell' },
   { to: '/products', label: 'Products', area: 'products', icon: 'products' },
   { to: '/products?tab=from-store', label: 'From store', area: 'products', icon: 'inventory', badgeKey: 'fromStore' },
   { to: '/otp-requests', label: 'OTP requests', area: 'otp', icon: 'otp', badgeKey: 'otp' },

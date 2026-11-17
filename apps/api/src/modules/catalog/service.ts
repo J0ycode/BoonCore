@@ -6,12 +6,56 @@ import { priceBands, type ListProductsQuery, type PriceBandKey } from "./schema.
 import { ratingSummary } from "../reviews/routes.js";
 import { searchProductIds } from "./search.js";
 
-/** Variants at or below this stock show a "few left" hint. */
+/** Variants (and products, summed over sizes) at or below this stock get a "Low stock" badge. */
 const LOW_STOCK = 3;
+/** Products created this recently get a "New" badge. */
+const NEW_DAYS = 30;
+const DAY_MS = 86_400_000;
+/** Best sellers: units sold in this many days; the top 10% of live products, and never fewer than BEST_SELLER_MIN. */
+const BEST_SELLER_DAYS = 30;
+const BEST_SELLER_MIN = 8;
+const BEST_SELLER_TTL_MS = 30 * 60_000;
 /** Most relevant search matches considered by a listing search. */
 const SEARCH_LIMIT = 500;
 
 const discountPercent = (mrp: number, price: number) => (mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0);
+const isNew = (createdAt: Date, now = Date.now()) => now - createdAt.getTime() < NEW_DAYS * DAY_MS;
+
+let bestSellerCache: { ids: Set<number>; until: number } | null = null;
+
+/**
+ * Product ids with the most units sold (website and shops) in the last 30 days. One grouped query, cached for 30
+ * minutes in memory, so listings pay nothing per request.
+ */
+export async function bestSellerIds(now = Date.now()): Promise<Set<number>> {
+  if (bestSellerCache && bestSellerCache.until > now) return bestSellerCache.ids;
+  const [live, sold] = await Promise.all([
+    prisma.product.count({ where: { isActive: true, websiteStatus: "LIVE" } }),
+    prisma.orderItem.groupBy({
+      by: ["productId"],
+      where: {
+        productId: { not: null },
+        order: { status: { in: ["PAID", "PACKED", "SHIPPED", "DELIVERED"] }, createdAt: { gte: new Date(now - BEST_SELLER_DAYS * DAY_MS) } },
+      },
+      _sum: { qty: true },
+    }),
+  ]);
+  const top = Math.max(BEST_SELLER_MIN, Math.ceil(live * 0.1));
+  const ids = new Set(
+    sold
+      .filter((r) => (r._sum.qty ?? 0) > 0)
+      .sort((a, b) => (b._sum.qty ?? 0) - (a._sum.qty ?? 0) || a.productId! - b.productId!)
+      .slice(0, top)
+      .map((r) => r.productId!),
+  );
+  bestSellerCache = { ids, until: now + BEST_SELLER_TTL_MS };
+  return ids;
+}
+
+/** Test hook: forget the cached best sellers. */
+export const resetBestSellers = () => {
+  bestSellerCache = null;
+};
 
 export async function getCategoryTree() {
   return prisma.category.findMany({
@@ -62,31 +106,44 @@ const listSelect = {
   price: true,
   mrp: true,
   gender: true,
+  createdAt: true,
   images: { orderBy: { sortOrder: "asc" }, take: 1, select: { url: true, alt: true, width: true, height: true, variants: true } },
-  variants: { where: { stock: { gt: 0 } }, take: 1, select: { id: true } },
+  // Every active size, for the size run on the card and the stock badges.
+  variants: { where: { isActive: true }, orderBy: { sortOrder: "asc" }, select: { label: true, stock: true } },
 } satisfies Prisma.ProductSelect;
 
 type ListRow = Prisma.ProductGetPayload<{ select: typeof listSelect }>;
 
 type Rating = { avgRating: number | null; reviewCount: number };
 
-const toListItem = ({ images, variants, ...p }: ListRow, rating: Rating) => ({
-  ...p,
-  image: images[0] ?? null,
-  inStock: variants.length > 0,
-  discountPercent: discountPercent(p.mrp, p.price),
-  ...rating,
-});
+const toListItem = ({ images, variants, createdAt, ...p }: ListRow, rating: Rating, best: Set<number>) => {
+  const stock = variants.reduce((sum, v) => sum + v.stock, 0);
+  return {
+    ...p,
+    image: images[0] ?? null,
+    inStock: stock > 0,
+    // Exact counts stay internal; the card only shows a badge.
+    lowStock: stock > 0 && stock <= LOW_STOCK,
+    isNew: isNew(createdAt),
+    bestSeller: best.has(p.id),
+    sizes: variants.map((v) => ({ label: v.label, inStock: v.stock > 0 })),
+    discountPercent: discountPercent(p.mrp, p.price),
+    ...rating,
+  };
+};
 
 /** List items with rating summaries, loaded in one grouped query for the whole page. */
 async function toListItems(rows: ListRow[]) {
   if (rows.length === 0) return [];
-  const groups = await prisma.review.groupBy({
-    by: ["productId"],
-    where: { productId: { in: rows.map((r) => r.id) } },
-    _avg: { rating: true },
-    _count: { _all: true },
-  });
+  const [groups, best] = await Promise.all([
+    prisma.review.groupBy({
+      by: ["productId"],
+      where: { productId: { in: rows.map((r) => r.id) } },
+      _avg: { rating: true },
+      _count: { _all: true },
+    }),
+    bestSellerIds(),
+  ]);
   const ratings = new Map<number, Rating>(
     groups.map((g) => [
       g.productId,
@@ -96,7 +153,7 @@ async function toListItems(rows: ListRow[]) {
       },
     ]),
   );
-  return rows.map((r) => toListItem(r, ratings.get(r.id) ?? { avgRating: null, reviewCount: 0 }));
+  return rows.map((r) => toListItem(r, ratings.get(r.id) ?? { avgRating: null, reviewCount: 0 }, best));
 }
 
 export async function listProducts(q: ListProductsQuery) {
@@ -168,6 +225,7 @@ function filters(q: ListProductsQuery, skip?: FilterKey): Prisma.ProductWhereInp
   if (skip !== "gender" && q.gender?.length) and.push({ gender: { in: q.gender } });
   if (skip !== "age" && q.age?.length) and.push({ variants: { some: { ageBand: { in: q.age } } } });
   if (skip !== "price" && q.price) and.push({ price: priceRange(q.price) });
+  if (q.inStock) and.push({ variants: { some: { isActive: true, stock: { gt: 0 } } } });
   return and;
 }
 
@@ -225,18 +283,19 @@ export async function getProduct(slug: string) {
       gender: true,
       price: true,
       mrp: true,
+      createdAt: true,
       categoryId: true,
       category: { select: { name: true, slug: true, parent: { select: { name: true, slug: true } } } },
       images: { orderBy: { sortOrder: "asc" }, select: { id: true, url: true, alt: true, width: true, height: true, variants: true } },
       variants: {
         orderBy: { sortOrder: "asc" },
-        select: { id: true, sku: true, label: true, ageBand: true, price: true, mrp: true, stock: true },
+        select: { id: true, sku: true, label: true, ageBand: true, price: true, mrp: true, stock: true, isActive: true },
       },
     },
   });
   if (!p) throw new HttpError(404, "Product not found");
 
-  const [related, rating] = await Promise.all([
+  const [related, rating, best] = await Promise.all([
     prisma.product.findMany({
     where: { isActive: true, websiteStatus: "LIVE", categoryId: p.categoryId, id: { not: p.id } },
     orderBy: { createdAt: "desc" },
@@ -244,15 +303,20 @@ export async function getProduct(slug: string) {
     select: listSelect,
     }),
     ratingSummary(p.id),
+    bestSellerIds(),
   ]);
 
-  const { categoryId: _categoryId, variants, ...rest } = p;
+  const { categoryId: _categoryId, variants, createdAt, ...rest } = p;
+  const totalStock = variants.reduce((sum, v) => sum + (v.isActive ? v.stock : 0), 0);
   return {
     ...rest,
     discountPercent: discountPercent(p.mrp, p.price),
+    isNew: isNew(createdAt),
+    bestSeller: best.has(p.id),
+    lowStock: totalStock > 0 && totalStock <= LOW_STOCK,
     ...rating,
     // Exact stock counts stay internal; the shop only needs availability.
-    variants: variants.map(({ stock, ...v }) => ({
+    variants: variants.map(({ stock, isActive: _isActive, ...v }) => ({
       ...v,
       inStock: stock > 0,
       lowStock: stock > 0 && stock <= LOW_STOCK,

@@ -7,6 +7,7 @@ import { countUnreadNotifications } from "../security/notify.js";
 import { countUnreadStockNotifications, SHOP_STOCK, STORE_STOCK } from "../stock-requests/notify.js";
 import { shopOverview } from "../stock-requests/service.js";
 import { pendingCount as pendingShopAccess } from "../shop-access/service.js";
+import { countOpenRefunds } from "../refunds/service.js";
 
 type Staff = { id: number; role: StaffRole };
 export type BadgeApp = "store" | "pos" | "admin" | "ops";
@@ -33,29 +34,34 @@ async function posBadges(staff: Staff, locationId: number): Promise<Badges> {
   return { stock: overview.incoming + overview.toSend + overview.picks, notifications, attendance };
 }
 
-/** Store system: returns arriving at MAIN and open return requests; shop requests and unread notes; bills to verify (owner side). */
+/** Website orders the store still has to pack (PAID). */
+const countToPack = () => prisma.order.count({ where: { channel: "ONLINE", status: "PAID" } });
+
+/** Store system: returns arriving at MAIN and open return requests; shop requests and unread notes; bills to verify (owner side); website orders to pack. */
 async function storeBadges(staff: Staff): Promise<Badges> {
   const attendance = await checkInDue(staff);
   if (!STORE_SIDE.includes(staff.role)) return { attendance };
-  const [arriving, returnRequests, shopRequests, unread, bills] = await Promise.all([
+  const [arriving, returnRequests, shopRequests, unread, bills, toPack] = await Promise.all([
     prisma.stockTransfer.count({ where: { status: "SENT", toLocation: { code: "MAIN" } } }),
     prisma.stockRequest.count({ where: { type: "RETURN_REQUEST", status: "OPEN" } }),
     prisma.stockRequest.count({ where: { type: "SHOP_REQUEST", status: "OPEN" } }),
     countUnreadStockNotifications(staff.id, { category: STORE_STOCK }),
     FULL.includes(staff.role) ? prisma.purchaseBill.count({ where: { status: "DRAFT" } }) : Promise.resolve(0),
+    countToPack(),
   ]);
-  return { transfers: arriving + returnRequests, returnRequests, notifications: shopRequests + unread, purchaseBills: bills, attendance };
+  return { transfers: arriving + returnRequests, returnRequests, notifications: shopRequests + unread, purchaseBills: bills, attendance, toPack };
 }
 
 /** Website admin: orders to pack or ship, store submissions to decide, unsent OTPs. */
 async function adminBadges(staff: Staff): Promise<Badges> {
   const full = FULL.includes(staff.role);
-  const [orders, fromStore, otp] = await Promise.all([
+  const [orders, fromStore, otp, refunds] = await Promise.all([
     full ? prisma.order.count({ where: { status: { in: ["PAID", "PACKED"] } } }) : Promise.resolve(0),
     STORE_SIDE.includes(staff.role) ? prisma.websiteSubmission.count({ where: { status: "PENDING" } }) : Promise.resolve(0),
     full ? prisma.otpRequest.count({ where: { expiresAt: { gt: new Date() }, sentAt: null } }) : Promise.resolve(0),
+    full ? countOpenRefunds() : Promise.resolve(0),
   ]);
-  return { orders, fromStore, otp };
+  return { orders, fromStore, otp, refunds };
 }
 
 /**
@@ -64,13 +70,14 @@ async function adminBadges(staff: Staff): Promise<Badges> {
  */
 async function opsBadges(staff: Staff): Promise<Badges> {
   if (!FULL.includes(staff.role)) return {};
-  const [approvals, unread, shopAccess] = await Promise.all([
+  const [approvals, unread, shopAccess, refunds] = await Promise.all([
     prisma.attendance.count({ where: { status: "PENDING" } }),
     countUnreadNotifications(staff),
     pendingShopAccess(),
+    countOpenRefunds(),
   ]);
   const security = staff.role === "DEVELOPER" ? (unread.byCategory.SECURITY ?? 0) : 0;
-  return { attendance: approvals, shopAccess, notifications: unread.total - (unread.byCategory.SECURITY ?? 0), security };
+  return { attendance: approvals, shopAccess, notifications: unread.total - (unread.byCategory.SECURITY ?? 0), security, refunds };
 }
 
 export async function badgesFor(staff: Staff, app: BadgeApp, locationId?: number): Promise<Badges> {

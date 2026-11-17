@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { Banner, Button, ButtonLink, Card, Dialog, ErrorState, Field, FieldGroup, Input, LoadingState, Page, Select, Spinner, Textarea } from '@boon/ui'
+import { Banner, Button, ButtonLink, Card, Dialog, ErrorState, Field, FieldGroup, Input, LoadingState, Page, Select, Spinner, Textarea, ResponsiveTable, StickyActionBar } from '@boon/ui'
 import { formatDateTime, formatPaise, parseRupees } from '../../lib/format.ts'
 import {
   billFileUrl,
@@ -233,13 +233,16 @@ function DraftForm({ bill }: { bill: Bill }) {
         </Banner>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button variant="primary" disabled={problems.length > 0 || busy} onClick={() => setConfirming(true)}>Verify & add stock</Button>
-        <Button onClick={() => save.mutate()} loading={save.isPending} loadingLabel="Saving…" disabled={busy}>Save draft</Button>
         {bill.files.length > 0 && (
           <Button onClick={() => reread.mutate()} loading={reread.isPending} loadingLabel="Starting…" disabled={busy}>Read bill again</Button>
         )}
         <Button variant="critical" onClick={() => setDiscarding(true)} disabled={busy}>Discard</Button>
       </div>
+      {/* Save and Verify stay in reach above the phone tab bar while staff work down a long bill. */}
+      <StickyActionBar>
+        <Button onClick={() => save.mutate()} loading={save.isPending} loadingLabel="Saving…" disabled={busy}>Save draft</Button>
+        <Button variant="primary" disabled={problems.length > 0 || busy} onClick={() => setConfirming(true)}>Verify & add stock</Button>
+      </StickyActionBar>
       {reread.isError && <Banner tone="critical">{errorMessage(reread.error)}</Banner>}
 
       <Dialog open={confirming} title="Add this stock?" onClose={() => setConfirming(false)}>
@@ -253,7 +256,7 @@ function DraftForm({ bill }: { bill: Bill }) {
           <Button onClick={() => setConfirming(false)}>Cancel</Button>
         </div>
       </Dialog>
-      <Dialog open={discarding} title="Discard this bill?" onClose={() => setDiscarding(false)}>
+      <Dialog open={discarding} title="Discard this bill?" onClose={() => setDiscarding(false)} dismissible={false}>
         <form
           onSubmit={(e) => {
             e.preventDefault()
@@ -287,31 +290,24 @@ function BillRecord({ bill }: { bill: Bill }) {
         </Banner>
       )}
       <Card title="Items" flush>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <caption className="sr-only">Bill items</caption>
-            <thead className="border-b border-line bg-mist/70 text-xs font-semibold text-ink/70">
-              <tr>
-                <th scope="col" className="px-4 py-2">Item on bill</th>
-                <th scope="col" className="px-4 py-2">Product</th>
-                <th scope="col" className="px-4 py-2 text-right">Qty</th>
-                <th scope="col" className="px-4 py-2 text-right">Cost</th>
-                <th scope="col" className="px-4 py-2 text-right">Amount</th>
-              </tr>
-            </thead>
-            <tbody>
-              {bill.items.map((i) => (
-                <tr key={i.id} className="border-b border-ink/5 last:border-0">
-                  <td className="px-4 py-2">{i.description}</td>
-                  <td className="px-4 py-2 text-ink/80">{i.variant ? `${i.variant.product.name} · ${i.variant.label}` : '—'}</td>
-                  <td className="px-4 py-2 text-right tabular-nums">{i.qty}</td>
-                  <td className="px-4 py-2 text-right tabular-nums">{i.unitCost === null ? '—' : formatPaise(i.unitCost)}</td>
-                  <td className="px-4 py-2 text-right tabular-nums">{i.amount === null ? '—' : formatPaise(i.amount)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ResponsiveTable
+          label="Bill items"
+          rows={bill.items}
+          rowKey={(i) => i.id}
+          columns={[
+            { id: 'desc', header: 'Item on bill', cell: (i) => i.description },
+            { id: 'product', header: 'Product', cell: (i) => <span className="text-ink/80">{i.variant ? `${i.variant.product.name} · ${i.variant.label}` : '—'}</span> },
+            { id: 'qty', header: 'Qty', numeric: true, cell: (i) => i.qty },
+            { id: 'cost', header: 'Cost', numeric: true, cell: (i) => (i.unitCost === null ? '—' : formatPaise(i.unitCost)) },
+            { id: 'amount', header: 'Amount', numeric: true, cell: (i) => (i.amount === null ? '—' : formatPaise(i.amount)) },
+          ]}
+          card={{
+            primary: (i) => i.description,
+            secondary: (i) =>
+              `${i.variant ? `${i.variant.product.name} · ${i.variant.label}` : 'Not matched'} · ${i.qty} × ${i.unitCost === null ? '—' : formatPaise(i.unitCost)}`,
+            trailing: (i) => <span className="font-medium">{i.amount === null ? '—' : formatPaise(i.amount)}</span>,
+          }}
+        />
       </Card>
     </div>
   )

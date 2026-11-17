@@ -51,7 +51,7 @@ const otpEquals = (a: string, b: string) => {
   return x.length === y.length && timingSafeEqual(x, y);
 };
 
-export async function verifyOtp(phone: string, otp: string) {
+export async function verifyOtp(phone: string, otp: string, signedInCustomerId: number | null = null) {
   const req = await prisma.otpRequest.findFirst({ where: { phone }, orderBy: { createdAt: "desc" } });
   if (!req || req.expiresAt <= new Date()) {
     if (req) await prisma.otpRequest.deleteMany({ where: { id: req.id } });
@@ -75,6 +75,18 @@ export async function verifyOtp(phone: string, otp: string) {
   // Deleting first makes the OTP single-use even under concurrent verifies.
   const used = await prisma.otpRequest.deleteMany({ where: { id: req.id, attempts: { lt: OTP_MAX_ATTEMPTS } } });
   if (used.count === 0) throw new HttpError(400, "OTP expired or not requested. Please request a new one");
+
+  // A signed-in account without a phone (made by Google or an email code) takes the proven phone, unless another
+  // account already has it: then that phone's own account signs in, as before.
+  if (signedInCustomerId) {
+    const [owner, current] = await Promise.all([
+      prisma.customer.findUnique({ where: { phone }, select: { id: true } }),
+      prisma.customer.findUnique({ where: { id: signedInCustomerId }, select: { phone: true } }),
+    ]);
+    if (!owner && current && current.phone === null) {
+      return prisma.customer.update({ where: { id: signedInCustomerId }, data: { phone }, select: { ...customerSelect, tokenVersion: true } });
+    }
+  }
 
   return prisma.customer.upsert({
     where: { phone },

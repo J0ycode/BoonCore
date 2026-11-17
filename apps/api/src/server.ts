@@ -3,6 +3,9 @@ import { assertConfig, assertPaymentConfig } from "./lib/config.js";
 import { assertServiceSettings } from "./lib/serviceSettings.js";
 import { getOtpSender } from "./modules/auth/otpSender.js";
 import { startActivityJobs } from "./modules/activity/log.js";
+import { startBackInStockJob } from "./modules/back-in-stock/service.js";
+import { startScheduledJobs } from "./modules/jobs/scheduler.js";
+import { backfillShopSlugs } from "./modules/stores/service.js";
 import { startPerfJobs } from "./modules/dev/metrics.js";
 import { assertShopTemplate } from "./modules/seo/head.js";
 import { startExpiryJob } from "./modules/orders/service.js";
@@ -19,6 +22,8 @@ assertShopTemplate();
 startExpiryJob();
 startPerfJobs();
 startActivityJobs();
+// Back-in-stock emails every 5 minutes when SMTP is set; otherwise notices stay pending in admin.
+startBackInStockJob();
 warnIfPushDisabled();
 // Bills whose reading was cut off by a restart go back on the one-at-a-time OCR queue.
 resumeExtractions().catch((err) => console.error("purchase bill resume failed", err));
@@ -26,6 +31,11 @@ resumeExtractions().catch((err) => console.error("purchase bill resume failed", 
 backfillThumbnails().catch((err) => console.error("purchase bill thumbnail backfill failed", err));
 
 const port = Number(process.env.API_PORT ?? 4000);
+
+// 21:30 IST daily email, 02:30 IST R2 backup, and an uptime check every 5 minutes.
+startScheduledJobs(port);
+// Shops saved before slugs existed get one (name + town) for their /stores page.
+backfillShopSlugs().catch((err) => console.error("shop slug backfill failed", err));
 
 createApp().listen(port, () => {
   console.log(`API listening on http://localhost:${port}`);

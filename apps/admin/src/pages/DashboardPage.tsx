@@ -30,15 +30,15 @@ export function DashboardPage() {
       ) : summary.isError ? (
         <Card><ErrorState onRetry={() => summary.refetch()} /></Card>
       ) : (
-        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
           {tiles(summary.data).map((t) => (
             <li key={t.to}>
               <Link
                 to={t.to}
-                className="block rounded-xl bg-white p-4 border border-line shadow-card hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo"
+                className="flex h-full min-h-24 flex-col justify-between rounded-card border border-line bg-surface p-card shadow-card hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo"
               >
-                <span className="block text-sm text-ink/70">{t.label}</span>
-                <span className={`mt-1 block text-2xl font-semibold tabular-nums ${t.alert ? 'text-warning' : ''}`}>{t.value}</span>
+                <span className="block text-caption font-medium text-muted">{t.label}</span>
+                <span className={`mt-1 block truncate text-display tracking-tight tabular-nums ${t.alert ? 'text-warning' : 'text-ink'}`}>{t.value}</span>
               </Link>
             </li>
           ))}

@@ -6,6 +6,7 @@ import { nextNumber } from "../../lib/sequence.js";
 import { returnOnlineStock } from "../../lib/stock.js";
 import { HttpError } from "../../middleware/error.js";
 import { getShopSettings, templateBody } from "../admin-settings/service.js";
+import { createRefundTask, notifyRefundTask, refundableAmount } from "../refunds/service.js";
 import { fillTemplate } from "../admin-settings/templates.js";
 import type { listQuery, StatusChange } from "./schema.js";
 
@@ -83,6 +84,10 @@ const detailInclude = {
   events: { orderBy: { createdAt: "asc" } },
   shipment: true,
   invoice: true,
+  refundTasks: {
+    orderBy: { id: "asc" },
+    select: { id: true, amount: true, reason: true, status: true, method: true, reference: true, doneAt: true, createdAt: true },
+  },
   messageLogs: { orderBy: { sentAt: "desc" }, include: { user: { select: { name: true } } } },
 } satisfies Prisma.OrderInclude;
 
@@ -97,13 +102,14 @@ export async function getOrder(orderNo: string) {
   };
 }
 
-export async function changeStatus(orderNo: string, change: StatusChange, userId: number) {
-  await prisma.$transaction(async (tx) => {
+/** `onlineOnly`: the store pack screen may only move website orders. */
+export async function changeStatus(orderNo: string, change: StatusChange, userId: number, opts: { onlineOnly?: boolean } = {}) {
+  const refund = await prisma.$transaction(async (tx) => {
     const order = await tx.order.findUnique({
       where: { orderNo },
-      select: { id: true, status: true, items: { select: { variantId: true, qty: true } } },
+      select: { id: true, status: true, channel: true, items: { select: { variantId: true, qty: true } } },
     });
-    if (!order) throw new HttpError(404, "Order not found");
+    if (!order || (opts.onlineOnly && order.channel !== "ONLINE")) throw new HttpError(404, "Order not found");
     if (!NEXT_STATUSES[order.status]?.includes(change.status)) {
       throw new HttpError(409, `An order that is ${order.status} cannot be marked ${change.status}`);
     }
@@ -134,8 +140,20 @@ export async function changeStatus(orderNo: string, change: StatusChange, userId
           userId,
         });
       }
+      // A paid website order: the owner refunds by hand (Cashfree dashboard); this only records the task.
+      const amount = await refundableAmount(tx, order.id);
+      return createRefundTask(tx, {
+        orderId: order.id,
+        amount,
+        reason: `Order cancelled: ${change.reason}`,
+        source: "ORDER_CANCELLED",
+        dedupeKey: `cancel-${order.id}`,
+        createdById: userId,
+      });
     }
+    return null;
   });
+  notifyRefundTask(refund, userId);
   return getOrder(orderNo);
 }
 

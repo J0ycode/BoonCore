@@ -2,11 +2,14 @@ import { Icon } from '@boon/ui'
 import { lineAmount, MAX_QTY, overStock, type BillLine } from '../../lib/bill.ts'
 import { formatPaise } from '../../lib/format.ts'
 
-const stepClass = 'inline-flex size-11 items-center justify-center rounded-lg border border-line-strong bg-white text-lg font-semibold hover:border-night disabled:opacity-40'
+const stepClass =
+  'inline-flex size-12 items-center justify-center rounded-lg border border-line-strong bg-white text-xl font-semibold hover:border-night disabled:opacity-40'
+const iconClass = 'inline-flex size-11 items-center justify-center rounded-lg text-ink/70 hover:bg-mist hover:text-ink'
 
 /**
- * The bill lines. The selected line (↑↓ or tap) is what + − Del F4 F5 F6 act on. Rows are keyed by variant id,
- * which is stable because each variant has one line.
+ * The cart. The selected line (↑↓ or tap) is what + − Del F4 F5 F6 act on. Lines are keyed by variant id,
+ * which is stable because each variant has one line. One row per line on tablets and desktops; on phones each
+ * line stacks into two rows (item and amount, then the qty stepper and line actions), so nothing scrolls sideways.
  */
 export function BillGrid({
   lines,
@@ -32,82 +35,78 @@ export function BillGrid({
       </div>
     )
   }
+  const cols = 'sm:grid-cols-[2rem_minmax(0,1fr)_auto_7rem_auto]'
   return (
-    <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-line bg-white">
-      <table className="w-full text-sm">
-        <caption className="sr-only">Bill lines. Use the arrow keys to select a line.</caption>
-        <thead className="sticky top-0 z-10 bg-mist text-left text-xs font-semibold tracking-wide text-ink/70 uppercase">
-          <tr>
-            <th scope="col" className="w-8 px-2 py-2 text-right">#</th>
-            <th scope="col" className="px-2 py-2">Code</th>
-            <th scope="col" className="px-2 py-2">Item</th>
-            <th scope="col" className="px-2 py-2">Size</th>
-            <th scope="col" className="px-2 py-2 text-right">MRP</th>
-            <th scope="col" className="px-2 py-2 text-center">Qty</th>
-            <th scope="col" className="px-2 py-2 text-right">Price</th>
-            <th scope="col" className="px-2 py-2 text-right">Disc</th>
-            <th scope="col" className="px-2 py-2 text-right">Amount</th>
-            <th scope="col" className="px-2 py-2"><span className="sr-only">Actions</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          {lines.map((l, i) => {
-            const isSelected = i === selected
-            return (
-              <tr
-                key={l.variantId}
-                aria-current={isSelected ? 'true' : undefined}
-                onClick={() => onSelect(i)}
-                className={`border-t border-line align-middle ${isSelected ? 'bg-indigo-50 outline-2 -outline-offset-2 outline-indigo' : ''}`}
-              >
-                <td className="px-2 py-1.5 text-right tabular-nums text-ink/60">{i + 1}</td>
-                <td className="px-2 py-1.5 font-mono text-xs">{l.sku}</td>
-                <td className="px-2 py-1.5">
-                  <span className="font-medium">{l.productName}</span>
-                  {overStock(l) && (
-                    <span className="block text-xs font-semibold text-warning">
-                      Only {l.stock} in stock here
-                    </span>
-                  )}
-                  {l.note && <span className="block text-xs text-ink/60">Note: {l.note}</span>}
-                </td>
-                <td className="px-2 py-1.5">{l.label}</td>
-                <td className="px-2 py-1.5 text-right tabular-nums text-ink/60">{formatPaise(l.mrp)}</td>
-                <td className="px-2 py-1.5">
-                  <div className="flex items-center justify-center gap-1">
-                    <button type="button" className={stepClass} aria-label={`One less ${l.productName}`} onClick={(e) => { e.stopPropagation(); onQty(i, l.qty - 1) }}>
-                      −
-                    </button>
-                    <span className="w-8 text-center text-base font-semibold tabular-nums">{l.qty}</span>
-                    <button
-                      type="button"
-                      className={stepClass}
-                      aria-label={`One more ${l.productName}`}
-                      disabled={l.qty >= MAX_QTY}
-                      onClick={(e) => { e.stopPropagation(); onQty(i, l.qty + 1) }}
-                    >
-                      +
-                    </button>
-                  </div>
-                </td>
-                <td className="px-2 py-1.5 text-right tabular-nums">{formatPaise(l.price)}</td>
-                <td className="px-2 py-1.5 text-right tabular-nums">{l.discountPerUnit > 0 ? `−${formatPaise(l.discountPerUnit * l.qty)}` : '—'}</td>
-                <td className="px-2 py-1.5 text-right text-base font-semibold tabular-nums">{formatPaise(lineAmount(l))}</td>
-                <td className="px-2 py-1.5">
-                  <div className="flex justify-end gap-1">
-                    <button type="button" className={stepClass} aria-label={`Edit ${l.productName}`} onClick={(e) => { e.stopPropagation(); onEdit(i) }}>
-                      <Icon name="settings" className="size-4" />
-                    </button>
-                    <button type="button" className={`${stepClass} text-critical`} aria-label={`Remove ${l.productName}`} onClick={(e) => { e.stopPropagation(); onRemove(i) }}>
-                      <Icon name="close" className="size-4" />
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-white">
+      <div aria-hidden="true" className={`hidden shrink-0 items-center gap-x-3 border-b border-line bg-mist px-3 py-2 text-xs font-semibold tracking-wide text-ink/70 uppercase sm:grid ${cols}`}>
+        <span className="text-right">#</span>
+        <span>Item</span>
+        <span className="text-center">Qty</span>
+        <span className="text-right">Amount</span>
+        <span className="w-[5.75rem]" />
+      </div>
+      <ol aria-label="Bill lines. Use the arrow keys to select a line." className="min-h-0 flex-1 divide-y divide-line overflow-y-auto overscroll-contain">
+        {lines.map((l, i) => {
+          const isSelected = i === selected
+          const lineDiscount = l.discountPerUnit * l.qty
+          return (
+            <li
+              key={l.variantId}
+              aria-current={isSelected ? 'true' : undefined}
+              onClick={() => onSelect(i)}
+              className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 py-2.5 ${cols} ${isSelected ? 'bg-indigo-50 outline-2 -outline-offset-2 outline-indigo' : ''}`}
+            >
+              <span className="hidden text-right text-sm tabular-nums text-ink/60 sm:block">{i + 1}</span>
+              <div className="min-w-0">
+                <p className="text-base leading-snug font-semibold [overflow-wrap:anywhere]">
+                  {l.productName} <span className="font-normal text-ink/70">· {l.label}</span>
+                </p>
+                <p className="mt-0.5 flex flex-wrap gap-x-2 text-[13px] text-ink/70 tabular-nums">
+                  <span className="font-mono text-xs leading-5">{l.sku}</span>
+                  <span>
+                    {formatPaise(l.price)} each
+                    {l.mrp > l.price && <span className="ml-1 text-ink/50 line-through">{formatPaise(l.mrp)}</span>}
+                  </span>
+                  {lineDiscount > 0 && <span className="font-medium text-success">−{formatPaise(lineDiscount)} off</span>}
+                </p>
+                {overStock(l) && <p className="text-xs font-semibold text-warning">Only {l.stock} in stock here</p>}
+                {l.note && <p className="text-xs text-ink/60 [overflow-wrap:anywhere]">Note: {l.note}</p>}
+              </div>
+              <div className="flex items-center gap-1 max-sm:order-2">
+                <button type="button" className={stepClass} aria-label={`One less ${l.productName}`} onClick={(e) => { e.stopPropagation(); onQty(i, l.qty - 1) }}>
+                  −
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Quantity ${l.qty}. Change quantity of ${l.productName}`}
+                  onClick={(e) => { e.stopPropagation(); onEdit(i) }}
+                  className="inline-flex h-12 min-w-12 items-center justify-center rounded-lg px-1 text-xl font-bold tabular-nums hover:bg-mist"
+                >
+                  {l.qty}
+                </button>
+                <button
+                  type="button"
+                  className={stepClass}
+                  aria-label={`One more ${l.productName}`}
+                  disabled={l.qty >= MAX_QTY}
+                  onClick={(e) => { e.stopPropagation(); onQty(i, l.qty + 1) }}
+                >
+                  +
+                </button>
+              </div>
+              <p className="text-right text-lg font-bold tabular-nums max-sm:order-1">{formatPaise(lineAmount(l))}</p>
+              <div className="flex justify-end gap-1 max-sm:order-3">
+                <button type="button" className={iconClass} aria-label={`Edit ${l.productName}`} onClick={(e) => { e.stopPropagation(); onEdit(i) }}>
+                  <Icon name="settings" className="size-5" />
+                </button>
+                <button type="button" className={`${iconClass} text-critical hover:text-critical`} aria-label={`Remove ${l.productName}`} onClick={(e) => { e.stopPropagation(); onRemove(i) }}>
+                  <Icon name="trash" className="size-5" />
+                </button>
+              </div>
+            </li>
+          )
+        })}
+      </ol>
     </div>
   )
 }

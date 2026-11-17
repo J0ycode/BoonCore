@@ -17,7 +17,7 @@ import {
   WhatsAppIcon,
 } from './Icons.tsx'
 import { AccountMenu, DrawerAccount } from './AccountMenu.tsx'
-import { NewsletterPopup } from './NewsletterPopup.tsx'
+import { GoogleLoginReturn } from './GoogleLoginReturn.tsx'
 import { SearchBox } from './SearchBox.tsx'
 
 const year = new Date().getFullYear()
@@ -220,6 +220,7 @@ function Footer({ categories, chatUrl, social }: { categories: CategoryNode[]; c
         <FooterColumn title="Help">
           <li><Link to="/track-order" className={footerLink}>Track order</Link></li>
           <li><Link to="/account" className={footerLink}>My account</Link></li>
+          <li><Link to="/stores" className={footerLink}>Our stores</Link></li>
           <li><Link to="/blog" className={footerLink}>Blog</Link></li>
           {pages.map((p) => (
             <li key={p.slug}>
@@ -330,6 +331,7 @@ export function Layout() {
       </header>
       {drawer && <MobileDrawer categories={categories} onClose={() => setDrawer(false)} />}
       <main id="main" tabIndex={-1} className="min-h-svh flex-1 focus:outline-none">
+        <GoogleLoginReturn />
         <Outlet />
       </main>
       <Footer categories={categories} chatUrl={chatUrl} social={settings.social} />
@@ -344,7 +346,6 @@ export function Layout() {
           <WhatsAppIcon width={26} height={26} />
         </a>
       )}
-      <NewsletterPopup />
       <ScrollRestoration />
     </div>
   )

@@ -21,6 +21,9 @@ export const pages = {
   AuditLogPage: lazyPage(() => import('./pages/settings/AuditLogPage.tsx'), 'AuditLogPage'),
   PosSettingsPage: lazyPage(() => import('./pages/settings/PosSettingsPage.tsx'), 'PosSettingsPage'),
   ServiceSettingsPage: lazyPage(() => import('./pages/settings/ServiceSettingsPage.tsx'), 'ServiceSettingsPage'),
+  DailyEmailPage: lazyPage(() => import('./pages/settings/DailyEmailPage.tsx'), 'DailyEmailPage'),
+  BackupsPage: lazyPage(() => import('./pages/settings/BackupsPage.tsx'), 'BackupsPage'),
+  UptimePage: lazyPage(() => import('./pages/settings/UptimePage.tsx'), 'UptimePage'),
   VaultPage: lazyPage(() => import('./pages/settings/VaultPage.tsx'), 'VaultPage'),
   ShopAccessPage: lazyPage(() => import('./pages/shop-access/ShopAccessPage.tsx'), 'ShopAccessPage'),
 }
@@ -39,5 +42,8 @@ export const preloads: Record<string, () => unknown> = {
   '/settings/vault': pages.VaultPage.preload,
   '/settings/pos': pages.PosSettingsPage.preload,
   '/settings/audit': pages.AuditLogPage.preload,
+  '/settings/daily-email': pages.DailyEmailPage.preload,
+  '/settings/backups': pages.BackupsPage.preload,
+  '/settings/uptime': pages.UptimePage.preload,
   '/developer': pages.DevOverviewPage.preload,
 }

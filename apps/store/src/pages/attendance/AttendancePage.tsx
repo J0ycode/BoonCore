@@ -118,9 +118,11 @@ export function AttendancePage() {
     )
 
   return (
-    <Page title="Attendance" subtitle="Tap a name to check in or out. The owner approves each day.">
-      {ownMonth && (
-        <div className="mb-4">
+    <Page
+      title="Attendance"
+      subtitle="Tap a name to check in or out. The owner approves each day."
+      tabs={
+        ownMonth && (
           <Tabs
             label="Attendance view"
             value={shown}
@@ -130,8 +132,9 @@ export function AttendancePage() {
               { id: 'me', label: 'My month' },
             ]}
           />
-        </div>
-      )}
+        )
+      }
+    >
       {shown === 'kiosk' ? kiosk : <MyMonth name={me.data?.name ?? ''} />}
     </Page>
   )

@@ -203,7 +203,7 @@ export function CashDrawerDialog({ open, onClose, shop, user, day }: { open: boo
   const data = report.data
   const t = data?.report
   return (
-    <Dialog open={open} title="Cash drawer" size="lg" onClose={close}>
+    <Dialog open={open} title="Cash drawer" size="lg" onClose={close} dismissible={false}>
       {report.isPending && <LoadingState />}
       {report.isError && <ErrorState onRetry={() => report.refetch()} />}
       {data && t && (

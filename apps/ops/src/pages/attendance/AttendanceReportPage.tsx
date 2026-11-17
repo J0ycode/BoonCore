@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
-import { Button, Card, EmptyState, ErrorState, Field, LoadingState, Page, Select, TableScroll, formatHours, markedByText, monthLabel, shiftMonth } from '@boon/ui'
+import { Button, Card, DataList, EmptyState, ErrorState, Field, LoadingState, Page, Select, TableScroll, breakpoints, formatHours, markedByText, monthLabel, shiftMonth, useIsBelow } from '@boon/ui'
 import { downloadCsv, nextParams } from '../../components/shared.tsx'
 import { attendanceQueryKey, cellSymbol, fetchAttendanceReport, reportCsvRows, reportTotals, type ReportFilters } from '../../lib/attendance.ts'
 import { fetchLocations, locationsQueryKey, roleLabel } from '../../lib/ops.ts'
@@ -10,6 +10,7 @@ const cellName = { APPROVED: 'approved', PENDING: 'pending', REJECTED: 'rejected
 
 export function AttendanceReportPage() {
   const [params, setParams] = useSearchParams()
+  const phone = useIsBelow(breakpoints.cards)
   const role = params.get('role')
   const filters: ReportFilters = {
     month: params.get('month') ?? undefined,
@@ -32,22 +33,16 @@ export function AttendanceReportPage() {
       subtitle="✓ approved · ? pending · ✗ rejected · blank: no check-in · k: marked by a colleague at a kiosk (hover for who). Weekly offs and holidays are not tracked, so they count as absent."
       backTo="/attendance"
       backLabel="Approvals"
-      secondaryActions={
-        data && (
-          <Button icon="download" onClick={() => downloadCsv(`attendance-${data.month}.csv`, reportCsvRows(data))}>
-            Export CSV
-          </Button>
-        )
-      }
+      actions={data ? [{ label: 'Export CSV', icon: 'download', onSelect: () => downloadCsv(`attendance-${data.month}.csv`, reportCsvRows(data)) }] : []}
     >
       <Card>
         <div className="flex flex-wrap items-end gap-3">
           {month && (
-            <div className="flex items-center gap-2">
+            <div className="flex w-full items-center justify-between gap-2 sm:w-auto">
               <Button size="sm" onClick={() => setParams(nextParams(params, { month: shiftMonth(month, -1) }))}>
                 Previous month
               </Button>
-              <span className="min-w-36 text-center font-medium" aria-live="polite">{monthLabel(month)}</span>
+              <span className="min-w-0 text-center font-medium sm:min-w-36" aria-live="polite">{monthLabel(month)}</span>
               <Button
                 size="sm"
                 disabled={!!data && month >= data.today.slice(0, 7)}
@@ -86,6 +81,24 @@ export function AttendanceReportPage() {
           <ErrorState onRetry={() => report.refetch()} />
         ) : data.staff.length === 0 ? (
           <EmptyState heading="No staff match these filters" />
+        ) : phone ? (
+          // The day-by-day grid is 31 columns wide; phones get one summary card per person, linking to their month.
+          <DataList
+            label={`Attendance for ${monthLabel(data.month)}`}
+            rows={data.staff}
+            rowKey={(s) => s.id}
+            rowHref={(s) => `/attendance/staff/${s.id}?month=${data.month}`}
+            card={{
+              primary: (s) => s.name,
+              secondary: (s) => `${roleLabel(s.role)}${s.active ? '' : ' · inactive'} · ${s.summary.pending} pending · ${s.summary.absent} absent`,
+              trailing: (s) => (
+                <>
+                  <span className="font-medium">{s.summary.present} present</span>
+                  <span className="text-[13px] text-muted">{formatHours(s.summary.hours)}</span>
+                </>
+              ),
+            }}
+          />
         ) : (
           <TableScroll label={`Attendance for ${monthLabel(data.month)}`}>
             <table className="w-full text-center text-sm">

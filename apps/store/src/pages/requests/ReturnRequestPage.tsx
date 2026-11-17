@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
-import { Banner, Button, Card, ErrorState, LoadingState, Page, PageLayout } from '@boon/ui'
+import { Banner, Button, Card, ErrorState, LoadingState, Page, PageLayout, StickyActionBar } from '@boon/ui'
 import type { VariantRef } from '../../lib/inventory.ts'
 import { createReturnRequest, stockRequestsKey } from '../../lib/stockRequests.ts'
 import { errorMessage, fieldClass, useLocations, VariantPicker, variantName } from '../inventory/shared.tsx'
@@ -105,14 +105,16 @@ export function ReturnRequestPage() {
                   <span className="mb-1 block font-medium">Note <span className="font-normal text-ink/60">(optional)</span></span>
                   <textarea rows={3} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} className={`${fieldClass} w-full`} />
                 </label>
-                {create.isError && <Banner title="Request not sent">{errorMessage(create.error)}</Banner>}
-                <Button type="submit" variant="primary" size="lg" className="w-full" loading={create.isPending} disabled={!valid}>
-                  Send request to the shop
-                </Button>
               </div>
             </Card>
           }
         />
+        {create.isError && <div className="mt-4"><Banner title="Request not sent">{errorMessage(create.error)}</Banner></div>}
+        <StickyActionBar>
+          <Button type="submit" variant="primary" size="lg" loading={create.isPending} disabled={!valid}>
+            Send request to the shop
+          </Button>
+        </StickyActionBar>
       </form>
     </Page>
   )

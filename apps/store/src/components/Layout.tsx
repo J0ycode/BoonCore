@@ -27,6 +27,7 @@ const transfersNav: ShellNavItem[] = [
 /** The menu a user sees, in order. STAFF (read-only) never see the store side. */
 export function storeSections({ canManage, canPurchase }: { canManage: boolean; canPurchase: boolean }): ShellNavSection[] {
   const more: ShellNavItem[] = [
+    ...(canManage ? [{ to: '/online-orders', label: 'Online orders', icon: 'orders', badgeKey: 'toPack' } satisfies ShellNavItem] : []),
     ...(canManage ? [{ to: '/notifications', label: 'Notifications', icon: 'bell', badgeKey: 'notifications' } satisfies ShellNavItem] : []),
     // Dealer bills are owner/developer only (the API returns 403 to everyone else).
     ...(canPurchase ? [{ to: '/purchase-bills', label: 'Purchase bills', icon: 'receipt', badgeKey: 'purchaseBills' } satisfies ShellNavItem] : []),

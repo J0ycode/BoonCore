@@ -1,10 +1,25 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { Banner, Button, ButtonLink, Card, EmptyState, ErrorState, Field, Input, LoadingState, Page, Select, TableScroll, dayLabel, formatHours, istTime, markedByText } from '@boon/ui'
+import { Banner, Button, Card, EmptyState, ErrorState, Field, Input, LoadingState, Page, ResponsiveTable, Select, dayLabel, formatHours, istTime, markedByText } from '@boon/ui'
 import { errorMessage, nextParams } from '../../components/shared.tsx'
 import { attendanceQueryKey, fetchPending, reviewAttendance } from '../../lib/attendance.ts'
 import { fetchLocations, locationsQueryKey, roleLabel } from '../../lib/ops.ts'
+
+type Pending = Awaited<ReturnType<typeof fetchPending>>[number]
+
+const inOut = (i: Pending) => `${istTime(i.checkInAt)} – ${i.checkOutAt ? `${istTime(i.checkOutAt)} (${formatHours(i.hours)})` : 'not checked out'}`
+
+function StaffLink({ item: i }: { item: Pending }) {
+  return (
+    <>
+      <Link to={`/attendance/staff/${i.user.id}?month=${i.date.slice(0, 7)}`} className="text-indigo hover:underline">
+        {i.user.name}
+      </Link>
+      <span className="block text-xs font-normal text-ink/60">{roleLabel(i.user.role)}</span>
+    </>
+  )
+}
 
 export function ApprovalsPage() {
   const queryClient = useQueryClient()
@@ -46,11 +61,11 @@ export function ApprovalsPage() {
     <Page
       title="Attendance approvals"
       subtitle="Staff check in at the till or store app. Approve or reject each day; every review is recorded in the audit log."
-      secondaryActions={<ButtonLink to="/attendance/report">Monthly report</ButtonLink>}
+      actions={[{ label: 'Monthly report', icon: 'reports', to: '/attendance/report' }]}
     >
       <Card>
-        <div className="flex flex-wrap items-end gap-3">
-          <Field label="Location">
+        <div className="grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap">
+          <Field label="Location" className="col-span-2">
             <Select value={filters.locationId ?? ''} onChange={(e) => setFilter({ locationId: e.target.value || undefined })}>
               <option value="">All locations</option>
               {(locations.data ?? [])
@@ -86,7 +101,7 @@ export function ApprovalsPage() {
         ) : (
           <>
             <div className="flex flex-wrap items-end gap-3 border-b border-line p-4">
-              <Field label="Review note (optional)" className="min-w-64 flex-1">
+              <Field label="Review note (optional)" className="w-full sm:w-auto sm:min-w-64 sm:flex-1">
                 <Input value={reviewNote} maxLength={300} onChange={(e) => setReviewNote(e.target.value)} />
               </Field>
               <Button
@@ -106,64 +121,65 @@ export function ApprovalsPage() {
                 Reject selected
               </Button>
             </div>
-            <TableScroll label="Pending attendance">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-line text-ink/60">
-                  <tr>
-                    <th scope="col" className="px-4 py-2 font-medium">
-                      <input
-                        type="checkbox"
-                        aria-label="Select all"
-                        checked={chosen.length === items.length}
-                        onChange={(e) => setSelected(new Set(e.target.checked ? items.map((i) => i.id) : []))}
-                      />
-                    </th>
-                    <th scope="col" className="px-4 py-2 font-medium">Day</th>
-                    <th scope="col" className="px-4 py-2 font-medium">Staff</th>
-                    <th scope="col" className="px-4 py-2 font-medium">Location</th>
-                    <th scope="col" className="px-4 py-2 font-medium">In / out</th>
-                    <th scope="col" className="px-4 py-2 font-medium">Marked</th>
-                    <th scope="col" className="px-4 py-2 font-medium">Note</th>
-                    <th scope="col" className="px-4 py-2 font-medium"><span className="sr-only">Actions</span></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.map((i) => (
-                    <tr key={i.id} className="border-b border-ink/5 last:border-0">
-                      <td className="px-4 py-2">
-                        <input
-                          type="checkbox"
-                          aria-label={`Select ${i.user.name} on ${i.date}`}
-                          checked={selected.has(i.id)}
-                          onChange={() => toggle(i.id)}
-                        />
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-2">{dayLabel(i.date)} {i.date.slice(0, 7)}</td>
-                      <td className="px-4 py-2">
-                        <Link to={`/attendance/staff/${i.user.id}?month=${i.date.slice(0, 7)}`} className="text-indigo hover:underline">
-                          {i.user.name}
-                        </Link>
-                        <span className="block text-xs text-ink/60">{roleLabel(i.user.role)}</span>
-                      </td>
-                      <td className="px-4 py-2">{i.location.name}</td>
-                      <td className="whitespace-nowrap px-4 py-2">
-                        {istTime(i.checkInAt)} – {i.checkOutAt ? `${istTime(i.checkOutAt)} (${formatHours(i.hours)})` : 'not checked out'}
-                      </td>
-                      <td className="px-4 py-2 text-ink/70">{markedByText(i)}</td>
-                      <td className="px-4 py-2 text-ink/70">{i.note ?? ''}</td>
-                      <td className="whitespace-nowrap px-4 py-2">
-                        <Button size="sm" disabled={review.isPending} onClick={() => review.mutate({ ids: [i.id], status: 'APPROVED' })}>
-                          Approve
-                        </Button>{' '}
-                        <Button size="sm" disabled={review.isPending} onClick={() => review.mutate({ ids: [i.id], status: 'REJECTED' })}>
-                          Reject
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </TableScroll>
+            <label className="flex min-h-11 items-center gap-3 border-b border-line px-4 text-sm">
+              <input
+                type="checkbox"
+                aria-label="Select all"
+                checked={chosen.length === items.length}
+                onChange={(e) => setSelected(new Set(e.target.checked ? items.map((i) => i.id) : []))}
+                className="size-4"
+              />
+              <span aria-hidden="true">Select all</span>
+            </label>
+            <ResponsiveTable
+              label="Pending attendance"
+              rows={items}
+              rowKey={(i) => i.id}
+              columns={[
+                { id: 'day', header: 'Day', className: 'whitespace-nowrap', cell: (i) => `${dayLabel(i.date)} ${i.date.slice(0, 7)}` },
+                { id: 'staff', header: 'Staff', cell: (i) => <StaffLink item={i} /> },
+                { id: 'location', header: 'Location', cell: (i) => i.location.name },
+                { id: 'inout', header: 'In / out', className: 'whitespace-nowrap', cell: inOut },
+                { id: 'marked', header: 'Marked', cell: (i) => <span className="text-ink/70">{markedByText(i)}</span> },
+                { id: 'note', header: 'Note', cell: (i) => <span className="text-ink/70">{i.note ?? ''}</span> },
+                {
+                  id: 'review',
+                  header: <span className="sr-only">Review</span>,
+                  className: 'whitespace-nowrap',
+                  cell: (i) => (
+                    <>
+                      <Button size="sm" disabled={review.isPending} onClick={() => review.mutate({ ids: [i.id], status: 'APPROVED' })}>
+                        Approve
+                      </Button>{' '}
+                      <Button size="sm" disabled={review.isPending} onClick={() => review.mutate({ ids: [i.id], status: 'REJECTED' })}>
+                        Reject
+                      </Button>
+                    </>
+                  ),
+                },
+              ]}
+              card={{
+                primary: (i) => <StaffLink item={i} />,
+                secondary: (i) =>
+                  [`${dayLabel(i.date)} ${i.date.slice(0, 7)}`, i.location.name, inOut(i), markedByText(i), i.note].filter(Boolean).join(' · '),
+                trailing: (i) => (
+                  <>
+                    <Button size="sm" disabled={review.isPending} onClick={() => review.mutate({ ids: [i.id], status: 'APPROVED' })} aria-label={`Approve ${i.user.name} on ${i.date}`}>
+                      Approve
+                    </Button>
+                    <Button size="sm" disabled={review.isPending} onClick={() => review.mutate({ ids: [i.id], status: 'REJECTED' })} aria-label={`Reject ${i.user.name} on ${i.date}`}>
+                      Reject
+                    </Button>
+                  </>
+                ),
+              }}
+              rowActionsLabel="Select"
+              rowActions={(i) => (
+                <label className="inline-flex size-11 items-center justify-center">
+                  <input type="checkbox" aria-label={`Select ${i.user.name} on ${i.date}`} checked={selected.has(i.id)} onChange={() => toggle(i.id)} className="size-4" />
+                </label>
+              )}
+            />
           </>
         )}
       </Card>

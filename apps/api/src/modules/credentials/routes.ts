@@ -5,8 +5,10 @@ import { prisma } from "../../lib/prisma.js";
 import { cached, publicCacheHeaders } from "../../lib/publicCache.js";
 import { describeSettings, saveServiceSettings, type SettingChanges } from "../../lib/serviceSettings.js";
 import { idParam } from "../../lib/validators.js";
+import { HttpError } from "../../middleware/error.js";
 import { assertCurrentPassword } from "./reauth.js";
-import { assertSavable, publicSettings, settingsSaveBody, testCashfree, testSmtp } from "./settings.js";
+import { googleRedirectUri } from "../auth/google.js";
+import { assertSavable, publicSettings, sendTestEmail, settingsSaveBody, testCashfree, testSmtp } from "./settings.js";
 import { createEntry, deleteEntry, getVault, rekeyVault, setupVault, updateEntry, vaultBlob, vaultKeyBody, vaultRekeyBody } from "./vault.js";
 
 /** GET /api/settings/public: what the shop needs at runtime. No secrets. */
@@ -22,7 +24,8 @@ publicSettingsRouter.get("/public", publicCacheHeaders(60, 300), async (_req, re
 export const serviceSettingsRouter = Router();
 
 serviceSettingsRouter.get("/", (_req, res) => {
-  res.json({ settings: describeSettings() });
+  // The redirect URI is not a setting: it is fixed by the shop domain and must be pasted into the Google console.
+  res.json({ settings: describeSettings(), googleRedirectUri: googleRedirectUri() });
 });
 
 serviceSettingsRouter.put("/", async (req, res) => {
@@ -41,6 +44,17 @@ serviceSettingsRouter.post("/test/:service", async (req, res) => {
   const { service } = testParam.parse(req.params);
   const result = service === "cashfree" ? await testCashfree() : await testSmtp();
   await audit(req, { action: "settings.test", targetType: "ServiceSetting", targetId: service });
+  res.json(result);
+});
+
+const testEmailBody = z.object({ to: z.string().trim().toLowerCase().max(254).pipe(z.email()).optional() }).strict();
+
+serviceSettingsRouter.post("/test-email", async (req, res) => {
+  const body = testEmailBody.parse(req.body ?? {});
+  const to = body.to ?? (await prisma.user.findUnique({ where: { id: req.staff!.id }, select: { email: true } }))?.email;
+  if (!to) throw new HttpError(400, "Enter an address to send the test email to");
+  const result = await sendTestEmail(to);
+  await audit(req, { action: "settings.test", targetType: "ServiceSetting", targetId: "smtp-send" });
   res.json(result);
 });
 

@@ -43,13 +43,13 @@ export function InventoryPage() {
       title="Stock"
       subtitle="All stock is received at the main warehouse and transferred from there to the shops and the website."
       primaryAction={canManage && location && <Button variant="primary" onClick={() => setAdjusting({ level: null })}>Add stock</Button>}
-      secondaryActions={
-        canManage && (
-          <>
-            <ButtonLink to="/transfers">Transfers</ButtonLink>
-            <ButtonLink to="/movements">History</ButtonLink>
-          </>
-        )
+      actions={
+        canManage
+          ? [
+              { label: 'Transfers', icon: 'transfer', to: '/transfers' },
+              { label: 'History', icon: 'history', to: '/movements' },
+            ]
+          : []
       }
     >
       {locations.isPending ? (
@@ -75,7 +75,7 @@ export function InventoryPage() {
                 ))}
               </select>
             </label>
-            <form role="search" onSubmit={onSearch} className="flex min-w-64 flex-1 gap-2">
+            <form role="search" onSubmit={onSearch} className="flex w-full min-w-0 flex-1 gap-2 sm:w-auto sm:min-w-64">
               <label htmlFor="inventory-search" className="sr-only">Search stock</label>
               <input
                 id="inventory-search"
@@ -88,7 +88,7 @@ export function InventoryPage() {
               />
               <Button type="submit">Search</Button>
             </form>
-            <label className="flex items-center gap-2 text-sm">
+            <label className="flex min-h-11 items-center gap-2 text-sm">
               <input
                 type="checkbox"
                 checked={Boolean(lowStock)}

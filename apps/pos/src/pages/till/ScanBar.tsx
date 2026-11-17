@@ -89,7 +89,7 @@ export function ScanBar({
         <label htmlFor="scan" className="sr-only">
           Scan barcode or search products
         </label>
-        <div className="relative flex-1">
+        <div className="relative min-w-0 flex-1">
           <Icon name="search" className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-ink/50" />
           <input
             id="scan"
@@ -108,12 +108,13 @@ export function ScanBar({
             aria-activedescendant={open ? `${listId}-${activeIndex}` : undefined}
             autoComplete="off"
             autoFocus
+            enterKeyHint="go"
             placeholder="Scan barcode or type SKU / name   (F2)"
             className="h-14 w-full rounded-xl border-2 border-line-strong bg-white pr-10 pl-11 text-lg focus:border-indigo focus:outline-none"
           />
           {results.isFetching && <Spinner className="absolute top-1/2 right-3 size-5 -translate-y-1/2" />}
         </div>
-        <button type="submit" className="h-14 rounded-xl bg-night px-5 font-semibold text-white hover:bg-night-hover">
+        <button type="submit" className="h-14 shrink-0 rounded-xl bg-night px-4 font-semibold text-white hover:bg-night-hover sm:px-5">
           Add
         </button>
         <CameraScanButton

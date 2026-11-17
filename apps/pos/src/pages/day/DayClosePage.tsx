@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { CASH_TYPE_LABELS } from '../../lib/cash.ts'
 import { useShop } from '../../components/Layout.tsx'
-import { Banner, Button, Card, Dialog, ErrorState, LoadingState, Page } from '@boon/ui'
+import { Banner, Button, Card, Dialog, ErrorState, LoadingState, Page, StickyActionBar } from '@boon/ui'
 import { formatPaise, parseRupees } from '../../lib/format.ts'
 import { floatSourceText, OpeningFloat } from './OpeningFloat.tsx'
 import { errorMessage, fieldClass } from '../../lib/forms.ts'
@@ -163,27 +163,23 @@ export function DayClosePage() {
     <Page
       title="Day close"
       subtitle={`${shop.name} · ${day === todayIst() ? 'Today' : day}`}
+      actions={data ? [{ label: 'Print report', icon: 'download', onSelect: () => window.print() }] : []}
       secondaryActions={
-        data && (
-          <Button onClick={() => window.print()} className="px-5 py-3 text-base">
-            Print report
-          </Button>
-        )
+        <label className="text-sm">
+          <span className="sr-only">Day</span>
+          <input
+            type="date"
+            value={day}
+            max={todayIst()}
+            onChange={(e) => {
+              close.reset()
+              setParams(e.target.value ? { day: e.target.value } : {}, { replace: true })
+            }}
+            className={`${fieldClass} min-h-11 py-2 text-base`}
+          />
+        </label>
       }
     >
-      <label className="block text-sm">
-        <span className="mb-1 block font-medium">Day</span>
-        <input
-          type="date"
-          value={day}
-          max={todayIst()}
-          onChange={(e) => {
-            close.reset()
-            setParams(e.target.value ? { day: e.target.value } : {}, { replace: true })
-          }}
-          className={`${fieldClass} py-2.5 text-base`}
-        />
-      </label>
       {report.isPending && <LoadingState />}
       {report.isError && <ErrorState onRetry={() => report.refetch()} />}
       {data && (
@@ -275,16 +271,18 @@ export function DayClosePage() {
                     <textarea value={note} maxLength={500} rows={3} onChange={(e) => setNote(e.target.value)} className={`${fieldClass} w-full`} />
                   </label>
                   <p>Also check the card and UPI terminal totals against this report.</p>
-                  <Button variant="primary" onClick={() => setConfirming(true)} disabled={!denominations} className="w-full py-3 text-base">
-                    Close day
-                  </Button>
+                  <StickyActionBar>
+                    <Button variant="primary" size="lg" onClick={() => setConfirming(true)} disabled={!denominations} className="sm:w-full">
+                      Close day
+                    </Button>
+                  </StickyActionBar>
                 </div>
               )}
             </Card>
           </div>
         </div>
       )}
-      <Dialog open={confirming} title={`Close ${day}?`} onClose={() => setConfirming(false)}>
+      <Dialog open={confirming} title={`Close ${day}?`} onClose={() => setConfirming(false)} dismissible={false}>
         <p className="text-sm">
           Close {day} for {shop.name}
           {variance !== null && ` with a variance of ${signed(variance)}`}? This cannot be undone.

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { Banner, Button, Card, EmptyState, ErrorState, LoadingState, Page, PageLayout } from '@boon/ui'
+import { Banner, Button, Card, EmptyState, ErrorState, LoadingState, Page, PageLayout, ResponsiveTable, StickyActionBar } from '@boon/ui'
 import { ApiError } from '../../lib/api.ts'
 import { formatDateTime } from '../../lib/format.ts'
 import {
@@ -137,15 +137,16 @@ function NewTransfer() {
                   <span className="mb-1 block font-medium">Note <span className="font-normal text-ink/60">(optional)</span></span>
                   <textarea rows={3} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} className={`${fieldClass} w-full`} />
                 </label>
-                {create.isError && <Banner title="Transfer not created">{errorMessage(create.error)}</Banner>}
-                <Button type="submit" variant="primary" className="w-full" disabled={!valid} loading={create.isPending} loadingLabel="Saving…">
-                  Save draft
-                </Button>
-                <p className="text-xs text-ink/60">Stock moves only when you send the transfer.</p>
               </div>
             </Card>
           }
         />
+        {create.isError && <div className="mt-4"><Banner title="Transfer not created">{errorMessage(create.error)}</Banner></div>}
+        <StickyActionBar note="Stock moves only when you send the transfer.">
+          <Button type="submit" variant="primary" disabled={!valid} loading={create.isPending} loadingLabel="Saving…">
+            Save draft
+          </Button>
+        </StickyActionBar>
       </form>
     </Page>
   )
@@ -155,6 +156,15 @@ const actionCopy: Record<TransferAction, { label: string; busy: string; confirm:
   send: { label: 'Send', busy: 'Sending…', confirm: 'Stock leaves the source location now.' },
   receive: { label: 'Receive', busy: 'Receiving…', confirm: 'Stock is added to the destination now.' },
   cancel: { label: 'Cancel transfer', busy: 'Cancelling…', confirm: 'If the transfer was sent, its stock goes back to the source.' },
+}
+
+function ItemQty({ item }: { item: Transfer['items'][number] }) {
+  return (
+    <>
+      {item.qty}
+      {item.receivedQty != null && item.receivedQty < item.qty && <span className="block text-xs text-critical">{item.receivedQty} received</span>}
+    </>
+  )
 }
 
 function ExistingTransfer({ id }: { id: number }) {
@@ -188,35 +198,26 @@ function ExistingTransfer({ id }: { id: number }) {
       primaryAction={
         actions[0] && <Button variant="primary" onClick={() => setConfirming(actions[0])}>{actionCopy[actions[0]].label}</Button>
       }
-      secondaryActions={actions[1] && <Button onClick={() => setConfirming(actions[1])}>{actionCopy[actions[1]].label}</Button>}
+      actions={actions[1] ? [{ label: actionCopy[actions[1]].label, icon: 'close', critical: actions[1] === 'cancel', onSelect: () => setConfirming(actions[1]) }] : []}
     >
       <PageLayout
         main={
           <Card title={`Items · ${totalUnits} units`} flush>
-            <table className="w-full text-left text-sm">
-              <caption className="sr-only">Transfer items</caption>
-              <thead className="border-b border-line bg-mist/70 text-xs font-semibold text-ink/70">
-                <tr>
-                  <th scope="col" className="px-4 py-2">Variant</th>
-                  <th scope="col" className="px-4 py-2">SKU</th>
-                  <th scope="col" className="px-4 py-2 text-right">Quantity</th>
-                </tr>
-              </thead>
-              <tbody>
-                {t.items.map((item) => (
-                  <tr key={item.id} className="border-b border-ink/5 last:border-0">
-                    <td className="px-4 py-2 font-medium">{variantName(item.variant)}</td>
-                    <td className="px-4 py-2 font-mono text-xs text-ink/70">{item.variant.sku}</td>
-                    <td className="px-4 py-2 text-right tabular-nums">
-                      {item.qty}
-                      {item.receivedQty != null && item.receivedQty < item.qty && (
-                        <span className="block text-xs text-critical">{item.receivedQty} received</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <ResponsiveTable
+              label="Transfer items"
+              rows={t.items}
+              rowKey={(item) => item.id}
+              columns={[
+                { id: 'variant', header: 'Variant', cell: (item) => <span className="font-medium">{variantName(item.variant)}</span> },
+                { id: 'sku', header: 'SKU', cell: (item) => <span className="font-mono text-xs text-ink/70">{item.variant.sku}</span> },
+                { id: 'qty', header: 'Quantity', numeric: true, cell: (item) => <ItemQty item={item} /> },
+              ]}
+              card={{
+                primary: (item) => variantName(item.variant),
+                secondary: (item) => <span className="font-mono text-xs">{item.variant.sku}</span>,
+                trailing: (item) => <ItemQty item={item} />,
+              }}
+            />
           </Card>
         }
         aside={

@@ -15,6 +15,8 @@ const CmsPageView = lazy(() => import('./pages/CmsPageView.tsx').then((m) => ({ 
 const ListingPage = lazy(() => import('./pages/ListingPage.tsx').then((m) => ({ default: m.ListingPage })))
 const OrderPage = lazy(() => import('./pages/OrderPage.tsx').then((m) => ({ default: m.OrderPage })))
 const ProductPage = lazy(() => import('./pages/ProductPage.tsx').then((m) => ({ default: m.ProductPage })))
+const StoresPage = lazy(() => import('./pages/StoresPage.tsx').then((m) => ({ default: m.StoresPage })))
+const StorePage = lazy(() => import('./pages/StorePage.tsx').then((m) => ({ default: m.StorePage })))
 const TrackPage = lazy(() => import('./pages/TrackPage.tsx').then((m) => ({ default: m.TrackPage })))
 const WishlistPage = lazy(() => import('./pages/WishlistPage.tsx').then((m) => ({ default: m.WishlistPage })))
 
@@ -50,6 +52,8 @@ export const router = createBrowserRouter([
       { path: 'pages/:slug', element: page(<CmsPageView />) },
       { path: 'blog', element: page(<BlogListPage />) },
       { path: 'blog/:slug', element: page(<BlogPostPage />) },
+      { path: 'stores', element: page(<StoresPage />) },
+      { path: 'stores/:slug', element: page(<StorePage />) },
       { path: '*', element: <NotFoundPage /> },
     ],
   },

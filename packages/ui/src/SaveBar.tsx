@@ -16,9 +16,9 @@ export function SaveBar({ message = 'Unsaved changes', children }: { message?: R
  * Form Save/Cancel: pinned above the bottom tab bar on phones (buttons full width), inline at the end of the form on wide screens.
  * The shell sets --shell-bottom to the tab bar height, so the bar never hides under it.
  */
-export function StickyActionBar({ children, note }: { children: ReactNode; note?: ReactNode }) {
+export function StickyActionBar({ children, note, className = '' }: { children: ReactNode; note?: ReactNode; /** E.g. a grid span when the bar sits in a grid form. */ className?: string }) {
   return (
-    <div className="sticky bottom-[var(--shell-bottom,0px)] z-20 -mx-4 mt-6 border-t border-line bg-white/95 px-4 py-3 backdrop-blur max-sm:shadow-pop sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:px-0 sm:py-0 sm:backdrop-blur-none">
+    <div className={`sticky bottom-[var(--shell-bottom,0px)] z-20 -mx-4 mt-6 border-t border-line bg-white/95 px-4 py-3 backdrop-blur max-sm:shadow-pop sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:px-0 sm:py-0 sm:backdrop-blur-none ${className}`}>
       <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
         {note && <p className="text-[13px] text-muted max-sm:w-full sm:mr-auto">{note}</p>}
         <div className="flex items-center gap-2 max-sm:w-full max-sm:[&>*]:flex-1">{children}</div>

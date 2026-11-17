@@ -88,7 +88,7 @@ export function TrackPage() {
               Hi {result.firstName}, order {result.orderNo} is: {statusLabels[result.status] ?? result.status}
             </h2>
             <div className="mt-4">
-              <OrderTimeline timeline={result.timeline} />
+              <OrderTimeline timeline={result.timeline} shipment={result.shipment} refund={result.refund} />
             </div>
           </section>
         )}

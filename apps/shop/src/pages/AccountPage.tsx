@@ -5,6 +5,7 @@ import { LoginForm, MOBILE_RE } from '../components/LoginForm.tsx'
 import { PageHeader } from '../components/PageHeader.tsx'
 import { MyOrders } from './OrderPage.tsx'
 import { errorMessage, type Address } from '../lib/api.ts'
+import { stateForPincode } from '../lib/pincode.ts'
 import { useAddresses, useLogout, useMe, type AddressInput } from '../lib/shop.ts'
 
 const STATES = [
@@ -50,6 +51,14 @@ export function AddressForm({ address, onDone }: { address?: Address; onDone: (s
   const [f, setF] = useState(() => toForm(address))
   const [error, setError] = useState<string | null>(null)
 
+  const change = (k: TextKey, value: string) => {
+    const next = { ...f, [k]: value }
+    // A complete PIN suggests its state (offline table); the customer can still pick another.
+    const suggested = k === 'pincode' ? stateForPincode(value) : null
+    if (suggested && STATES.includes(suggested)) next.state = suggested
+    setF(next)
+  }
+
   const submit = (e: FormEvent) => {
     e.preventDefault()
     const invalid = validate(f)
@@ -76,7 +85,7 @@ export function AddressForm({ address, onDone }: { address?: Address; onDone: (s
         id={`${id}-${k}`}
         className={field}
         value={f[k]}
-        onChange={(e) => setF({ ...f, [k]: opts.clean ? opts.clean(e.target.value) : e.target.value })}
+        onChange={(e) => change(k, opts.clean ? opts.clean(e.target.value) : e.target.value)}
         maxLength={opts.maxLength ?? 120}
         autoComplete={opts.autoComplete}
         required={opts.required}
@@ -97,6 +106,7 @@ export function AddressForm({ address, onDone }: { address?: Address; onDone: (s
       <div className="sm:col-span-2">{text('line1', 'House / flat, street', { autoComplete: 'address-line1', required: true })}</div>
       {text('line2', 'Area (optional)', { autoComplete: 'address-line2' })}
       {text('landmark', 'Landmark (optional)')}
+      {text('pincode', 'Pincode', { autoComplete: 'postal-code', required: true, inputMode: 'numeric', clean: digits(6) })}
       {text('city', 'City', { autoComplete: 'address-level2', required: true, maxLength: 60 })}
       <div>
         <label htmlFor={`${id}-state`} className="text-sm font-medium">State</label>
@@ -107,7 +117,6 @@ export function AddressForm({ address, onDone }: { address?: Address; onDone: (s
           ))}
         </select>
       </div>
-      {text('pincode', 'Pincode', { autoComplete: 'postal-code', required: true, inputMode: 'numeric', clean: digits(6) })}
       {/* The API rejects un-defaulting the current default; pick another address as default instead. */}
       {!address?.isDefault && (
         <label className="flex items-center gap-2 self-end text-sm">
@@ -225,7 +234,7 @@ export function AccountPage() {
             <span className="min-w-0 break-words">Hi, {c.name}</span>
           </span>
         }
-        subtitle={`${c.phone}${c.email ? ` · ${c.email}` : ''}`}
+        subtitle={[c.phone, c.email].filter(Boolean).join(' · ')}
         actions={
           <button type="button" onClick={() => logout.mutate()} disabled={logout.isPending} className="btn-secondary">
             {logout.isPending ? 'Logging out…' : 'Log out'}

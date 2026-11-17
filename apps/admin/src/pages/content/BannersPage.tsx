@@ -44,10 +44,10 @@ export function BannersPage() {
             {list.map((b, i) => {
               const s = status(b, now)
               return (
-                <li key={b.id} className="flex items-center gap-4 p-3">
-                  <Thumb url={b.imageUrl} alt="" loading="lazy" className="h-14 w-24 shrink-0 rounded-md object-cover ring-1 ring-line" />
+                <li key={b.id} className="relative flex items-center gap-3 p-3 sm:gap-4">
+                  <Thumb url={b.imageUrl} alt="" loading="lazy" className="h-12 w-16 shrink-0 rounded-md object-cover ring-1 ring-line sm:h-14 sm:w-24" />
                   <div className="min-w-0 flex-1">
-                    <Link to={`/content/banners/${b.id}`} className="font-medium hover:underline">
+                    <Link to={`/content/banners/${b.id}`} className="font-medium [overflow-wrap:anywhere] after:absolute after:inset-0 hover:underline">
                       {b.heading}
                     </Link>
                     <p className="truncate text-xs text-ink/60">
@@ -55,8 +55,10 @@ export function BannersPage() {
                         ? `${b.startsAt ? formatDateTime(b.startsAt) : 'Now'} – ${b.endsAt ? formatDateTime(b.endsAt) : 'no end'}`
                         : 'Always on'}
                     </p>
+                    <span className="sm:hidden"><Badge tone={s.tone}>{s.label}</Badge></span>
                   </div>
-                  <Badge tone={s.tone}>{s.label}</Badge>
+                  <span className="max-sm:hidden"><Badge tone={s.tone}>{s.label}</Badge></span>
+                  <div className="relative z-[1]">
                   <MoveButtons
                     label={b.heading}
                     index={i}
@@ -64,6 +66,7 @@ export function BannersPage() {
                     disabled={reorder.isPending}
                     onMove={(step) => reorder.mutate(moveId(list.map((x) => x.id), i, step))}
                   />
+                  </div>
                 </li>
               )
             })}

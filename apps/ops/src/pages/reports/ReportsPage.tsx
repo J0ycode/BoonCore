@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import { csvRupees, downloadCsv, fieldClass, nextParams } from '../../components/shared.tsx'
-import { Button, Card, EmptyState, ErrorState, LoadingState, Page } from '@boon/ui'
+import { Button, Card, EmptyState, ErrorState, LoadingState, Page, ResponsiveTable } from '@boon/ui'
 import { formatPaise } from '../../lib/format.ts'
 import {
   fetchCategories,
@@ -28,9 +28,6 @@ const presets = [
   { label: 'Last 12 months', from: () => istDay(364), groupBy: 'month' },
 ] as const
 
-const thClass = 'px-4 py-2 font-medium'
-const tdClass = 'px-4 py-2'
-
 export function ReportsPage() {
   const [params, setParams] = useSearchParams()
   const range: Range = {
@@ -44,7 +41,7 @@ export function ReportsPage() {
   return (
     <Page title="Reports" subtitle="Dates are India time. Sales count paid, packed, shipped and delivered orders.">
       <Card>
-        <div className="flex flex-wrap items-end gap-3 text-sm">
+        <div className="grid grid-cols-2 items-end gap-3 text-sm sm:flex sm:flex-wrap">
           <label className="grid gap-1">
             From
             <input type="date" value={range.from} max={range.to} onChange={(e) => set({ from: e.target.value })} className={fieldClass} />
@@ -60,7 +57,7 @@ export function ReportsPage() {
               <option value="month">Month</option>
             </select>
           </label>
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Quick ranges">
+          <div className="col-span-2 flex flex-wrap gap-2" role="group" aria-label="Quick ranges">
             {presets.map((p) => (
               <Button key={p.label} onClick={() => set({ from: p.from(), to: istDay(), groupBy: p.groupBy })}>{p.label}</Button>
             ))}
@@ -131,31 +128,29 @@ function SalesSection({ range }: { range: Range }) {
                 />
               </section>
             )}
-            <div className="max-h-80 overflow-auto">
-              <table className="w-full text-left text-sm">
-                <caption className="sr-only">Sales by {range.groupBy}</caption>
-                <thead className="sticky top-0 border-b border-line bg-white text-ink/60">
-                  <tr>
-                    <th scope="col" className={thClass}>{range.groupBy === 'month' ? 'Month' : 'Day'}</th>
-                    <th scope="col" className={`${thClass} text-right`}>Website</th>
-                    <th scope="col" className={`${thClass} text-right`}>Shop (POS)</th>
-                    <th scope="col" className={`${thClass} text-right`}>Total</th>
-                    <th scope="col" className={`${thClass} text-right`}>Orders</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {d.series.map((p) => (
-                    <tr key={p.period} className="border-b border-ink/5 last:border-0">
-                      <th scope="row" className={`${tdClass} font-normal`}>{p.period}</th>
-                      <td className={`${tdClass} text-right`}>{formatPaise(p.online)}</td>
-                      <td className={`${tdClass} text-right`}>{formatPaise(p.pos)}</td>
-                      <td className={`${tdClass} text-right font-medium`}>{formatPaise(p.revenue)}</td>
-                      <td className={`${tdClass} text-right`}>{p.orders}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable
+              label={`Sales by ${range.groupBy}`}
+              rows={d.series}
+              rowKey={(p) => p.period}
+              maxHeight="20rem"
+              columns={[
+                { id: 'period', header: range.groupBy === 'month' ? 'Month' : 'Day', cell: (p) => p.period },
+                { id: 'online', header: 'Website', numeric: true, cell: (p) => formatPaise(p.online) },
+                { id: 'pos', header: 'Shop (POS)', numeric: true, cell: (p) => formatPaise(p.pos) },
+                { id: 'total', header: 'Total', numeric: true, cell: (p) => <span className="font-medium">{formatPaise(p.revenue)}</span> },
+                { id: 'orders', header: 'Orders', numeric: true, cell: (p) => p.orders },
+              ]}
+              card={{
+                primary: (p) => p.period,
+                secondary: (p) => `Website ${formatPaise(p.online)} · Shop ${formatPaise(p.pos)}`,
+                trailing: (p) => (
+                  <>
+                    <span className="font-medium">{formatPaise(p.revenue)}</span>
+                    <span className="text-[13px] text-muted">{p.orders} orders</span>
+                  </>
+                ),
+              }}
+            />
           </div>
         )}
       </QueryState>
@@ -253,26 +248,22 @@ function StockValueSection() {
     <Card title="Stock value by location" actions={<Button onClick={exportCsv} disabled={!stock.data?.length}>Export CSV</Button>} flush>
       <QueryState query={stock} empty="No active locations" isEmpty={(d) => d.length === 0}>
         {(d) => (
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-line text-ink/60">
-              <tr>
-                <th scope="col" className={thClass}>Location</th>
-                <th scope="col" className={`${thClass} text-right`}>Units</th>
-                <th scope="col" className={`${thClass} text-right`}>At sale price</th>
-                <th scope="col" className={`${thClass} text-right`}>At MRP</th>
-              </tr>
-            </thead>
-            <tbody>
-              {d.map((l) => (
-                <tr key={l.locationId} className="border-b border-ink/5 last:border-0">
-                  <th scope="row" className={`${tdClass} font-medium`}>{l.name}</th>
-                  <td className={`${tdClass} text-right`}>{l.units}</td>
-                  <td className={`${tdClass} text-right`}>{formatPaise(l.value)}</td>
-                  <td className={`${tdClass} text-right`}>{formatPaise(l.mrpValue)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <ResponsiveTable
+            label="Stock value by location"
+            rows={d}
+            rowKey={(l) => l.locationId}
+            columns={[
+              { id: 'location', header: 'Location', cell: (l) => <span className="font-medium">{l.name}</span> },
+              { id: 'units', header: 'Units', numeric: true, cell: (l) => l.units },
+              { id: 'value', header: 'At sale price', numeric: true, cell: (l) => formatPaise(l.value) },
+              { id: 'mrp', header: 'At MRP', numeric: true, cell: (l) => formatPaise(l.mrpValue) },
+            ]}
+            card={{
+              primary: (l) => l.name,
+              secondary: (l) => `${l.units} units · ${formatPaise(l.mrpValue)} at MRP`,
+              trailing: (l) => <span className="font-medium">{formatPaise(l.value)}</span>,
+            }}
+          />
         )}
       </QueryState>
     </Card>
@@ -310,30 +301,24 @@ function LowStockSection({ locationId, onLocation }: { locationId?: number; onLo
     >
       <QueryState query={low} empty="Nothing is running low" isEmpty={(d) => d.length === 0}>
         {(d) => (
-          <div className="max-h-96 overflow-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="sticky top-0 border-b border-line bg-white text-ink/60">
-                <tr>
-                  <th scope="col" className={thClass}>Location</th>
-                  <th scope="col" className={thClass}>Product</th>
-                  <th scope="col" className={thClass}>SKU</th>
-                  <th scope="col" className={`${thClass} text-right`}>In stock</th>
-                  <th scope="col" className={`${thClass} text-right`}>Alert at</th>
-                </tr>
-              </thead>
-              <tbody>
-                {d.map((r) => (
-                  <tr key={`${r.location.id}-${r.variantId}`} className="border-b border-ink/5 last:border-0">
-                    <td className={tdClass}>{r.location.name}</td>
-                    <td className={tdClass}>{r.productName} · {r.variantLabel}</td>
-                    <td className={tdClass}>{r.sku}</td>
-                    <td className={`${tdClass} text-right font-medium`}>{r.quantity}</td>
-                    <td className={`${tdClass} text-right`}>{r.lowStockThreshold}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ResponsiveTable
+            label="Low stock"
+            rows={d}
+            rowKey={(r) => `${r.location.id}-${r.variantId}`}
+            maxHeight="24rem"
+            columns={[
+              { id: 'location', header: 'Location', cell: (r) => r.location.name },
+              { id: 'product', header: 'Product', cell: (r) => `${r.productName} · ${r.variantLabel}` },
+              { id: 'sku', header: 'SKU', cell: (r) => r.sku },
+              { id: 'qty', header: 'In stock', numeric: true, cell: (r) => <span className="font-medium">{r.quantity}</span> },
+              { id: 'alert', header: 'Alert at', numeric: true, cell: (r) => r.lowStockThreshold },
+            ]}
+            card={{
+              primary: (r) => `${r.productName} · ${r.variantLabel}`,
+              secondary: (r) => `${r.location.name} · ${r.sku} · alert at ${r.lowStockThreshold}`,
+              trailing: (r) => <span className="font-medium">{r.quantity} left</span>,
+            }}
+          />
         )}
       </QueryState>
     </Card>
@@ -344,7 +329,7 @@ function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div>
       <dt className="text-ink/60">{label}</dt>
-      <dd className="font-semibold">{value}</dd>
+      <dd className="font-semibold [overflow-wrap:anywhere]">{value}</dd>
     </div>
   )
 }

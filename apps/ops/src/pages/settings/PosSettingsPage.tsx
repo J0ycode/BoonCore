@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
-import { Banner, Button, Card, Checkbox, EmptyState, ErrorState, Field, IconButton, Input, LoadingState, Page, Select } from '@boon/ui'
+import { Banner, Button, Card, Checkbox, EmptyState, ErrorState, Field, IconButton, Input, LoadingState, Page, Select, StickyActionBar } from '@boon/ui'
 import { errorMessage } from '../../components/shared.tsx'
 import { formatPaise } from '../../lib/format.ts'
 import {
@@ -59,10 +59,10 @@ function CapsCard() {
           checked={form.attendanceRequirePin}
           onChange={(e) => setDraft({ ...form, attendanceRequirePin: e.target.checked })}
         />
-        <div className="flex gap-2">
-          <Button type="submit" variant="primary" disabled={!draft} loading={save.isPending} loadingLabel="Saving…">Save</Button>
+        <StickyActionBar>
           {draft && <Button onClick={() => setDraft(null)}>Discard changes</Button>}
-        </div>
+          <Button type="submit" variant="primary" disabled={!draft} loading={save.isPending} loadingLabel="Saving…">Save</Button>
+        </StickyActionBar>
       </form>
     </Card>
   )

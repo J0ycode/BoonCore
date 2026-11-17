@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { errorMessage } from '../../components/shared.tsx'
-import { Badge, Banner, Button, Card, Checkbox, Dialog, EmptyState, ErrorState, Field, FieldGroup, Input, LoadingState, Page, Select, type BadgeTone } from '@boon/ui'
+import { Badge, Banner, Button, Card, Checkbox, Dialog, EmptyState, ErrorState, Field, FieldGroup, Input, LoadingState, Page, ResponsiveTable, Select, Toolbar, type BadgeTone } from '@boon/ui'
 import { ApiError, fetchMe, meQueryKey, type StaffRole } from '../../lib/api.ts'
 import { signOutStaff } from '../../lib/credentials.ts'
 import { createStaff, fetchLocations, fetchStaff, locationsQueryKey, roleLabel, STAFF_ROLES, staffQueryKey, updateStaff, type Staff } from '../../lib/ops.ts'
@@ -36,72 +36,80 @@ export function RolesPage() {
       subtitle="Every account's login ID, password, role and shops: developers, owners and staff."
       primaryAction={<Button variant="primary" onClick={() => setEditing('new')}>New user</Button>}
     >
-      <Dialog open={editing !== null} title={selected ? `Edit ${selected.name}` : 'New user'} onClose={() => setEditing(null)} size="lg">
+      <Dialog open={editing !== null} title={selected ? `Edit ${selected.name}` : 'New user'} onClose={() => setEditing(null)} size="lg" dismissible={false}>
         {editing !== null && (editing === 'new' || selected) && (
           <RoleForm key={editing} staff={selected} isSelf={selected?.id === me.id} onDone={() => setEditing(null)} />
         )}
       </Dialog>
-      <div className="mb-4 flex flex-wrap gap-3">
-        <Field label="Search" className="min-w-56 flex-1">
-          <Input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name, login ID or email" />
-        </Field>
-        <Field label="Role">
-          <Select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value as StaffRole | '')}>
-            <option value="">All roles</option>
-            {STAFF_ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
-          </Select>
-        </Field>
-      </div>
+      <Toolbar
+        search={search}
+        onSearch={setSearch}
+        searchLabel="Search users"
+        searchPlaceholder="Name, login ID or email"
+        activeFilters={roleFilter ? 1 : 0}
+        onClearFilters={() => setRoleFilter('')}
+        filters={
+          <Field label="Role">
+            <Select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value as StaffRole | '')}>
+              <option value="">All roles</option>
+              {STAFF_ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+            </Select>
+          </Field>
+        }
+      />
       <Card flush>
-        {staff.isPending ? (
-          <LoadingState />
-        ) : staff.isError ? (
-          <ErrorState onRetry={() => staff.refetch()} />
-        ) : rows.length === 0 ? (
+        {staff.data && rows.length === 0 ? (
           <EmptyState heading={staff.data.length === 0 ? 'No users yet' : 'No users match'} />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-line text-ink/60">
-                <tr>
-                  <th scope="col" className="px-4 py-2 font-medium">Name</th>
-                  <th scope="col" className="px-4 py-2 font-medium">Login ID</th>
-                  <th scope="col" className="px-4 py-2 font-medium">Role</th>
-                  <th scope="col" className="px-4 py-2 font-medium">Shops</th>
-                  <th scope="col" className="px-4 py-2 font-medium">Status</th>
-                  <th scope="col" className="px-4 py-2 font-medium">Last login</th>
-                  <th scope="col" className="px-4 py-2 font-medium">Last seen</th>
-                  <th scope="col" className="px-4 py-2"><span className="sr-only">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((s) => (
-                  <tr key={s.id} className="border-b border-ink/5 last:border-0">
-                    <td className="px-4 py-2 font-medium">{s.name}{s.id === me.id && <span className="text-ink/60"> (you)</span>}</td>
-                    <td className="px-4 py-2">{s.username}</td>
-                    <td className="px-4 py-2"><Badge tone={ROLE_TONES[s.role]}>{roleLabel(s.role)}</Badge></td>
-                    <td className="px-4 py-2">{s.locations.map((l) => l.name).join(', ') || <span className="text-ink/50">None</span>}</td>
-                    <td className="px-4 py-2">
-                      {s.active ? <Badge tone="success">Active</Badge> : <Badge tone="critical">Inactive</Badge>}
-                    </td>
-                    <td className="px-4 py-2 whitespace-nowrap">
-                      {s.lastLoginAt ? (
-                        <>{dateTime.format(new Date(s.lastLoginAt))}<span className="block text-xs text-ink/60">{appLabel(s.lastLoginApp)}</span></>
-                      ) : (
-                        <span className="text-ink/50">Never</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-2 whitespace-nowrap">
-                      {s.lastSeenAt ? dateTime.format(new Date(s.lastSeenAt)) : <span className="text-ink/50">Never</span>}
-                    </td>
-                    <td className="px-4 py-2 text-right">
-                      <Button variant="plain" onClick={() => setEditing(s.id)} aria-label={`Edit ${s.name}`}>Edit</Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ResponsiveTable
+            label="Users"
+            rows={staff.data ? rows : undefined}
+            rowKey={(s) => s.id}
+            loading={staff.isPending}
+            error={staff.isError}
+            onRetry={() => staff.refetch()}
+            columns={[
+              { id: 'name', header: 'Name', cell: (s) => <span className="font-medium">{s.name}{s.id === me.id && <span className="font-normal text-ink/60"> (you)</span>}</span> },
+              { id: 'login', header: 'Login ID', cell: (s) => s.username },
+              { id: 'role', header: 'Role', cell: (s) => <Badge tone={ROLE_TONES[s.role]}>{roleLabel(s.role)}</Badge> },
+              { id: 'shops', header: 'Shops', cell: (s) => s.locations.map((l) => l.name).join(', ') || <span className="text-ink/50">None</span> },
+              { id: 'status', header: 'Status', cell: (s) => (s.active ? <Badge tone="success">Active</Badge> : <Badge tone="critical">Inactive</Badge>) },
+              {
+                id: 'login-at',
+                header: 'Last login',
+                className: 'whitespace-nowrap',
+                cell: (s) =>
+                  s.lastLoginAt ? (
+                    <>{dateTime.format(new Date(s.lastLoginAt))}<span className="block text-xs text-ink/60">{appLabel(s.lastLoginApp)}</span></>
+                  ) : (
+                    <span className="text-ink/50">Never</span>
+                  ),
+              },
+              {
+                id: 'seen',
+                header: 'Last seen',
+                className: 'whitespace-nowrap',
+                cell: (s) => (s.lastSeenAt ? dateTime.format(new Date(s.lastSeenAt)) : <span className="text-ink/50">Never</span>),
+              },
+            ]}
+            card={{
+              primary: (s) => <>{s.name}{s.id === me.id && <span className="font-normal text-ink/60"> (you)</span>}</>,
+              secondary: (s) =>
+                [
+                  s.username,
+                  s.locations.map((l) => l.name).join(', ') || 'No shops',
+                  s.lastLoginAt ? `Last login ${dateTime.format(new Date(s.lastLoginAt))} ${appLabel(s.lastLoginApp)}`.trim() : 'Never logged in',
+                ].join(' · '),
+              trailing: (s) => (
+                <>
+                  <Badge tone={ROLE_TONES[s.role]}>{roleLabel(s.role)}</Badge>
+                  {!s.active && <Badge tone="critical">Inactive</Badge>}
+                </>
+              ),
+            }}
+            rowActionsLabel="Edit"
+            rowActions={(s) => <Button variant="plain" onClick={() => setEditing(s.id)} aria-label={`Edit ${s.name}`}>Edit</Button>}
+          />
         )}
       </Card>
     </Page>

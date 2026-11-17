@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
-import { Badge, Banner, Button, Card, Dialog, EmptyState, ErrorState, Field, FieldGroup, Input, LoadingState, Page, Textarea } from '@boon/ui'
+import { Badge, Banner, Button, Card, Dialog, EmptyState, ErrorState, Field, FieldGroup, Input, LoadingState, Page, ResponsiveTable, Textarea } from '@boon/ui'
 import { createSupplier, fetchSuppliers, suppliersQueryKey, updateSupplier, type Supplier, type SupplierInput } from '../../lib/purchases.ts'
 import { errorMessage, fieldClass } from '../inventory/shared.tsx'
 
@@ -23,7 +23,7 @@ function SupplierDialog({ supplier, onClose }: { supplier: Supplier | 'new'; onC
   }
   const text = (key: keyof SupplierInput) => ({ value: form[key] ?? '', onChange: (e: { target: { value: string } }) => setForm({ ...form, [key]: key === 'name' ? e.target.value : orNull(e.target.value) }) })
   return (
-    <Dialog open title={supplier === 'new' ? 'New supplier' : `Edit ${supplier.name}`} onClose={onClose}>
+    <Dialog open title={supplier === 'new' ? 'New supplier' : `Edit ${supplier.name}`} onClose={onClose} dismissible={false}>
       <form onSubmit={onSubmit} className="grid gap-3">
         <Field label="Name"><Input {...text('name')} maxLength={160} required /></Field>
         <FieldGroup>
@@ -81,33 +81,25 @@ export function SuppliersPage() {
             {search ? 'Try a different search.' : 'Upload a bill or add a supplier.'}
           </EmptyState>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <caption className="sr-only">Suppliers</caption>
-              <thead className="border-b border-line bg-mist/70 text-xs font-semibold text-ink/70">
-                <tr>
-                  <th scope="col" className="px-4 py-2">Name</th>
-                  <th scope="col" className="px-4 py-2">GSTIN</th>
-                  <th scope="col" className="px-4 py-2">Phone</th>
-                  <th scope="col" className="px-4 py-2 text-right">Bills</th>
-                  <th scope="col" className="px-4 py-2">Layout</th>
-                  <th scope="col" className="px-4 py-2"><span className="sr-only">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {suppliers.data.map((s) => (
-                  <tr key={s.id} className="border-b border-ink/5 last:border-0">
-                    <td className="px-4 py-2 font-medium">{s.name}<span className="block text-xs font-normal text-ink/60">{s.address}</span></td>
-                    <td className="px-4 py-2 font-mono text-xs">{s.gstin ?? '—'}</td>
-                    <td className="px-4 py-2">{s.phone ?? '—'}</td>
-                    <td className="px-4 py-2 text-right tabular-nums">{s.bills}</td>
-                    <td className="px-4 py-2">{s.hasTemplate ? <Badge tone="success">Learnt</Badge> : <Badge>Not yet</Badge>}</td>
-                    <td className="px-4 py-2 text-right"><Button size="sm" onClick={() => setEditing(s)}>Edit</Button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ResponsiveTable
+            label="Suppliers"
+            rows={suppliers.data}
+            rowKey={(s) => s.id}
+            columns={[
+              { id: 'name', header: 'Name', cell: (s) => <span className="font-medium">{s.name}<span className="block text-xs font-normal text-ink/60">{s.address}</span></span> },
+              { id: 'gstin', header: 'GSTIN', cell: (s) => <span className="font-mono text-xs">{s.gstin ?? '—'}</span> },
+              { id: 'phone', header: 'Phone', cell: (s) => s.phone ?? '—' },
+              { id: 'bills', header: 'Bills', numeric: true, cell: (s) => s.bills },
+              { id: 'layout', header: 'Layout', cell: (s) => (s.hasTemplate ? <Badge tone="success">Learnt</Badge> : <Badge>Not yet</Badge>) },
+            ]}
+            card={{
+              primary: (s) => s.name,
+              secondary: (s) => [s.gstin, s.phone, `${s.bills} bills`, s.address].filter(Boolean).join(' · '),
+              trailing: (s) => (s.hasTemplate ? <Badge tone="success">Learnt</Badge> : <Badge>Not yet</Badge>),
+            }}
+            rowActionsLabel="Edit"
+            rowActions={(s) => <Button size="sm" onClick={() => setEditing(s)} aria-label={`Edit ${s.name}`}>Edit</Button>}
+          />
         )}
       </Card>
       {editing && <SupplierDialog key={editing === 'new' ? 'new' : editing.id} supplier={editing} onClose={() => setEditing(null)} />}

@@ -39,7 +39,7 @@ function VariantCell({ variant }: { variant: StockVariant }) {
   return (
     <>
       <span className="block font-medium">{variantText(variant)}</span>
-      <span className="block font-mono text-xs text-ink/60">
+      <span className="block font-mono text-xs text-ink/60 [overflow-wrap:anywhere]">
         {variant.sku}
         {variant.barcode && ` · ${variant.barcode}`}
       </span>

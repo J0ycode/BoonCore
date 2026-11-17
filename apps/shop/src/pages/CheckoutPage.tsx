@@ -7,6 +7,7 @@ import { ShieldIcon } from '../components/Icons.tsx'
 import { PayNowButton } from '../components/PayNowButton.tsx'
 import { ApiError, errorMessage, formatPrice, type CartItem, type Customer } from '../lib/api.ts'
 import { freeDeliveryCopy, usePublicSettings } from '../lib/settings.ts'
+import { deliveryEstimate } from '../lib/pincode.ts'
 import { fetchQuote, startCheckout, stockProblems, updateMe, type StockProblem } from '../lib/orders.ts'
 import { useAddresses, useCart, useMe } from '../lib/shop.ts'
 import { AddressForm } from './AccountPage.tsx'
@@ -57,6 +58,8 @@ function Checkout({ me }: { me: Customer }) {
   const [problems, setProblems] = useState<StockProblem[]>([])
   // Set when an order was created but the payment window failed to open; the cart is already empty server-side.
   const [unpaidOrderNo, setUnpaidOrderNo] = useState<string | null>(null)
+  const [giftWrap, setGiftWrap] = useState(false)
+  const [giftNote, setGiftNote] = useState('')
 
   const addresses = list.data ?? []
   const addressId =
@@ -65,8 +68,8 @@ function Checkout({ me }: { me: Customer }) {
   const cartKey = cart.items.map((i) => `${i.variantId}:${i.qty}`).join(',')
 
   const quote = useQuery({
-    queryKey: ['quote', addressId, coupon ?? null, cartKey],
-    queryFn: () => fetchQuote({ addressId: addressId!, couponCode: coupon }),
+    queryKey: ['quote', addressId, coupon ?? null, cartKey, giftWrap],
+    queryFn: () => fetchQuote({ addressId: addressId!, couponCode: coupon, giftWrap }),
     enabled: addressId !== null && cart.items.length > 0,
     retry: false,
   })
@@ -78,8 +81,8 @@ function Checkout({ me }: { me: Customer }) {
     setCouponError(null)
     setApplying(true)
     try {
-      const q = await fetchQuote({ addressId, couponCode: code })
-      qc.setQueryData(['quote', addressId, code, cartKey], q)
+      const q = await fetchQuote({ addressId, couponCode: code, giftWrap })
+      qc.setQueryData(['quote', addressId, code, cartKey, giftWrap], q)
       setCoupon(code)
     } catch (err) {
       setCouponError(errorMessage(err, 'Could not apply this coupon. Please try again.'))
@@ -106,7 +109,7 @@ function Checkout({ me }: { me: Customer }) {
         const { customer } = await updateMe({ email: trimmed || null })
         qc.setQueryData(['me'], customer)
       }
-      const started = await startCheckout({ addressId, couponCode: coupon })
+      const started = await startCheckout({ addressId, couponCode: coupon, giftWrap, giftNote: giftWrap ? giftNote.trim() || undefined : undefined })
       const cashfree = await load({ mode: started.cashfreeEnv })
       if (!cashfree) throw new Error('Cashfree SDK unavailable')
       const result = await cashfree.checkout({ paymentSessionId: started.paymentSessionId, redirectTarget: '_self' })
@@ -204,7 +207,7 @@ function Checkout({ me }: { me: Customer }) {
             autoComplete="email"
             maxLength={254}
           />
-          <p className="mt-2 text-sm text-muted">We'll also send order updates on WhatsApp to {me.phone}.</p>
+          <p className="mt-2 text-sm text-muted">We'll also send order updates on WhatsApp to {me.phone ?? 'the delivery phone number'}.</p>
         </section>
       </div>
 
@@ -279,10 +282,42 @@ function Checkout({ me }: { me: Customer }) {
                 )}
                 <dt>Delivery</dt>
                 <dd>{q.deliveryFee === 0 ? 'Free' : formatPrice(q.deliveryFee)}</dd>
+                {q.giftWrap && (
+                  <>
+                    <dt>Gift wrap</dt>
+                    <dd>{q.giftWrapFee === 0 ? 'Free' : formatPrice(q.giftWrapFee)}</dd>
+                  </>
+                )}
                 <dt className="mt-2 border-t border-line pt-3 text-lg font-semibold">Total</dt>
                 <dd className="mt-2 border-t border-line pt-3 text-lg font-semibold">{formatPrice(q.total)}</dd>
               </dl>
               {q.deliveryFee > 0 && <p className="mt-1 text-xs text-muted">{freeDeliveryCopy(freeDeliveryThresholdPaise)} after discounts.</p>}
+              {q.deliveryDays.max > 0 && (
+                <p className="mt-2 text-sm">
+                  Estimated delivery: <span className="font-semibold">{deliveryEstimate(q.deliveryDays)}</span>
+                </p>
+              )}
+              <fieldset className="mt-4 border-t border-line pt-4">
+                <legend className="sr-only">Gift wrap</legend>
+                <label className="flex min-h-11 items-center gap-2 text-sm">
+                  <input type="checkbox" checked={giftWrap} onChange={(e) => setGiftWrap(e.target.checked)} className="size-4 accent-night" />
+                  Gift wrap this order ({q.giftWrapPrice === 0 ? 'free' : formatPrice(q.giftWrapPrice)})
+                </label>
+                {giftWrap && (
+                  <div className="mt-2">
+                    <label htmlFor="gift-note" className="text-sm font-medium">Gift note (optional)</label>
+                    <textarea
+                      id="gift-note"
+                      value={giftNote}
+                      onChange={(e) => setGiftNote(e.target.value)}
+                      maxLength={300}
+                      rows={3}
+                      className="field mt-1"
+                    />
+                    <p className="mt-1 text-xs text-muted">Printed on the slip in the parcel. Prices are never shown on it.</p>
+                  </div>
+                )}
+              </fieldset>
             </>
           ) : null}
         </div>
