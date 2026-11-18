@@ -39,7 +39,77 @@ export function TransferDeleteDialog({ transfer, onClose, onDeleted }: {
   )
 }
 
-type LocationPreview = { id: number; active: boolean; blocked: string | null; canDeactivate: boolean }
+type ProductPreview = {
+  id: number
+  isActive: boolean
+  history: { orderItems: number; movements: number; transferItems: number }
+  blocked: string | null
+  canArchive: boolean
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+/** Hard delete when the product has no sales, transfers or stock changes (imported opening stock does not count); otherwise offers Archive. */
+export function ProductDeleteDialog({ product, onClose, onDone }: {
+  product: { id: number; name: string } | null
+  onClose: () => void
+  onDone: (outcome: 'deleted' | 'archived') => void
+}) {
+  const preview = useQuery({
+    queryKey: ['admin', 'products', 'delete-preview', product?.id],
+    queryFn: () => request<ProductPreview>('GET', `/products/${product!.id}/delete-preview`),
+    enabled: product !== null,
+    staleTime: 0,
+    gcTime: 0,
+  })
+  if (product === null) return null
+  const title = `Delete ${product.name}`
+  if (!preview.data) {
+    return (
+      <Dialog open title={title} onClose={onClose}>
+        {preview.isError ? <ErrorState onRetry={() => preview.refetch()} /> : <LoadingState label="Checking the product…" />}
+      </Dialog>
+    )
+  }
+  const p = preview.data
+  const h = p.history
+  return (
+    <DeleteDialog
+      open
+      onClose={onClose}
+      title={title}
+      blocked={p.blocked}
+      alternative={
+        p.blocked && p.canArchive
+          ? {
+              label: 'Archive instead',
+              onClick: async (v) => {
+                await request<void>('POST', `/products/${product.id}/archive`, credentials(v))
+                onDone('archived')
+              },
+            }
+          : undefined
+      }
+      consequences={
+        p.blocked ? (
+          <p>
+            On record: {plural(h.orderItems, 'sale line')}, {plural(h.movements, 'stock change')}, {plural(h.transferItems, 'transfer line')}. Archiving
+            takes it off the till and the website and keeps it for reports.{!p.canArchive && ' It is already archived.'}
+          </p>
+        ) : (
+          <p>The product, all its sizes and its stock at every shop are removed for good. Use this for products added by mistake.</p>
+        )
+      }
+      actionLabel="Delete product"
+      onConfirm={async (v) => {
+        await request<void>('DELETE', `/products/${product.id}`, credentials(v))
+        onDone('deleted')
+      }}
+    />
+  )
+}
+
+type LocationPreview ={ id: number; active: boolean; blocked: string | null; canDeactivate: boolean }
 
 /** Hard delete only for unused locations; otherwise explains why and offers Deactivate. */
 export function LocationDeleteDialog({ location, onClose, onDone }: {

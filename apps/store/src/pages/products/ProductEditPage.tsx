@@ -26,6 +26,7 @@ import {
   type Product,
   type ProductInput,
 } from '../../lib/products.ts'
+import { ProductDeleteDialog, useCanDelete } from '../../components/StoreDeleteDialogs.tsx'
 import { SendToWebsiteDialog } from './SendToWebsiteDialog.tsx'
 import { StockAddedCard } from './StockAddedCard.tsx'
 
@@ -199,6 +200,8 @@ function ProductForm({ product }: { product?: Product }) {
   const stockedSince = product?.variants.map((v) => v.stockedSince).filter((d): d is string => Boolean(d)).sort()[0]
   const categories = useQuery({ queryKey: categoriesQueryKey, queryFn: fetchCategories, staleTime: 60_000 })
   const [sending, setSending] = useState(false)
+  const canDelete = useCanDelete()
+  const [deleteOpen, setDeleteOpen] = useState(false)
 
   const dirty = JSON.stringify(form) !== JSON.stringify(initial)
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }))
@@ -261,10 +264,24 @@ function ProductForm({ product }: { product?: Product }) {
           ? [
               { label: 'Print labels', icon: 'receipt', to: `/labels?variants=${product.variants.map((v) => v.id).join(',')}` },
               ...(product.isActive ? [{ label: 'Send to website', icon: 'next' as const, disabled: dirty, onSelect: () => setSending(true) }] : []),
+              ...(canDelete ? [{ label: 'Delete product', icon: 'trash' as const, critical: true, onSelect: () => setDeleteOpen(true) }] : []),
             ]
           : []
       }
     >
+      {product && (
+        <ProductDeleteDialog
+          product={deleteOpen ? { id: product.id, name: product.name } : null}
+          onClose={() => setDeleteOpen(false)}
+          onDone={(outcome) => {
+            setDeleteOpen(false)
+            queryClient.invalidateQueries({ queryKey: productsQueryKey })
+            queryClient.invalidateQueries({ queryKey: inventoryQueryKey })
+            if (outcome === 'deleted') navigate('/products', { replace: true })
+            else queryClient.invalidateQueries({ queryKey: productQueryKey(product.id) })
+          }}
+        />
+      )}
       {product && (
         <SendToWebsiteDialog
           open={sending}

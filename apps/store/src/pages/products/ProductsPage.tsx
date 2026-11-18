@@ -1,8 +1,9 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { Badge, Button, ButtonLink, CameraScanButton, Card, EmptyState, ErrorState, Page, ResponsiveTable, Toolbar, useDebounced } from '@boon/ui'
+import { Badge, Banner, Button, ButtonLink, CameraScanButton, Card, DeleteButton, EmptyState, ErrorState, Page, ResponsiveTable, Toolbar, useDebounced } from '@boon/ui'
 import { DiscountBadge } from '../../components/DiscountBadge.tsx'
+import { ProductDeleteDialog, useCanDelete } from '../../components/StoreDeleteDialogs.tsx'
 import { fetchMe, meQueryKey } from '../../lib/api.ts'
 import { formatPaise } from '../../lib/format.ts'
 import {
@@ -43,6 +44,10 @@ export function ProductsPage() {
   const withCost = canSeeCost(me.data?.role)
   const [selected, setSelected] = useState<number[]>([])
   const [sending, setSending] = useState<SendItem[] | null>(null)
+  const canDelete = useCanDelete()
+  const [deleting, setDeleting] = useState<{ id: number; name: string } | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const queryClient = useQueryClient()
 
   const update = (changes: Record<string, string | undefined>) => {
     setSelected([])
@@ -72,6 +77,11 @@ export function ProductsPage() {
       primaryAction={<ButtonLink to="/products/new" variant="primary" icon="plus">Add product</ButtonLink>}
       secondaryActions={<ButtonLink to="/products/import" variant="secondary" icon="download">Import stock</ButtonLink>}
     >
+      {notice && (
+        <div className="mb-4">
+          <Banner tone="success">{notice}</Banner>
+        </div>
+      )}
       <Card flush>
         <div className="border-b border-line p-4">
           <Toolbar
@@ -229,19 +239,34 @@ export function ProductsPage() {
               ),
             }}
             rowActions={
-              archived
+              archived && !canDelete
                 ? undefined
                 : (p) => (
-                    <label className="inline-flex size-11 items-center justify-center">
-                      <input type="checkbox" aria-label={`Select ${p.name}`} checked={selected.includes(p.id)} onChange={(e) => toggle(p.id, e.target.checked)} />
-                    </label>
+                    <div className="flex items-center justify-end gap-1">
+                      {!archived && (
+                        <label className="inline-flex size-11 items-center justify-center">
+                          <input type="checkbox" aria-label={`Select ${p.name}`} checked={selected.includes(p.id)} onChange={(e) => toggle(p.id, e.target.checked)} />
+                        </label>
+                      )}
+                      {canDelete && <DeleteButton name={p.name} onClick={() => setDeleting({ id: p.id, name: p.name })} />}
+                    </div>
                   )
             }
-            rowActionsLabel="Select"
+            rowActionsLabel={canDelete ? (archived ? 'Delete' : 'Select or delete') : 'Select'}
           />
         )}
         {data && <Pagination page={page} total={data.total} pageSize={data.pageSize} noun="products" onPage={(n) => update({ page: String(n) })} />}
       </Card>
+      <ProductDeleteDialog
+        product={deleting}
+        onClose={() => setDeleting(null)}
+        onDone={(outcome) => {
+          setNotice(`${deleting?.name ?? 'Product'} ${outcome === 'deleted' ? 'deleted' : 'archived'}.`)
+          setSelected((s) => s.filter((id) => id !== deleting?.id))
+          setDeleting(null)
+          void queryClient.invalidateQueries({ queryKey: productsQueryKey })
+        }}
+      />
       <SendToWebsiteDialog
         open={sending !== null}
         products={sending ?? []}

@@ -257,6 +257,34 @@ describe("del- delete actions", () => {
     expect(await prisma.product.count({ where: { id: fresh.id } })).toBe(0);
   });
 
+  it("deletes a product whose only stock history is imported opening stock", async () => {
+    const category = await prisma.category.findFirstOrThrow();
+    const location = await prisma.location.findFirstOrThrow();
+    const make = (suffix: string) =>
+      prisma.product.create({
+        data: { name: `del Imported ${suffix}`, slug: `${SLUG}-imp-${suffix}`, description: "t", price: 1, mrp: 1, categoryId: category.id, variants: { create: { sku: `del-test-imp-${suffix}`, label: "F", price: 1, mrp: 1 } } },
+        include: { variants: true },
+      });
+    const opening = (variantId: number) =>
+      prisma.stockMovement.create({ data: { variantId, locationId: location.id, delta: 5, reason: "RECEIVE", refType: "STOCK_IMPORT", refId: 1 } });
+
+    const imported = await make("a");
+    await opening(imported.variants[0].id);
+    const preview = await owner.get(`/api/admin/products/${imported.id}/delete-preview`).expect(200);
+    expect(preview.body.blocked).toBeNull();
+    await del(owner, `/api/admin/products/${imported.id}`).expect(204);
+    expect(await prisma.product.count({ where: { id: imported.id } })).toBe(0);
+
+    // A sale (or any other stock change) after the import still keeps it.
+    const sold = await make("b");
+    await opening(sold.variants[0].id);
+    await prisma.stockMovement.create({ data: { variantId: sold.variants[0].id, locationId: location.id, delta: -1, reason: "POS_SALE", refType: "order", refId: 1 } });
+    expect((await del(owner, `/api/admin/products/${sold.id}`)).status).toBe(409);
+    expect(await prisma.stockMovement.count({ where: { variantId: sold.variants[0].id } })).toBe(2);
+    await prisma.stockMovement.deleteMany({ where: { variantId: sold.variants[0].id } });
+    await prisma.product.delete({ where: { id: sold.id } });
+  });
+
   it("bulk deletes orders with per-item results", async () => {
     const c = await makeCustomer(PHONES[2]);
     const a = await makeOrder(c.id, "PAID");

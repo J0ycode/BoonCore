@@ -2,13 +2,20 @@ import { removeImageFiles } from "../../lib/images.js";
 import { prisma } from "../../lib/prisma.js";
 import { MAIN_LOCATION_CODE, ONLINE_LOCATION_CODE } from "../../lib/stock.js";
 import { HttpError } from "../../middleware/error.js";
+import { IMPORT_REF_TYPE } from "../stock-imports/service.js";
 import { auditDelete, type Actor } from "./common.js";
+
+/**
+ * Opening stock from "Import stock" is not history worth keeping: a product that only has those movements (no sale,
+ * transfer or other stock change) can still be deleted, so a wrongly imported product does not have to be archived.
+ */
+const notImport = { OR: [{ refType: null }, { refType: { not: IMPORT_REF_TYPE } }] };
 
 async function productHistory(id: number) {
   const variants = { variantId: { in: (await prisma.productVariant.findMany({ where: { productId: id }, select: { id: true } })).map((v) => v.id) } };
   const [orderItems, movements, transferItems] = await Promise.all([
     prisma.orderItem.count({ where: { OR: [variants, { productId: id }] } }),
-    prisma.stockMovement.count({ where: variants }),
+    prisma.stockMovement.count({ where: { ...variants, ...notImport } }),
     prisma.stockTransferItem.count({ where: variants }),
   ]);
   return { orderItems, movements, transferItems };
@@ -33,13 +40,16 @@ export async function deleteProduct(id: number, reason: string, actor: Actor) {
     if (history.orderItems + history.movements + history.transferItems > 0) {
       throw new HttpError(409, historyMessage, { canArchive: true });
     }
+    // Opening-stock movements restrict the variant delete, so they go first. Any other movement (say a sale made since
+    // the check) is left alone and still blocks the delete through its foreign key.
+    const openingStock = await tx.stockMovement.deleteMany({ where: { variant: { productId: id }, refType: IMPORT_REF_TYPE } });
     await tx.product.delete({ where: { id } });
     await auditDelete(tx, actor, {
       action: "product.delete",
       targetType: "Product",
       targetId: id,
       reason,
-      counts: { variants: product._count.variants, images: product.images.length },
+      counts: { variants: product._count.variants, images: product.images.length, openingStockMovements: openingStock.count },
     });
     return product.images.map((i) => i.storageKey).filter((k): k is string => Boolean(k));
   });
