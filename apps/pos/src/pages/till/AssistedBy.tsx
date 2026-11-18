@@ -30,7 +30,7 @@ export const staffOptionsQuery = { queryKey: ['pos', 'staff-options'], queryFn: 
 export function AssistedBy({ value, onChange }: { value: number | null; onChange: (id: number | null) => void }) {
   const staff = useQuery(staffOptionsQuery)
   return (
-    <label className="block rounded-xl border border-line bg-white p-3 text-sm">
+    <label className="block rounded-xl border border-line bg-surface p-3 text-sm">
       <span className="font-semibold">Assisted by</span>
       <select
         value={value ?? ''}
