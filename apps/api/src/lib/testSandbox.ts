@@ -16,10 +16,24 @@ import { mainPrisma } from "./prisma.js";
 export const TEST_ROLES = ["OWNER", "DEVELOPER", "STORE_STAFF", "STAFF"] as const satisfies readonly StaffRole[];
 export type TestRole = (typeof TEST_ROLES)[number];
 
+/**
+ * The sandbox database URL: TEST_SANDBOX_DATABASE_URL, else the live URL with "_sandbox" added to the database name.
+ * It must be on the live server (the drop and create run through the live connection) and fit Postgres's 63-byte name
+ * limit (a longer name is silently cut, which could name the live database).
+ */
 export function sandboxUrl(): string {
-  if (process.env.TEST_SANDBOX_DATABASE_URL) return process.env.TEST_SANDBOX_DATABASE_URL;
-  const url = new URL(process.env.DATABASE_URL ?? "");
-  url.pathname = `/${decodeURIComponent(url.pathname.slice(1))}_sandbox`;
+  const live = new URL(process.env.DATABASE_URL ?? "");
+  let url: URL;
+  if (process.env.TEST_SANDBOX_DATABASE_URL) {
+    url = new URL(process.env.TEST_SANDBOX_DATABASE_URL);
+    if (url.hostname !== live.hostname || (url.port || "5432") !== (live.port || "5432")) {
+      throw new Error("TEST_SANDBOX_DATABASE_URL must be on the same database server as DATABASE_URL");
+    }
+  } else {
+    url = new URL(live.toString());
+    url.pathname = `/${decodeURIComponent(live.pathname.slice(1))}_sandbox`;
+  }
+  if (Buffer.byteLength(decodeURIComponent(url.pathname.slice(1))) > 63) throw new Error("The test sandbox database name is longer than 63 bytes");
   return url.toString();
 }
 const dbName = (url: string) => decodeURIComponent(new URL(url).pathname.slice(1));

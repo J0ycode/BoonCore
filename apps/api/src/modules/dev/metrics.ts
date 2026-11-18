@@ -160,6 +160,8 @@ export const metricsMiddleware: RequestHandler = (req, res, next) => {
     const app = detectApp(req.headers);
     const state = captureRoutePattern(req);
     res.once("finish", () => {
+      // Test logins' requests (lib/testSandbox.ts) stay out of the live dashboard and error log.
+      if (res.locals.testMode) return;
       try {
         const ms = Number(process.hrtime.bigint() - start) / 1e6;
         const route = state.pattern ?? "unmatched";
