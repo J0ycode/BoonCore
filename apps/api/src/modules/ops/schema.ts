@@ -48,6 +48,8 @@ export const customerListQuery = z.object({
   q: z.string().trim().max(80).optional(),
   hasOrders: z.enum(["yes", "no"]).optional(),
   channel: z.enum(["ONLINE", "POS"]).optional(),
+  /** Website customers, shop customers, or customers who are both (see customers/scope.ts). */
+  audience: z.enum(["website", "shop", "both"]).optional(),
   lastOrderFrom: ymd.optional(),
   lastOrderTo: ymd.optional(),
   tag: z.string().trim().toLowerCase().max(40).optional(),

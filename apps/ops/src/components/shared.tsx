@@ -1,4 +1,4 @@
-import { controlClass } from '@boon/ui'
+import { Badge, controlClass } from '@boon/ui'
 import { ApiError } from '../lib/api.ts'
 
 export const fieldClass = controlClass
@@ -40,3 +40,13 @@ export function downloadCsv(filename: string, rows: (string | number | null | un
 
 /** Paise as rupees with two decimals, for CSV cells. */
 export const csvRupees = (paise: number) => (paise / 100).toFixed(2)
+
+/** Which panels list the customer: the website admin, the POS, or both. */
+export function ChannelBadges({ customer }: { customer: { website: boolean; shop: boolean } }) {
+  return (
+    <span className="inline-flex flex-wrap gap-1">
+      {customer.website && <Badge tone="info">Website</Badge>}
+      {customer.shop && <Badge tone="success">Shop</Badge>}
+    </span>
+  )
+}

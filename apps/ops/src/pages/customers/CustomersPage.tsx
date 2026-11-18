@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { fieldClass, nextParams, Pagination } from '../../components/shared.tsx'
+import { ChannelBadges, fieldClass, nextParams, Pagination } from '../../components/shared.tsx'
 import { Banner, Button, Card, DeleteButton, EmptyState, ErrorState, Page, ResponsiveTable, Toolbar, useDebounced } from '@boon/ui'
 import { BulkCustomerDeleteDialog, CustomerDeleteDialog } from '../../components/CustomerDeleteDialog.tsx'
 import { WALK_IN_PHONE, type BulkResult } from '../../lib/deletes.ts'
@@ -9,7 +9,7 @@ import { formatDateTime, formatPaise } from '../../lib/format.ts'
 import { customersCsvUrl, fetchCustomers, fetchCustomerTags, type CustomerFilters } from '../../lib/ops.ts'
 
 const BULK_MAX = 100
-const FILTER_KEYS = ['q', 'hasOrders', 'channel', 'lastOrderFrom', 'lastOrderTo', 'tag'] as const
+const FILTER_KEYS = ['q', 'audience', 'hasOrders', 'channel', 'lastOrderFrom', 'lastOrderTo', 'tag'] as const
 
 type Customer = Awaited<ReturnType<typeof fetchCustomers>>['customers'][number]
 
@@ -69,6 +69,15 @@ export function CustomersPage() {
         onClearFilters={() => setParams(nextParams(params, Object.fromEntries(FILTER_KEYS.filter((k) => k !== 'q').map((k) => [k, undefined]))))}
         filters={
           <>
+            <label className="grid gap-1 text-sm">
+              Customer of
+              <select value={filters.audience ?? ''} onChange={(e) => set('audience', e.target.value)} className={fieldClass}>
+                <option value="">Website or shop</option>
+                <option value="website">Website</option>
+                <option value="shop">Shop</option>
+                <option value="both">Both</option>
+              </select>
+            </label>
             <label className="grid gap-1 text-sm">
               Orders
               <select value={filters.hasOrders ?? ''} onChange={(e) => set('hasOrders', e.target.value)} className={fieldClass}>
@@ -164,6 +173,7 @@ export function CustomersPage() {
                     </>
                   ),
                 },
+                { id: 'channels', header: 'Channel', cell: (c) => <ChannelBadges customer={c} /> },
                 { id: 'phone', header: 'Phone', cell: (c) => c.phone },
                 { id: 'orders', header: 'Orders', numeric: true, cell: (c) => c.orderCount },
                 { id: 'value', header: 'Lifetime value', numeric: true, cell: (c) => formatPaise(c.lifetimeValue) },
@@ -175,6 +185,7 @@ export function CustomersPage() {
                 secondary: (c) => [c.phone, `Last order ${lastOrder(c)}`, c.tags.join(', ')].filter(Boolean).join(' · '),
                 trailing: (c) => (
                   <>
+                    <ChannelBadges customer={c} />
                     <span className="font-medium">{formatPaise(c.lifetimeValue)}</span>
                     <span className="text-[13px] text-muted">{c.orderCount} orders</span>
                   </>

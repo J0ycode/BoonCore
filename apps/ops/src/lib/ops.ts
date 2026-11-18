@@ -56,12 +56,16 @@ export type CustomerRow = {
   orderCount: number
   lifetimeValue: number
   lastOrderAt: string | null
+  /** Listed in the website admin (website order or account) and in the POS (shop bill). Can be both. */
+  website: boolean
+  shop: boolean
 }
 
 export type CustomerFilters = {
   q?: string
   hasOrders?: string
   channel?: string
+  audience?: string
   lastOrderFrom?: string
   lastOrderTo?: string
   tag?: string

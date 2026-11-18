@@ -23,6 +23,9 @@ import {
 import * as pos from "./service.js";
 import { notifyInBackground, notifyPosSale } from "../security/notify.js";
 import { posAccessRouter } from "../shop-access/routes.js";
+import { customerIdParam, scopedListQuery } from "../customers/schema.js";
+import { getScopedCustomer, listScopedCustomers } from "../customers/service.js";
+import type { CustomerScope } from "../customers/scope.js";
 
 /**
  * Mounted at /api/admin/pos behind requireStaff and the pos roles (see app.ts). The shop till: sales, returns,
@@ -93,6 +96,24 @@ posRouter.get("/customers", async (req, res) => {
   const { phone } = customerQuery.parse(req.query);
   const billsSince = hasFullAccess(req.staff!.role) ? undefined : pos.limitedSalesWindow().start;
   res.json({ customer: await pos.findCustomer(phone, billsSince) });
+});
+
+/**
+ * Shop customers: POS bills only, never website orders. STAFF and STORE_STAFF see customers billed at their allowed
+ * shops in the last 7 IST days, with only those bills (the same rule as the bills list).
+ */
+async function shopScope(staff: NonNullable<Express.Request["staff"]>): Promise<CustomerScope> {
+  const since = hasFullAccess(staff.role) ? undefined : pos.limitedSalesWindow().start;
+  return { kind: "shop", locationIds: await allowedLocationIds(staff), since };
+}
+
+posRouter.get("/customers/list", async (req, res) => {
+  res.json(await listScopedCustomers(await shopScope(req.staff!), scopedListQuery.parse(req.query)));
+});
+
+posRouter.get("/customers/:id", async (req, res) => {
+  const { id } = customerIdParam.parse(req.params);
+  res.json(await getScopedCustomer(await shopScope(req.staff!), id));
 });
 
 posRouter.post("/sales", async (req, res) => {

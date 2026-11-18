@@ -3,6 +3,7 @@ import { Prisma, type OrderStatus } from "../../generated/prisma/client.js";
 import { istDateStart } from "../../lib/istTime.js";
 import { prisma } from "../../lib/prisma.js";
 import { HttpError } from "../../middleware/error.js";
+import { customerInScope, customerSearch, notWalkIn, websiteCustomer } from "../customers/scope.js";
 import type { customerListQuery } from "./schema.js";
 
 type CustomerEdit = { name?: string; phone?: string; email?: string | null };
@@ -12,21 +13,16 @@ export const SOLD_STATUSES: OrderStatus[] = ["PAID", "PACKED", "SHIPPED", "DELIV
 
 type ListQuery = z.infer<typeof customerListQuery>;
 const DAY_MS = 24 * 3600_000;
+const everyShop = { kind: "shop", locationIds: null } as const;
 export const EXPORT_LIMIT = 5000;
 
 function customerWhere(q: ListQuery): Prisma.CustomerWhereInput {
-  const and: Prisma.CustomerWhereInput[] = [];
+  // Ops sees website and shop customers alike, but never the shared walk-in record.
+  const and: Prisma.CustomerWhereInput[] = [notWalkIn];
   const sold = { status: { in: SOLD_STATUSES } };
-  if (q.q) {
-    const digits = q.q.replace(/\D/g, "");
-    and.push({
-      OR: [
-        { name: { contains: q.q, mode: "insensitive" } },
-        { email: { contains: q.q, mode: "insensitive" } },
-        ...(digits.length >= 3 ? [{ phone: { contains: digits } }] : []),
-      ],
-    });
-  }
+  if (q.q) and.push(customerSearch(q.q));
+  if (q.audience === "website" || q.audience === "both") and.push(websiteCustomer);
+  if (q.audience === "shop" || q.audience === "both") and.push(customerInScope(everyShop));
   if (q.hasOrders === "yes") and.push({ orders: { some: sold } });
   if (q.hasOrders === "no") and.push({ orders: { none: sold } });
   if (q.channel) and.push({ orders: { some: { ...sold, channel: q.channel } } });
@@ -57,6 +53,15 @@ async function withStats<T extends { id: number; tags: { tag: string }[] }>(rows
     _max: { createdAt: true },
   });
   const byId = new Map(stats.map((s) => [s.customerId, s]));
+  // Channel badges: which panels (website admin, POS) also list this customer.
+  const ids = rows.map((r) => r.id);
+  const [web, shop] = await Promise.all(
+    [websiteCustomer, customerInScope(everyShop)].map((w) =>
+      prisma.customer.findMany({ where: { AND: [{ id: { in: ids } }, w] }, select: { id: true } }),
+    ),
+  );
+  const webIds = new Set(web.map((c) => c.id));
+  const shopIds = new Set(shop.map((c) => c.id));
   return rows.map(({ tags, ...r }) => {
     const s = byId.get(r.id);
     return {
@@ -65,6 +70,8 @@ async function withStats<T extends { id: number; tags: { tag: string }[] }>(rows
       orderCount: s?._count._all ?? 0,
       lifetimeValue: s?._sum.total ?? 0,
       lastOrderAt: s?._max.createdAt ?? null,
+      website: webIds.has(r.id),
+      shop: shopIds.has(r.id),
     };
   });
 }

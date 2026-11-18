@@ -3,7 +3,7 @@ import { nav, tabs } from './Layout.tsx'
 
 describe('POS menu', () => {
   it('is one menu for every page, the till included (desktop sidebar, tablet rail and phone drawer share it)', () => {
-    expect(nav.map((item) => item.to)).toEqual(['/', '/stock', '/sales', '/attendance', '/day', '/notifications'])
+    expect(nav.map((item) => item.to)).toEqual(['/', '/stock', '/sales', '/attendance', '/day', '/customers', '/notifications'])
   })
 
   it('puts Till, Stock, Sales and Attendance in the phone bottom bar', () => {

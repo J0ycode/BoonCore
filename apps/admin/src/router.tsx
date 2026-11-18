@@ -23,6 +23,8 @@ export const router = createBrowserRouter([
           { path: 'orders/:orderNo', element: <P.orderDetail /> },
           { path: 'refunds', element: <P.refunds /> },
           { path: 'back-in-stock', element: <P.backInStock /> },
+          { path: 'customers', element: <P.customers /> },
+          { path: 'customers/:id', element: <P.customerDetail /> },
         ],
       },
       { element: guard('settings'), children: [{ path: 'settings', element: <P.settings /> }] },

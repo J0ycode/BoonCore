@@ -18,6 +18,8 @@ export const nav: ShellNavItem[] = [
   { to: '/sales', label: 'Sales', icon: 'receipt' },
   { to: '/attendance', label: 'Attendance', icon: 'check', badgeKey: 'attendance', badgeDot: true },
   { to: '/day', label: 'Day close', icon: 'dayClose' },
+  // Shop customers only; website customers are in the website admin and everyone is in ops.
+  { to: '/customers', label: 'Customers', icon: 'users' },
   { to: '/notifications', label: 'Notifications', icon: 'bell', badgeKey: 'notifications' },
 ]
 

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { errorMessage, fieldClass } from '../../components/shared.tsx'
+import { ChannelBadges, errorMessage, fieldClass } from '../../components/shared.tsx'
 import { Banner, Button, Card, DeleteButton, DeleteDialog, EmptyState, ErrorState, LoadingState, Page, PageLayout, ResponsiveTable, StatusBadge } from '@boon/ui'
 import { CustomerDeleteDialog } from '../../components/CustomerDeleteDialog.tsx'
 import { deleteCustomerNote, WALK_IN_PHONE } from '../../lib/deletes.ts'
@@ -30,6 +30,7 @@ export function CustomerDetailPage() {
     <Page
       title={customer.name}
       subtitle={`Customer since ${formatDateTime(customer.createdAt)}`}
+      titleMeta={<ChannelBadges customer={customer} />}
       backTo="/customers"
       backLabel="Back to customers"
       actions={customer.phone !== WALK_IN_PHONE ? [{ label: 'Delete customer', icon: 'trash', critical: true, onSelect: () => setDeleteOpen(true) }] : []}

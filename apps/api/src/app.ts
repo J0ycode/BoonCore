@@ -20,6 +20,7 @@ import { adminProductsRouter } from "./modules/admin-products/routes.js";
 import { adminSettingsRouter } from "./modules/admin-settings/routes.js";
 import { attendanceRouter } from "./modules/attendance/routes.js";
 import { badgesRouter } from "./modules/badges/routes.js";
+import { adminCustomersRouter } from "./modules/customers/routes.js";
 import { adminBackInStockRouter, backInStockRouter } from "./modules/back-in-stock/routes.js";
 import { fulfilmentRouter } from "./modules/fulfilment/routes.js";
 import { refundsRouter } from "./modules/refunds/routes.js";
@@ -117,6 +118,8 @@ export function createApp() {
   app.use("/api/admin/labels", requireStaff, requireRole(...access.catalog), labelsRouter);
   app.use("/api/admin/inventory", requireStaff, requireRole(...access.stockView), adminInventoryRouter);
   app.use("/api/admin/orders", requireStaff, requireRole(...access.full), adminOrdersRouter);
+  // Website customers (ONLINE orders only) for the website admin; shop customers are in the POS router.
+  app.use("/api/admin/customers", requireStaff, requireRole(...access.full), adminCustomersRouter);
   // Manual refund tasks (no gateway refunds) and back-in-stock requests: owner and developer.
   app.use("/api/admin/refunds", requireStaff, requireRole(...access.full), refundsRouter);
   app.use("/api/admin/back-in-stock", requireStaff, requireRole(...access.full), adminBackInStockRouter);

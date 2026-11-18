@@ -6,6 +6,8 @@ export const pages = {
   AttendancePage: lazyPage(() => import('./pages/attendance/AttendancePage.tsx'), 'AttendancePage'),
   NotificationsPage: lazyPage(() => import('./pages/stock/NotificationsPage.tsx'), 'NotificationsPage'),
   StockPage: lazyPage(() => import('./pages/stock/StockPage.tsx'), 'StockPage'),
+  CustomersPage: lazyPage(() => import('./pages/customers/CustomersPage.tsx'), 'CustomersPage'),
+  CustomerDetailPage: lazyPage(() => import('./pages/customers/CustomerDetailPage.tsx'), 'CustomerDetailPage'),
   DayClosePage: lazyPage(() => import('./pages/day/DayClosePage.tsx'), 'DayClosePage'),
   ReceiptPage: lazyPage(() => import('./pages/sales/ReceiptPage.tsx'), 'ReceiptPage'),
   SalesPage: lazyPage(() => import('./pages/sales/SalesPage.tsx'), 'SalesPage'),
@@ -17,5 +19,6 @@ export const preloads: Record<string, () => unknown> = {
   '/sales': pages.SalesPage.preload,
   '/attendance': pages.AttendancePage.preload,
   '/day': pages.DayClosePage.preload,
+  '/customers': pages.CustomersPage.preload,
   '/notifications': pages.NotificationsPage.preload,
 }
