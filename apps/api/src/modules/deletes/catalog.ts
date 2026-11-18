@@ -1,3 +1,4 @@
+import { Prisma } from "../../generated/prisma/client.js";
 import { removeImageFiles } from "../../lib/images.js";
 import { prisma } from "../../lib/prisma.js";
 import { MAIN_LOCATION_CODE, ONLINE_LOCATION_CODE } from "../../lib/stock.js";
@@ -33,7 +34,17 @@ export async function productDeletePreview(id: number) {
 
 /** Hard delete only without history; variants, images, levels, cart lines, wishlist and reviews go by DB cascade. */
 export async function deleteProduct(id: number, reason: string, actor: Actor) {
-  const keys = await prisma.$transaction(async (tx) => {
+  const keys = await deleteProductRows(id, reason, actor).catch((err: unknown) => {
+    // A sale or transfer recorded since the history check keeps its variant (Restrict FK): archive instead.
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2003") throw new HttpError(409, historyMessage, { canArchive: true });
+    throw err;
+  });
+  // Files go after the commit so a rolled-back delete never loses images.
+  await Promise.all(keys.map((k) => removeImageFiles(k)));
+}
+
+async function deleteProductRows(id: number, reason: string, actor: Actor) {
+  return prisma.$transaction(async (tx) => {
     const product = await tx.product.findUnique({ where: { id }, select: { images: { select: { storageKey: true } }, _count: { select: { variants: true } } } });
     if (!product) throw new HttpError(404, "Product not found");
     const history = await productHistory(id);
@@ -53,8 +64,6 @@ export async function deleteProduct(id: number, reason: string, actor: Actor) {
     });
     return product.images.map((i) => i.storageKey).filter((k): k is string => Boolean(k));
   });
-  // Files go after the commit so a rolled-back delete never loses images.
-  await Promise.all(keys.map((k) => removeImageFiles(k)));
 }
 
 export async function archiveProduct(id: number, reason: string, actor: Actor) {

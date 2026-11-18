@@ -3,7 +3,7 @@ import type { Prisma } from "../../generated/prisma/client.js";
 import { istDateStart } from "../../lib/istTime.js";
 import { prisma } from "../../lib/prisma.js";
 import { HttpError } from "../../middleware/error.js";
-import { filesOf, readBillFile, storeBillThumbnail } from "./files.js";
+import { filesOf, readBillFile, removeBillFiles, storeBillThumbnail } from "./files.js";
 import type { BillFilters } from "./schema.js";
 import { ZipWriter } from "./zip.js";
 
@@ -266,7 +266,12 @@ export async function backfillThumbnails({ batch = 200, ids }: { batch?: number;
   for (const b of bills) {
     const key = await storeBillThumbnail(filesOf(b.files)[0]).catch(() => null);
     if (!key) continue;
-    await prisma.purchaseBill.update({ where: { id: b.id }, data: { thumb: key } });
+    // The bill can be deleted while its thumbnail is made; then the new file goes too.
+    const { count } = await prisma.purchaseBill.updateMany({ where: { id: b.id }, data: { thumb: key } });
+    if (count === 0) {
+      await removeBillFiles([{ key }]);
+      continue;
+    }
     made++;
   }
   return { checked: bills.length, made };

@@ -29,9 +29,10 @@ export async function billDeletePreview(id: number) {
  */
 export async function deleteBill(id: number, reason: string, actor: Actor) {
   const files = await prisma.$transaction(async (tx) => {
-    const bill = await tx.purchaseBill.findUnique({ where: { id }, select: { status: true, files: true, thumb: true, billNumber: true, _count: { select: { items: true } } } });
+    const bill = await tx.purchaseBill.findUnique({ where: { id }, select: { status: true, extractStatus: true, files: true, thumb: true, billNumber: true, _count: { select: { items: true } } } });
     if (!bill) throw new HttpError(404, "Bill not found");
     if (bill.status === "VERIFIED") throw new HttpError(409, verifiedMessage);
+    if (bill.extractStatus === "RUNNING") throw new HttpError(409, "This bill is being read right now. Try again in a minute.");
     // Conditional, so a bill verified since the check above is never deleted.
     const { count } = await tx.purchaseBill.deleteMany({ where: { id, status: { not: "VERIFIED" } } });
     if (count === 0) throw new HttpError(409, verifiedMessage);

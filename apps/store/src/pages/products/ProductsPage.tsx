@@ -6,6 +6,7 @@ import { DiscountBadge } from '../../components/DiscountBadge.tsx'
 import { ProductDeleteDialog, useCanDelete } from '../../components/StoreDeleteDialogs.tsx'
 import { fetchMe, meQueryKey } from '../../lib/api.ts'
 import { formatPaise } from '../../lib/format.ts'
+import { inventoryQueryKey } from '../../lib/inventory.ts'
 import {
   canSeeCost,
   categoriesQueryKey,
@@ -296,6 +297,7 @@ export function ProductsPage() {
           setSelected((s) => s.filter((id) => id !== deleting?.id))
           setDeleting(null)
           void queryClient.invalidateQueries({ queryKey: productsQueryKey })
+          void queryClient.invalidateQueries({ queryKey: inventoryQueryKey })
         }}
       />
       <SendToWebsiteDialog

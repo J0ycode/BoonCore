@@ -10,7 +10,11 @@ const optionalText = (max: number) =>
     .transform((s) => s || null)
     .nullish();
 
-const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a date like 2026-11-18").refine((d) => !Number.isNaN(Date.parse(`${d}T00:00:00Z`)), "Not a valid date");
+const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a date like 2026-11-18").refine((d) => {
+  // Date.parse rolls 2026-02-31 over to March, so the parsed day must read back as typed.
+  const t = Date.parse(`${d}T00:00:00Z`);
+  return !Number.isNaN(t) && new Date(t).toISOString().startsWith(d);
+}, "Not a valid date");
 
 const queryBool = z.enum(["true", "false"]).transform((v) => v === "true");
 
