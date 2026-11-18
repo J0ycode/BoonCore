@@ -5,7 +5,7 @@ import { Banner, Button, Card, DeleteButton, EmptyState, ErrorState, Page, Respo
 import { BulkOrderDeleteDialog, OrderDeleteDialog } from '../../components/OrderDeleteDialog.tsx'
 import type { BulkResult } from '../../lib/deletes.ts'
 import { formatDateTime, formatPaise } from '../../lib/format.ts'
-import { fetchOrders, ordersQueryKey, type OrderChannel, type OrderStatus } from '../../lib/orders.ts'
+import { fetchOrders, ordersQueryKey, type OrderStatus } from '../../lib/orders.ts'
 import { fieldClass, nextParams, Pagination } from '../inventory/shared.tsx'
 import { OrderStatusBadge } from './shared.tsx'
 
@@ -20,21 +20,16 @@ const tabs: { value?: OrderStatus; label: string }[] = [
   { value: 'CANCELLED', label: 'Cancelled' },
   { value: 'PENDING_PAYMENT', label: 'Awaiting payment' },
 ]
-const channels: { value: OrderChannel; label: string }[] = [
-  { value: 'ONLINE', label: 'Online' },
-  { value: 'POS', label: 'In store' },
-]
 const isDate = (s: string | null) => (s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : undefined)
 
 export function OrdersListPage() {
   const [params, setParams] = useSearchParams()
   const q = params.get('q') ?? ''
   const status = tabs.find((t) => t.value && t.value === params.get('status'))?.value
-  const channel = channels.find((c) => c.value === params.get('channel'))?.value
   const from = isDate(params.get('from'))
   const to = isDate(params.get('to'))
   const page = Math.max(1, Number(params.get('page')) || 1)
-  const filters = { q: q || undefined, status, channel, from, to, page, pageSize: PAGE_SIZE }
+  const filters = { q: q || undefined, status, from, to, page, pageSize: PAGE_SIZE }
   const orders = useQuery({
     queryKey: [...ordersQueryKey, 'list', filters],
     queryFn: () => fetchOrders(filters),
@@ -48,7 +43,7 @@ export function OrdersListPage() {
     if (settled !== q) setParams((p) => nextParams(p, { q: settled || undefined }), { replace: true })
   }, [settled, q, setParams])
   const data = orders.data
-  const filtered = Boolean(q || status || channel || from || to)
+  const filtered = Boolean(q || status || from || to)
   const queryClient = useQueryClient()
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const [deleting, setDeleting] = useState<string | null>(null)
@@ -79,19 +74,10 @@ export function OrdersListPage() {
             onSearch={setDraft}
             searchLabel="Search orders"
             searchPlaceholder="Order number, phone or name"
-            activeFilters={[channel, from, to].filter(Boolean).length}
-            onClearFilters={() => update({ channel: undefined, from: undefined, to: undefined })}
+            activeFilters={[from, to].filter(Boolean).length}
+            onClearFilters={() => update({ from: undefined, to: undefined })}
             filters={
               <>
-                <label className="grid gap-1 text-sm sm:flex sm:items-center">
-                  <span className="font-medium sm:sr-only">Channel</span>
-                  <select className={fieldClass} value={channel ?? ''} onChange={(e) => update({ channel: e.target.value || undefined })}>
-                    <option value="">Any channel</option>
-                    {channels.map((c) => (
-                      <option key={c.value} value={c.value}>{c.label}</option>
-                    ))}
-                  </select>
-                </label>
                 <label className="grid gap-1 text-sm sm:flex sm:items-center sm:gap-2">
                   <span className="font-medium sm:text-xs sm:font-normal sm:text-muted">From</span>
                   <input type="date" className={fieldClass} value={from ?? ''} max={to} onChange={(e) => update({ from: e.target.value || undefined })} />
@@ -163,15 +149,12 @@ export function OrdersListPage() {
                 ),
               },
               { id: 'status', header: 'Status', cell: (o) => <OrderStatusBadge status={o.status} /> },
-              { id: 'channel', header: 'Channel', cell: (o) => (o.channel === 'POS' ? 'In store' : 'Online') },
-              { id: 'billedBy', header: 'Billed by', cell: (o) => o.cashierName ?? '—' },
-              { id: 'assistedBy', header: 'Assisted by', cell: (o) => o.assistedByName ?? '—' },
               { id: 'items', header: 'Items', numeric: true, cell: (o) => o.itemCount },
               { id: 'total', header: 'Total', numeric: true, cell: (o) => formatPaise(o.total) },
             ]}
             card={{
               primary: (o) => `${o.orderNo} · ${o.shipName}`,
-              secondary: (o) => `${formatDateTime(o.createdAt)} · ${o.itemCount} ${o.itemCount === 1 ? 'item' : 'items'} · ${o.channel === 'POS' ? 'In store' : 'Online'}`,
+              secondary: (o) => `${formatDateTime(o.createdAt)} · ${o.itemCount} ${o.itemCount === 1 ? 'item' : 'items'}`,
               trailing: (o) => (
                 <>
                   <span className="font-semibold">{formatPaise(o.total)}</span>

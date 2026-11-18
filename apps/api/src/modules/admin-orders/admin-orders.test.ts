@@ -106,6 +106,14 @@ describe("admin orders", () => {
     expect((await request(app).get("/api/admin/dashboard/summary")).status).toBe(401);
   });
 
+  it("never shows shop (POS) bills in the website admin", async () => {
+    const orderNo = await makeOrder("pos");
+    await prisma.order.update({ where: { orderNo }, data: { channel: "POS" } });
+    const list = await staff.get("/api/admin/orders").query({ q: orderNo, channel: "POS" });
+    expect(list.body.total).toBe(0);
+    await staff.get(`/api/admin/orders/${orderNo}`).expect(404);
+  });
+
   it("lists and filters orders", async () => {
     const orderNo = await makeOrder("list");
     const res = await staff.get("/api/admin/orders").query({ q: orderNo, status: "PAID", channel: "ONLINE" });

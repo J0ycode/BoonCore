@@ -24,8 +24,9 @@ export const rupees = (paise: number) =>
   new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(paise / 100);
 
 export async function listOrders(query: z.infer<typeof listQuery>) {
-  const { q, status, channel, from, to, page, pageSize } = query;
-  const where: Prisma.OrderWhereInput = { status, channel };
+  const { q, status, from, to, page, pageSize } = query;
+  // The website admin works with website orders only; shop (POS) bills and their customers belong to the POS and ops.
+  const where: Prisma.OrderWhereInput = { status, channel: "ONLINE" };
   if (from || to) {
     where.createdAt = {
       ...(from && { gte: istDateStart(from) }),
@@ -101,7 +102,8 @@ const detailInclude = {
 
 export async function getOrder(orderNo: string) {
   const order = await prisma.order.findUnique({ where: { orderNo }, include: detailInclude });
-  if (!order) throw new HttpError(404, "Order not found");
+  // POS bills are not shown in the website admin (see listOrders).
+  if (!order || order.channel !== "ONLINE") throw new HttpError(404, "Order not found");
   const { messageLogs, posSale, ...rest } = order;
   return {
     ...rest,

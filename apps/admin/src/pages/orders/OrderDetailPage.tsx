@@ -84,7 +84,7 @@ function OrderView({ order }: { order: Order }) {
     <Page
       title={order.orderNo}
       titleMeta={<OrderStatusBadge status={order.status} />}
-      subtitle={`Placed ${formatDateTime(order.createdAt)} · ${order.channel === 'POS' ? 'In store' : 'Online'} · Billed by ${order.cashierName ?? '—'} · Assisted by ${order.assistedByName ?? '—'}`}
+      subtitle={`Placed ${formatDateTime(order.createdAt)}`}
       backTo="/orders"
       backLabel="Orders"
       actions={[
