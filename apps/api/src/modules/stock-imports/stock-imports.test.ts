@@ -288,6 +288,30 @@ describe("import", () => {
     const suppliers = await agents.storeStaff.get("/api/admin/store-products/suppliers").expect(200);
     expect(suppliers.body.suppliers.some((s: { id: number }) => s.id === dealerB)).toBe(true);
   });
+
+  it("filters the store product list by date added (in stock since, else created)", async () => {
+    const category = await prisma.category.findFirstOrThrow({ where: { parentId: { not: null } } });
+    const make = (suffix: string, stockedSince: string | null) =>
+      prisma.product.create({
+        data: {
+          name: `p9da ${suffix}`, slug: `p9da-${suffix}-${Date.now()}`, description: "t", price: 100, mrp: 100, categoryId: category.id,
+          variants: { create: { sku: `P9DA-${suffix}-${Date.now()}`, label: "M", price: 100, mrp: 100, stockedSince: stockedSince ? new Date(`${stockedSince}T00:00:00Z`) : null } },
+        },
+      });
+    const old = await make("old", "2021-01-08");
+    const mid = await make("mid", "2024-04-04");
+    await make("new", null); // created today, no sheet date
+    const names = async (qs: string) =>
+      ((await agents.storeStaff.get(`/api/admin/store-products?q=p9da&${qs}`).expect(200)).body.items as { name: string }[]).map((p) => p.name).sort();
+    expect(await names("addedFrom=2021-01-08&addedTo=2021-01-08")).toEqual(["p9da old"]);
+    expect(await names("addedTo=2024-12-31")).toEqual(["p9da mid", "p9da old"]);
+    const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+    expect(await names(`addedFrom=${today}`)).toEqual(["p9da new"]);
+    await agents.storeStaff.get("/api/admin/store-products?addedFrom=2024-05-01&addedTo=2024-04-01").expect(400);
+    await agents.storeStaff.get("/api/admin/store-products?addedFrom=18-11-2026").expect(400);
+    await prisma.product.deleteMany({ where: { id: { in: [old.id, mid.id] } } });
+    await prisma.product.deleteMany({ where: { name: "p9da new" } });
+  });
 });
 
 describe("owner SKU codes (no barcodes)", () => {

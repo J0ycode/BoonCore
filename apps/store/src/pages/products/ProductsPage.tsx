@@ -25,6 +25,8 @@ const PAGE_SIZE = 25
 const websiteBadge = (p: ProductListItem) => (
   <Badge tone={p.websiteStatus === 'LIVE' ? 'success' : p.websiteStatus === 'DRAFT' ? 'info' : 'neutral'}>{WEBSITE_STATUS_LABEL[p.websiteStatus]}</Badge>
 )
+/** A yyyy-mm-dd day from the URL, or nothing (a hand-edited URL must not send a bad date to the API). */
+const validDay = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined)
 const sizes = (n: number) => `${n} ${n === 1 ? 'size' : 'sizes'}`
 
 /** Store system product master: the only place products, sizes, SKUs and prices are created and changed. */
@@ -34,9 +36,11 @@ export function ProductsPage() {
   const categoryId = Number(params.get('categoryId')) || undefined
   const supplierId = Number(params.get('supplierId')) || undefined
   const archived = params.get('archived') === 'true'
+  const addedFrom = validDay(params.get('addedFrom'))
+  const addedTo = validDay(params.get('addedTo'))
   const page = Math.max(1, Number(params.get('page')) || 1)
 
-  const filters = { q: q || undefined, categoryId, supplierId, active: !archived, page, pageSize: PAGE_SIZE }
+  const filters = { q: q || undefined, categoryId, supplierId, active: !archived, addedFrom, addedTo, page, pageSize: PAGE_SIZE }
   const products = useQuery({ queryKey: [...productsQueryKey, filters], queryFn: () => fetchProducts(filters), placeholderData: keepPreviousData })
   const categories = useQuery({ queryKey: categoriesQueryKey, queryFn: fetchCategories, staleTime: 60_000 })
   const suppliers = useQuery({ queryKey: suppliersQueryKey, queryFn: fetchProductSuppliers, staleTime: 60_000 })
@@ -61,7 +65,7 @@ export function ProductsPage() {
   }, [settled, q, setParams])
 
   const data = products.data
-  const filtered = Boolean(q || categoryId || supplierId)
+  const filtered = Boolean(q || categoryId || supplierId || addedFrom || addedTo)
   const toggle = (id: number, on: boolean) => setSelected((s) => (on ? [...s, id] : s.filter((x) => x !== id)))
   const sendSelected = () =>
     setSending(
@@ -89,8 +93,8 @@ export function ProductsPage() {
             onSearch={setDraft}
             searchLabel="Search products"
             searchPlaceholder="Name, SKU or barcode"
-            activeFilters={(categoryId ? 1 : 0) + (supplierId ? 1 : 0) + (archived ? 1 : 0)}
-            onClearFilters={() => update({ categoryId: undefined, supplierId: undefined, archived: undefined })}
+            activeFilters={(categoryId ? 1 : 0) + (supplierId ? 1 : 0) + (addedFrom || addedTo ? 1 : 0) + (archived ? 1 : 0)}
+            onClearFilters={() => update({ categoryId: undefined, supplierId: undefined, addedFrom: undefined, addedTo: undefined, archived: undefined })}
             filters={
               <>
                 <label className="grid gap-1 text-sm sm:flex sm:items-center">
@@ -116,6 +120,33 @@ export function ProductsPage() {
                     </select>
                   </label>
                 )}
+                <fieldset className="grid gap-1 text-sm sm:flex sm:items-center sm:gap-2">
+                  <legend className="mb-1 font-medium sm:sr-only">Date added</legend>
+                  <div className="flex items-center gap-2">
+                    <label className="grid flex-1 gap-0.5 sm:flex sm:items-center sm:gap-1">
+                      <span className="text-xs text-muted">From</span>
+                      <input
+                        type="date"
+                        className={fieldClass}
+                        value={addedFrom ?? ''}
+                        max={addedTo}
+                        aria-label="Date added from"
+                        onChange={(e) => update({ addedFrom: e.target.value || undefined })}
+                      />
+                    </label>
+                    <label className="grid flex-1 gap-0.5 sm:flex sm:items-center sm:gap-1">
+                      <span className="text-xs text-muted">To</span>
+                      <input
+                        type="date"
+                        className={fieldClass}
+                        value={addedTo ?? ''}
+                        min={addedFrom}
+                        aria-label="Date added to"
+                        onChange={(e) => update({ addedTo: e.target.value || undefined })}
+                      />
+                    </label>
+                  </div>
+                </fieldset>
                 <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-9">
                   <input type="checkbox" checked={archived} onChange={(e) => update({ archived: e.target.checked ? 'true' : undefined })} />
                   Show archived

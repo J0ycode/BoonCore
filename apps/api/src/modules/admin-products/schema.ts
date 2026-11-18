@@ -10,6 +10,8 @@ const optionalText = (max: number) =>
     .transform((s) => s || null)
     .nullish();
 
+const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a date like 2026-11-18").refine((d) => !Number.isNaN(Date.parse(`${d}T00:00:00Z`)), "Not a valid date");
+
 const queryBool = z.enum(["true", "false"]).transform((v) => v === "true");
 
 export const idParam = z.object({ id: z.coerce.number().int().positive() });
@@ -24,7 +26,10 @@ export const listQuery = z.object({
   lowStock: queryBool.optional(),
   websiteStatus: z.enum(["NOT_LISTED", "DRAFT", "LIVE"]).optional(),
   supplierId: z.coerce.number().int().positive().optional(),
-});
+  /** Date added (yyyy-mm-dd, India time): the "in stock since" date of a size, else the day the product was created. */
+  addedFrom: isoDay.optional(),
+  addedTo: isoDay.optional(),
+}).refine((q) => !q.addedFrom || !q.addedTo || q.addedFrom <= q.addedTo, { message: "The From date must be on or before the To date", path: ["addedTo"] });
 
 export const variantInput = z
   .object({

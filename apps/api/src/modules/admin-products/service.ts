@@ -130,6 +130,31 @@ export async function getProduct(id: number) {
   return product;
 }
 
+const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * "Date added" filter. A size's "in stock since" date (from the stock sheet) wins; a product with no such date on any
+ * size falls back to the day it was created. Days are India days: created-at is an instant, stockedSince a plain date.
+ */
+function addedBetween(from?: string, to?: string): Prisma.ProductWhereInput {
+  const stocked: Prisma.DateTimeFilter = {};
+  const created: Prisma.DateTimeFilter = {};
+  if (from) {
+    stocked.gte = new Date(`${from}T00:00:00Z`);
+    created.gte = new Date(`${from}T00:00:00+05:30`);
+  }
+  if (to) {
+    stocked.lte = new Date(`${to}T00:00:00Z`);
+    created.lt = new Date(`${nextDay(to)}T00:00:00+05:30`);
+  }
+  return {
+    OR: [
+      { variants: { some: { stockedSince: stocked } } },
+      { variants: { none: { stockedSince: { not: null } } }, createdAt: created },
+    ],
+  };
+}
+
 export async function listProducts(query: {
   q?: string;
   page: number;
@@ -139,6 +164,8 @@ export async function listProducts(query: {
   lowStock?: boolean;
   websiteStatus?: "NOT_LISTED" | "DRAFT" | "LIVE";
   supplierId?: number;
+  addedFrom?: string;
+  addedTo?: string;
 }) {
   const where: Prisma.ProductWhereInput = {};
   if (query.websiteStatus) where.websiteStatus = query.websiteStatus;
@@ -152,6 +179,7 @@ export async function listProducts(query: {
   if (query.categoryId) where.category = { OR: [{ id: query.categoryId }, { parentId: query.categoryId }] };
   if (query.active !== undefined) where.isActive = query.active;
   if (query.supplierId) where.supplierId = query.supplierId;
+  if (query.addedFrom || query.addedTo) where.AND = [addedBetween(query.addedFrom, query.addedTo)];
   // Website stock is the pooled number cached on ProductVariant.stock.
   if (query.lowStock) where.variants = { some: { isActive: true, stock: { lte: WEBSITE_LOW_STOCK } } };
 

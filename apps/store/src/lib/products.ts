@@ -113,7 +113,7 @@ export type ProductInput = {
   variants: VariantInput[]
 }
 
-export type ProductListParams = { q?: string; page?: number; pageSize?: number; categoryId?: number; supplierId?: number; active?: boolean }
+export type ProductListParams = { q?: string; page?: number; pageSize?: number; categoryId?: number; supplierId?: number; active?: boolean; addedFrom?: string; addedTo?: string }
 
 export type SendToWebsiteInput = { productIds: number[]; note?: string }
 
