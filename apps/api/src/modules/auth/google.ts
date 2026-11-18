@@ -26,8 +26,18 @@ export const pkceChallenge = (verifier: string) => b64url(createHash("sha256").u
 /** Only a same-site path ("/account", "/p/x?y=1"); anything else (absolute, protocol-relative, backslashes) becomes "/". */
 export function safeReturnTo(raw: unknown): string {
   if (typeof raw !== "string" || raw.length > 300) return "/";
-  if (!raw.startsWith("/") || raw.startsWith("//") || raw.includes("\\") || /[\r\n]/.test(raw)) return "/";
-  return raw;
+  // Browsers drop tabs/newlines and read "\" as "/", so "/\t/evil" would become "//evil": refuse any control or space character.
+  if (!raw.startsWith("/") || raw.startsWith("//") || raw.includes("\\") || /[\u0000- \u007f]/.test(raw)) return "/";
+  // Check the parsed form too, and return it normalised (dot-segments resolved) so what we redirect to is what we checked.
+  const base = new URL("http://shop.invalid");
+  let u: URL;
+  try {
+    u = new URL(raw, base);
+  } catch {
+    return "/";
+  }
+  if (u.origin !== base.origin || u.pathname.startsWith("//")) return "/";
+  return `${u.pathname}${u.search}${u.hash}`;
 }
 
 /** A public key from Google's JWKS (RSA: kty, n, e). */

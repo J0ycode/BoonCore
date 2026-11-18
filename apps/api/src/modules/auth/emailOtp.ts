@@ -56,16 +56,23 @@ export async function verifyEmailOtp(email: string, code: string, signedInCustom
     if (req) await prisma.emailOtp.deleteMany({ where: { id: req.id } });
     throw new HttpError(400, "Code expired or not requested. Please request a new one");
   }
+  // Every try spends an attempt atomically BEFORE the code is compared, so parallel guesses cannot exceed the limit.
+  const spent = await prisma.emailOtp.updateMany({ where: { id: req.id, attempts: { lt: EMAIL_OTP_MAX_ATTEMPTS } }, data: { attempts: { increment: 1 } } });
+  if (spent.count === 0) {
+    await prisma.emailOtp.deleteMany({ where: { id: req.id } });
+    throw new HttpError(400, "Too many wrong attempts. Please request a new code");
+  }
   if (!sameHash(req.codeHash, hashCode(email, code))) {
-    const bumped = await prisma.emailOtp.updateMany({ where: { id: req.id, attempts: { lt: EMAIL_OTP_MAX_ATTEMPTS } }, data: { attempts: { increment: 1 } } });
-    const attempts = req.attempts + 1;
-    if (bumped.count === 0 || attempts >= EMAIL_OTP_MAX_ATTEMPTS) {
+    const row = await prisma.emailOtp.findUnique({ where: { id: req.id }, select: { attempts: true } });
+    const attempts = row?.attempts ?? EMAIL_OTP_MAX_ATTEMPTS;
+    if (attempts >= EMAIL_OTP_MAX_ATTEMPTS) {
       await prisma.emailOtp.deleteMany({ where: { id: req.id } });
       throw new HttpError(400, "Too many wrong attempts. Please request a new code");
     }
     throw new HttpError(400, "Incorrect code", { attemptsLeft: EMAIL_OTP_MAX_ATTEMPTS - attempts });
   }
-  const used = await prisma.emailOtp.deleteMany({ where: { id: req.id, attempts: { lt: EMAIL_OTP_MAX_ATTEMPTS } } });
+  // Single use: only the request that deletes the row signs in.
+  const used = await prisma.emailOtp.deleteMany({ where: { id: req.id } });
   if (used.count === 0) throw new HttpError(400, "Code expired or not requested. Please request a new one");
   return customerForVerifiedEmail(email, signedInCustomerId, name);
 }

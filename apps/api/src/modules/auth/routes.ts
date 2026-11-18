@@ -110,8 +110,8 @@ authRouter.get("/google/callback", limitByIp(googleStartLimiter), async (req, re
     const status = err instanceof HttpError ? err.status : 500;
     if (status >= 500) console.error("[auth] google callback failed", err instanceof Error ? err.message : err);
     const reason = status === 409 ? "google_linked_elsewhere" : "google_failed";
-    const target = new URL(returnTo, "http://shop.invalid");
+    const target = new URL(safeReturnTo(returnTo), "http://shop.invalid");
     target.searchParams.set("login_error", reason);
-    res.redirect(302, `${target.pathname}${target.search}`);
+    res.redirect(302, target.pathname.startsWith("//") ? "/" : `${target.pathname}${target.search}`);
   }
 });

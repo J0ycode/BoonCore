@@ -7,7 +7,7 @@ import { prisma } from "../../lib/prisma.js";
 import { clearPublicCache } from "../../lib/publicCache.js";
 import { resetServiceSettingsCache } from "../../lib/serviceSettings.js";
 import { cleanupTestCustomers, loginCustomer, testPhone } from "../../test/helpers.js";
-import { EMAIL_OTP_MAX_ATTEMPTS } from "./emailOtp.js";
+import { EMAIL_OTP_MAX_ATTEMPTS, verifyEmailOtp } from "./emailOtp.js";
 import { googleApi, pkceChallenge, resetJwksCache, safeReturnTo, sha256, verifyIdToken } from "./google.js";
 import { emailOtpEmailLimiter, emailOtpIpLimiter, googleStartLimiter, otpIpLimiter, otpPhoneLimiter, verifyIpLimiter } from "./routes.js";
 
@@ -91,7 +91,10 @@ describe("Google ID token checks", () => {
 
   it("only allows same-site return paths", () => {
     expect(safeReturnTo("/account?x=1")).toBe("/account?x=1");
-    for (const evil of ["//evil.example", "https://evil.example", "/\\evil", "javascript:alert(1)", 42]) expect(safeReturnTo(evil)).toBe("/");
+    for (const evil of ["//evil.example", "https://evil.example", "/\\evil", "javascript:alert(1)", 42, "/\t/evil.example", "/\n/evil.example", "/ /evil.example"]) {
+      expect(safeReturnTo(evil)).toBe("/");
+    }
+    expect(safeReturnTo("/a/../account")).toBe("/account");
   });
 });
 
@@ -219,6 +222,19 @@ describe("email code sign-in", () => {
     emailOtpIpLimiter.reset();
     for (let i = 0; i < 20; i++) await request(app).post("/api/auth/email/request").send({ email: `ip${i}${DOMAIN}` }).expect(202);
     await request(app).post("/api/auth/email/request").send({ email: "ip-last" + DOMAIN }).expect(429);
+  });
+
+  it("spends an attempt before comparing, so parallel guesses cannot pass the limit", async () => {
+    const email = "race" + DOMAIN;
+    await request(app).post("/api/auth/email/request").send({ email }).expect(202);
+    const code = codeFrom(sent[0]);
+    const wrong = code === "000000" ? "111111" : "000000";
+    const guesses = Array.from({ length: 12 }, () => verifyEmailOtp(email, wrong, null).catch((e: unknown) => e));
+    await Promise.all(guesses);
+    const row = await prisma.emailOtp.findFirst({ where: { email } });
+    expect(row === null || row.attempts <= EMAIL_OTP_MAX_ATTEMPTS).toBe(true);
+    // The budget is used up: the right code no longer signs in.
+    await expect(verifyEmailOtp(email, code, null)).rejects.toThrow();
   });
 
   it("drops verification when the customer edits their email", async () => {

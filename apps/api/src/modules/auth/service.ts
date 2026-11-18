@@ -58,22 +58,28 @@ export async function verifyOtp(phone: string, otp: string, signedInCustomerId: 
     throw new HttpError(400, "OTP expired or not requested. Please request a new one");
   }
 
+  // Every try spends an attempt atomically BEFORE the comparison, so concurrent guesses cannot exceed the budget.
+  const spent = await prisma.otpRequest.updateMany({
+    where: { id: req.id, attempts: { lt: OTP_MAX_ATTEMPTS } },
+    data: { attempts: { increment: 1 } },
+  });
+  if (spent.count === 0) {
+    await prisma.otpRequest.deleteMany({ where: { id: req.id } });
+    throw new HttpError(400, "Too many wrong attempts. Please request a new OTP");
+  }
+
   if (!otpEquals(req.otp, otp)) {
-    // Conditional increment so concurrent guesses cannot exceed the attempt budget.
-    const bumped = await prisma.otpRequest.updateMany({
-      where: { id: req.id, attempts: { lt: OTP_MAX_ATTEMPTS } },
-      data: { attempts: { increment: 1 } },
-    });
-    const attempts = req.attempts + 1;
-    if (bumped.count === 0 || attempts >= OTP_MAX_ATTEMPTS) {
+    const row = await prisma.otpRequest.findUnique({ where: { id: req.id }, select: { attempts: true } });
+    const attempts = row?.attempts ?? OTP_MAX_ATTEMPTS;
+    if (attempts >= OTP_MAX_ATTEMPTS) {
       await prisma.otpRequest.deleteMany({ where: { id: req.id } });
       throw new HttpError(400, "Too many wrong attempts. Please request a new OTP");
     }
     throw new HttpError(400, "Incorrect OTP", { attemptsLeft: OTP_MAX_ATTEMPTS - attempts });
   }
 
-  // Deleting first makes the OTP single-use even under concurrent verifies.
-  const used = await prisma.otpRequest.deleteMany({ where: { id: req.id, attempts: { lt: OTP_MAX_ATTEMPTS } } });
+  // Deleting makes the OTP single-use even under concurrent verifies: only the request that deletes the row signs in.
+  const used = await prisma.otpRequest.deleteMany({ where: { id: req.id } });
   if (used.count === 0) throw new HttpError(400, "OTP expired or not requested. Please request a new one");
 
   // A signed-in account without a phone (made by Google or an email code) takes the proven phone, unless another
