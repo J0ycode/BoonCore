@@ -15,6 +15,9 @@ export type OrderListItem = {
   createdAt: string
   paidAt: string | null
   itemCount: number
+  /** POS bills only: the cashier and the staff member who helped. Online orders have null for both. */
+  cashierName: string | null
+  assistedByName: string | null
 }
 
 export type OrderPage = { items: OrderListItem[]; total: number; page: number; pageSize: number }
@@ -61,6 +64,9 @@ export type MessageLog = {
 export type Order = {
   id: number
   orderNo: string
+  /** POS bills only: the cashier and the staff member who helped. Online orders have null for both. */
+  cashierName: string | null
+  assistedByName: string | null
   status: OrderStatus
   channel: OrderChannel
   shipName: string

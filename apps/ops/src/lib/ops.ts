@@ -95,6 +95,9 @@ export type CustomerDetail = {
     total: number
     createdAt: string
     itemCount: number
+    /** POS bills only: the cashier and the staff member who helped. Online orders have null for both. */
+    cashierName: string | null
+    assistedByName: string | null
   }[]
 }
 

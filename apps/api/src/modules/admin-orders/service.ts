@@ -57,12 +57,19 @@ export async function listOrders(query: z.infer<typeof listQuery>) {
         total: true,
         createdAt: true,
         paidAt: true,
+        posSale: { select: { cashierName: true, assistedByName: true } },
         _count: { select: { items: true } },
       },
     }),
     prisma.order.count({ where }),
   ]);
-  const items = rows.map(({ _count, ...o }) => ({ ...o, itemCount: _count.items }));
+  // Online orders have no POS sale, so both names are null and the list shows a dash.
+  const items = rows.map(({ _count, posSale, ...o }) => ({
+    ...o,
+    itemCount: _count.items,
+    cashierName: posSale?.cashierName ?? null,
+    assistedByName: posSale?.assistedByName ?? null,
+  }));
   return { items, total, page, pageSize };
 }
 
@@ -89,14 +96,17 @@ const detailInclude = {
     select: { id: true, amount: true, reason: true, status: true, method: true, reference: true, doneAt: true, createdAt: true },
   },
   messageLogs: { orderBy: { sentAt: "desc" }, include: { user: { select: { name: true } } } },
+  posSale: { select: { cashierName: true, assistedByName: true } },
 } satisfies Prisma.OrderInclude;
 
 export async function getOrder(orderNo: string) {
   const order = await prisma.order.findUnique({ where: { orderNo }, include: detailInclude });
   if (!order) throw new HttpError(404, "Order not found");
-  const { messageLogs, ...rest } = order;
+  const { messageLogs, posSale, ...rest } = order;
   return {
     ...rest,
+    cashierName: posSale?.cashierName ?? null,
+    assistedByName: posSale?.assistedByName ?? null,
     nextStatuses: NEXT_STATUSES[order.status] ?? [],
     messageLogs: messageLogs.map(({ user, ...log }) => ({ ...log, userName: user?.name ?? null })),
   };

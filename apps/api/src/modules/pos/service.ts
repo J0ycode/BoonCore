@@ -110,6 +110,22 @@ export async function verifyApprover({ username, password }: Approval): Promise<
   return { id: user.id, name: user.name };
 }
 
+/** Test logins and their sandbox accounts never appear as helpers on a real bill. */
+const assistableStaff = { active: true, role: { not: "TEST" }, NOT: { username: { startsWith: "test-sandbox-" } } } satisfies Prisma.UserWhereInput;
+
+/** The till's "Assisted by" choices: every active staff account. */
+export async function staffOptions() {
+  return prisma.user.findMany({ where: assistableStaff, orderBy: { name: "asc" }, select: { id: true, name: true, role: true } });
+}
+
+/** Resolves the picked helper inside the sale's transaction, so the name snapshot matches the account at billing time. */
+async function resolveAssistant(tx: Tx, id: number | null | undefined) {
+  if (!id) return null;
+  const user = await tx.user.findFirst({ where: { id, ...assistableStaff }, select: { id: true, name: true } });
+  if (!user) throw new HttpError(400, "Assisted by must be an active staff member");
+  return user;
+}
+
 // ---- Shops, products, customers ----
 
 /** `ids` limits the list to those shops; null lists every active shop. */
@@ -278,6 +294,7 @@ async function saleInTx(
   creditAvailable = 0,
 ) {
   const shop = await requireShop(tx, body.locationId);
+  const assistant = await resolveAssistant(tx, body.assistedById);
   const settings = await posSettings(tx);
   const ids = [...new Set(body.lines.map((l) => l.variantId))];
   const variants = await tx.productVariant.findMany({
@@ -389,6 +406,8 @@ async function saleInTx(
           exchangeCredit: credit,
           approverId: approvedBy?.id ?? null,
           approverName: approvedBy?.name ?? null,
+          assistedById: assistant?.id ?? null,
+          assistedByName: assistant?.name ?? null,
         },
       },
     },
@@ -458,6 +477,7 @@ function toReceipt(order: ReceiptOrder, brand: string, exchangedFrom: string | n
     returnBy: lastReturnDay(order.createdAt),
     shop: sale.location,
     cashierName: sale.cashierName,
+    assistedByName: sale.assistedByName,
     approverName: sale.approverName,
     customer: walkIn ? null : order.customer,
     items: order.items.map((i) => ({
@@ -557,6 +577,7 @@ export async function listSales({ locationId, day, q, method, returned }: SalesQ
       customer: { select: { name: true, phone: true } },
       payments: { select: { method: true, amount: true } },
       posReturns: { select: { refundAmount: true } },
+      posSale: { select: { cashierName: true, assistedByName: true } },
       _count: { select: { items: true } },
     },
   });
@@ -565,6 +586,8 @@ export async function listSales({ locationId, day, q, method, returned }: SalesQ
       orderNo: o.orderNo,
       createdAt: o.createdAt,
       total: o.total,
+      cashierName: o.posSale?.cashierName ?? null,
+      assistedByName: o.posSale?.assistedByName ?? null,
       itemCount: o._count.items,
       customer: o.customer.phone === WALK_IN_PHONE ? null : o.customer,
       methods: [...new Set(o.payments.map((p) => p.method).filter((m) => m !== null))],

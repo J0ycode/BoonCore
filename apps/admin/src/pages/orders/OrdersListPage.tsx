@@ -164,6 +164,8 @@ export function OrdersListPage() {
               },
               { id: 'status', header: 'Status', cell: (o) => <OrderStatusBadge status={o.status} /> },
               { id: 'channel', header: 'Channel', cell: (o) => (o.channel === 'POS' ? 'In store' : 'Online') },
+              { id: 'billedBy', header: 'Billed by', cell: (o) => o.cashierName ?? '—' },
+              { id: 'assistedBy', header: 'Assisted by', cell: (o) => o.assistedByName ?? '—' },
               { id: 'items', header: 'Items', numeric: true, cell: (o) => o.itemCount },
               { id: 'total', header: 'Total', numeric: true, cell: (o) => formatPaise(o.total) },
             ]}

@@ -117,11 +117,14 @@ export function SalesPage() {
               { id: 'time', header: 'Time', cell: (s) => formatIstTime(s.createdAt) },
               { id: 'customer', header: 'Customer', cell: customerText },
               { id: 'method', header: 'Paid by', cell: (s) => s.methods.map(methodLabel).join(' + ') },
+              { id: 'billedBy', header: 'Billed by', cell: (s) => s.cashierName ?? '—' },
+              { id: 'assistedBy', header: 'Assisted by', cell: (s) => s.assistedByName ?? '—' },
               { id: 'total', header: 'Total', numeric: true, cell: total },
             ]}
             card={{
               primary: (s) => s.orderNo,
-              secondary: (s) => `${formatIstTime(s.createdAt)} · ${customerText(s)} · ${s.methods.map(methodLabel).join(' + ')}`,
+              secondary: (s) =>
+                `${formatIstTime(s.createdAt)} · ${customerText(s)} · ${s.methods.map(methodLabel).join(' + ')} · Billed by ${s.cashierName ?? '—'} · Assisted by ${s.assistedByName ?? '—'}`,
               trailing: total,
             }}
             rowActions={(s) => (

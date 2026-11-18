@@ -70,6 +70,8 @@ export function CustomerDetailPage() {
                     { id: 'date', header: 'Date', cell: (o) => formatDateTime(o.createdAt) },
                     { id: 'channel', header: 'Channel', cell: (o) => channelLabel(o.channel) },
                     { id: 'status', header: 'Status', cell: (o) => <StatusBadge status={o.status} /> },
+                    { id: 'billedBy', header: 'Billed by', cell: (o) => o.cashierName ?? '—' },
+                    { id: 'assistedBy', header: 'Assisted by', cell: (o) => o.assistedByName ?? '—' },
                     { id: 'items', header: 'Items', numeric: true, cell: (o) => o.itemCount },
                     { id: 'total', header: 'Total', numeric: true, cell: (o) => formatPaise(o.total) },
                   ]}

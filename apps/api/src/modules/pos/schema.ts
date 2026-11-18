@@ -53,6 +53,8 @@ export const saleBody = z.object({
   /** Cash handed over; must cover the cash payment. The difference is the change. */
   cashTendered: paise.optional(),
   approval: approval.optional(),
+  /** Staff member who helped the customer, picked on the till. Checked server-side: active and not a TEST login. */
+  assistedById: positiveId.nullish(),
 });
 
 export const returnBody = z.object({

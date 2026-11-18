@@ -41,7 +41,8 @@ export function Receipt({ data, printable = true }: { data: ReceiptData; printab
       <dl className="mt-2 border-t border-dashed border-ink/60 pt-2">
         <Row label="Bill" value={data.orderNo} />
         <Row label="Date" value={formatIst(data.createdAt)} />
-        <Row label="Cashier" value={data.cashierName} />
+        <Row label="Billed by" value={data.cashierName} />
+        <Row label="Assisted by" value={data.assistedByName ?? '—'} />
         {data.approverName && <Row label="Approved by" value={data.approverName} />}
         {data.customer && <Row label="Customer" value={`${data.customer.name} ${data.customer.phone.slice(-10)}`} />}
       </dl>

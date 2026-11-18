@@ -45,6 +45,8 @@ export type SaleInput = {
   payments: { method: PaymentMethod; amount: number; reference?: string }[]
   cashTendered?: number
   approval?: Approval
+  /** Staff member who helped the customer; omitted when the cashier billed alone. */
+  assistedById?: number
 }
 
 /** DAMAGED stays readable on old returns; new returns take back unused, undamaged items only (RESTOCK). */
@@ -68,6 +70,7 @@ export type Receipt = {
   returnBy: string
   shop: Shop
   cashierName: string
+  assistedByName: string | null
   approverName: string | null
   customer: { name: string; phone: string } | null
   items: { id: number; productName: string; variantLabel: string; sku: string; price: number; mrp: number; qty: number; returnedQty: number }[]
@@ -100,6 +103,8 @@ export type SaleRow = {
   customer: { name: string; phone: string } | null
   methods: PaymentMethod[]
   refunded: number
+  cashierName: string | null
+  assistedByName: string | null
 }
 
 export type DayTotals = {
@@ -207,6 +212,9 @@ export const searchProducts = (locationId: number, q: string) =>
 
 export const findCustomer = async (phone: string) =>
   (await request<{ customer: Customer | null }>('GET', `/pos/customers?${qs({ phone })}`)).customer
+
+export type StaffOption = { id: number; name: string; role: string }
+export const fetchStaffOptions = async () => (await request<{ items: StaffOption[] }>('GET', '/pos/staff-options')).items
 
 export const createSale = (input: SaleInput) => request<SaleResult>('POST', '/pos/sales', input)
 

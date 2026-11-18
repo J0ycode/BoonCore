@@ -116,6 +116,7 @@ export async function getCustomer(id: number) {
           discount: true,
           total: true,
           createdAt: true,
+          posSale: { select: { cashierName: true, assistedByName: true } },
           _count: { select: { items: true } },
         },
       },
@@ -134,7 +135,12 @@ export async function getCustomer(id: number) {
     addresses,
     notes,
     channelTotals,
-    orders: orders.map(({ _count, ...o }) => ({ ...o, itemCount: _count.items })),
+    orders: orders.map(({ _count, posSale, ...o }) => ({
+      ...o,
+      itemCount: _count.items,
+      cashierName: posSale?.cashierName ?? null,
+      assistedByName: posSale?.assistedByName ?? null,
+    })),
   };
 }
 

@@ -53,6 +53,10 @@ posRouter.get("/shops", async (req, res) => {
   res.json({ items: await pos.listShops(await allowedLocationIds(req.staff!)) });
 });
 
+posRouter.get("/staff-options", async (_req, res) => {
+  res.json({ items: await pos.staffOptions() });
+});
+
 posRouter.use("/access-requests", posAccessRouter);
 
 posRouter.get("/settings", async (_req, res) => {

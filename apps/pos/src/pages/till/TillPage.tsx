@@ -39,6 +39,7 @@ import {
 } from '../../lib/pos.ts'
 import { SHORTCUT_HELP, shortcutFor, type FocusContext, type TillAction } from '../../lib/shortcuts.ts'
 import { OpeningFloat } from '../day/OpeningFloat.tsx'
+import { AssistedBy, readAssistedBy, saveAssistedBy, staffOptionsQuery } from './AssistedBy.tsx'
 import { BillGrid } from './BillGrid.tsx'
 import { CashDrawerDialog } from './CashDrawer.tsx'
 import { cleanPhone, CustomerBox, phoneValid } from './CustomerBox.tsx'
@@ -121,6 +122,14 @@ export function TillPage() {
   const [refundMethod, setRefundMethod] = useState<PaymentMethod>('CASH')
   const [refundRef, setRefundRef] = useState('')
 
+  const [assistedBy, setAssistedByState] = useState(readAssistedBy)
+  const setAssistedBy = (id: number | null) => {
+    setAssistedByState(id)
+    saveAssistedBy(id)
+  }
+  // A remembered pick whose account has since gone inactive is dropped rather than sent (the API would refuse it).
+  const staffOptions = useQuery(staffOptionsQuery)
+  const assistedById = staffOptions.data?.some((s) => s.id === assistedBy) ? (assistedBy ?? undefined) : undefined
   const settingsQuery = useQuery({ queryKey: settingsQueryKey, queryFn: fetchSettings, staleTime: 60_000 })
   const settings = settingsQuery.data?.settings
   const today = todayIst()
@@ -272,6 +281,7 @@ export function TillPage() {
     payments: settlement.payments,
     cashTendered: settlement.cashTendered,
     approval,
+    assistedById,
   })
 
   const complete = useMutation({
@@ -303,6 +313,7 @@ export function TillPage() {
       setLastOrderNo(result.orderNo)
       store.saveLastOrderNo(result.orderNo)
       clearBill()
+      setAssistedBy(null)
       setReturnMode(false)
       setDialog(null)
       queryClient.invalidateQueries({ queryKey: ['pos'] })
@@ -535,6 +546,7 @@ export function TillPage() {
           ) : (
             <>
               <CustomerBox phone={phone} name={customerName} onPhone={setPhone} onName={setCustomerName} phoneRef={phoneRef} />
+              <AssistedBy value={assistedById ?? null} onChange={setAssistedBy} />
               <SummaryPanel
                 totals={totals}
                 settings={settings}
