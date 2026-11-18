@@ -69,6 +69,24 @@ describe("TEST role", () => {
     await sandbox.location.deleteMany({ where: { code: "TMODE-SHOP" } });
   }, 120_000);
 
+  it("keeps an image upload (multer callback) in the test copy", async () => {
+    const category = await sandbox.category.upsert({ where: { slug: "tmode-cat" }, create: { name: "tmode Cat", slug: "tmode-cat" }, update: {} });
+    const product = await sandbox.product.create({
+      data: { name: "tmode Upload", slug: `tmode-upload-${Date.now()}`, description: "t", price: 100, mrp: 100, categoryId: category.id },
+    });
+    const png = Buffer.from(
+      "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000970485973000003e8000003e801b57b526b0000000d494441540899636060606000000005000187a14ed40000000049454e44ae426082",
+      "hex",
+    );
+    const { agent } = await login({ username: "tmode-tester", testRole: "OWNER" });
+    const res = await agent.post(`/api/admin/products/${product.id}/images`).attach("images", png, { filename: "a.png", contentType: "image/png" });
+    expect(res.status).toBeLessThan(300);
+    const saved = await sandbox.productImage.findMany({ where: { productId: product.id } });
+    expect(saved).toHaveLength(1);
+    expect(await prisma.productImage.count({ where: { url: saved[0].url } })).toBe(0);
+    await sandbox.product.delete({ where: { id: product.id } });
+  }, 120_000);
+
   it("keeps the vault, service settings and test-copy reset out of test mode", async () => {
     const { agent } = await login({ username: "tmode-tester", testRole: "DEVELOPER" });
     expect((await agent.get("/api/admin/ops/vault")).status).toBe(403);

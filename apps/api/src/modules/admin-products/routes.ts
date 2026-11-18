@@ -1,5 +1,6 @@
 import { Router, type RequestHandler } from "express";
 import multer from "multer";
+import { keepDbContext, lostTestContext } from "../../lib/prisma.js";
 import { audit } from "../../lib/audit.js";
 import { HttpError } from "../../middleware/error.js";
 import { acceptBody, acceptSubmission, listPending, pipelineCounts, rejectBody, rejectSubmission } from "./pipeline.js";
@@ -37,7 +38,8 @@ const upload = multer({
 
 /** Runs multer and turns its errors into 4xx responses with a readable message. */
 const receiveImages: RequestHandler = (req, res, next) => {
-  upload(req, res, (err: unknown) => {
+  upload(req, res, keepDbContext((err: unknown) => {
+    if (lostTestContext(res.locals)) return next(new HttpError(500, "Test mode was lost during the upload. Nothing was saved."));
     if (!err) return next();
     if (err instanceof multer.MulterError) {
       if (err.code === "LIMIT_FILE_SIZE") return next(new HttpError(413, "Each image must be 5 MB or smaller"));
@@ -47,7 +49,7 @@ const receiveImages: RequestHandler = (req, res, next) => {
       return next(new HttpError(400, "Invalid upload"));
     }
     next(err);
-  });
+  }));
 };
 
 /** Mounted at /api/admin/products behind requireStaff (see app.ts). Contract: docs/contracts/phase4-5.md. */

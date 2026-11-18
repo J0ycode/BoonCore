@@ -1,5 +1,6 @@
 import { Router, type RequestHandler } from "express";
 import multer from "multer";
+import { keepDbContext, lostTestContext } from "../../lib/prisma.js";
 import { cached } from "../../lib/publicCache.js";
 import { HttpError } from "../../middleware/error.js";
 import { bannerBody, idParam, orderBody, pageBody, postBody, postListQuery, sectionBody, slugParam } from "./schema.js";
@@ -12,14 +13,15 @@ const upload = multer({
 
 /** Runs multer and turns its errors into 4xx responses with a readable message. */
 const receiveImage: RequestHandler = (req, res, next) => {
-  upload(req, res, (err: unknown) => {
+  upload(req, res, keepDbContext((err: unknown) => {
+    if (lostTestContext(res.locals)) return next(new HttpError(500, "Test mode was lost during the upload. Nothing was saved."));
     if (!err) return next();
     if (err instanceof multer.MulterError) {
       if (err.code === "LIMIT_FILE_SIZE") return next(new HttpError(413, "The image must be 5 MB or smaller"));
       return next(new HttpError(400, 'Upload one image in the "image" field'));
     }
     next(err);
-  });
+  }));
 };
 
 const id = (params: unknown) => idParam.parse(params).id;

@@ -1,7 +1,7 @@
 import { type RequestHandler, Router } from "express";
 import multer from "multer";
 import { audit } from "../../lib/audit.js";
-import { prisma } from "../../lib/prisma.js";
+import { prisma, keepDbContext, lostTestContext } from "../../lib/prisma.js";
 import { HttpError } from "../../middleware/error.js";
 import { filesOf, MAX_BILL_BYTES, MAX_BILL_FILES, readBillFile } from "./files.js";
 import {
@@ -49,7 +49,8 @@ const upload = multer({
 
 /** Runs multer and turns its errors into 4xx responses with a readable message. */
 const receiveFiles: RequestHandler = (req, res, next) => {
-  upload(req, res, (err: unknown) => {
+  upload(req, res, keepDbContext((err: unknown) => {
+    if (lostTestContext(res.locals)) return next(new HttpError(500, "Test mode was lost during the upload. Nothing was saved."));
     if (!err) return next();
     if (err instanceof multer.MulterError) {
       if (err.code === "LIMIT_FILE_SIZE") return next(new HttpError(413, "Each page must be 15 MB or smaller"));
@@ -59,7 +60,7 @@ const receiveFiles: RequestHandler = (req, res, next) => {
       return next(new HttpError(400, "Invalid upload"));
     }
     next(err);
-  });
+  }));
 };
 
 /**
