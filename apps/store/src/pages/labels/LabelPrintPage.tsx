@@ -7,7 +7,7 @@ const PRINT_CSS = `
 html, body { margin: 0; padding: 0; background: #fff; }
 .label-print-sheet { width: 210mm; height: 297mm; overflow: hidden; break-after: page; }
 .label-print-sheet:last-child { break-after: auto; }
-@media screen { body { background: #e5e7eb; } .label-print-sheet { margin: 8mm auto; box-shadow: 0 1px 4px rgb(0 0 0 / 0.2); } }
+@media screen { body { background: #e5e7eb; color: #111318; } .label-print-sheet { margin: 8mm auto; box-shadow: 0 1px 4px rgb(0 0 0 / 0.2); } }
 @media print { .label-print-toolbar { display: none; } }
 `
 

@@ -277,7 +277,7 @@ export function ImportStockPage() {
                 accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                 onChange={(e) => void onFile(e)}
                 disabled={commit.isPending || reading}
-                className="text-sm file:mr-3 file:min-h-11 file:rounded-md file:border file:border-line-strong file:bg-white file:px-3 file:font-medium focus-visible:outline-2 sm:file:min-h-9"
+                className="text-sm file:mr-3 file:min-h-11 file:rounded-md file:border file:border-line-strong file:bg-surface file:px-3 file:font-medium focus-visible:outline-2 sm:file:min-h-9"
               />
               <p className="text-xs text-ink/60">
                 Up to {n(MAX_ROWS)} rows and {MAX_FILE_BYTES / 1024 / 1024} MB. Name, qty and MRP (or selling price) are required. A title row

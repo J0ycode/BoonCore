@@ -34,7 +34,7 @@ function Clock() {
 }
 
 const actionClass =
-  'inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-line-strong bg-white px-3 text-sm font-medium text-ink shadow-card hover:bg-mist aria-pressed:border-night aria-pressed:bg-night aria-pressed:text-white'
+  'inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-sm font-medium text-ink shadow-card hover:bg-mist aria-pressed:border-night aria-pressed:bg-night aria-pressed:text-on-night'
 
 /**
  * The till's own toolbar inside the page (the app menu, bell, shift and account live in the shared shell):

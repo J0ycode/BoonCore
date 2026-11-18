@@ -26,7 +26,7 @@ export function NoAppAccess({ name }: { name: string }) {
 /** Shown inside the layout when the signed-in role cannot use the page at this URL. */
 export function NoPageAccess() {
   return (
-    <div className="mx-auto flex max-w-6xl flex-col items-center rounded-xl border border-line bg-white px-6 py-12 text-center shadow-card">
+    <div className="mx-auto flex max-w-6xl flex-col items-center rounded-xl border border-line bg-surface px-6 py-12 text-center shadow-card">
       <span className="mb-4 inline-flex size-12 items-center justify-center rounded-full bg-mist text-ink/50" aria-hidden="true">
         <Icon name="key" className="size-6" />
       </span>

@@ -6,6 +6,7 @@ import { PageSkeleton } from './lazyPage.tsx'
 import { useDismiss } from './Menu.tsx'
 import { activeNavItem, badgeLabel, formatBadge, itemCount, moreCount, shellTitle, type BadgeCounts, type ShellNavItem, type ShellNavSection } from './nav.ts'
 import { NotificationSwitches, NotificationsBell, NotificationsPrompt } from './SecurityAlerts.tsx'
+import { ThemeSwitcher } from './ThemeSwitcher.tsx'
 import type { NotificationAudience } from './securityAlerts.ts'
 
 export type { ShellNavItem, ShellNavSection } from './nav.ts'
@@ -56,7 +57,8 @@ const RAIL_KEY = 'boon.shell.rail'
 function Brand({ appName, onNavigate, iconOnly }: { appName: string; onNavigate?: () => void; iconOnly?: boolean }) {
   return (
     <Link to="/" onClick={onNavigate} aria-label={iconOnly ? `Boon Baby ${appName}, home` : undefined} className="flex min-w-0 items-center gap-2.5 rounded-lg">
-      <img src="/brand/logo-dark.png" alt={iconOnly ? '' : 'Boon Baby'} className={`h-8 shrink-0 ${iconOnly ? 'w-9 object-cover object-left' : 'w-auto'}`} />
+      <img src="/brand/logo-dark.png" alt={iconOnly ? '' : 'Boon Baby'} className={`h-8 shrink-0 dark:hidden ${iconOnly ? 'w-9 object-cover object-left' : 'w-auto'}`} />
+      <img src="/brand/logo-full.png" alt={iconOnly ? '' : 'Boon Baby'} className={`hidden h-8 shrink-0 dark:block ${iconOnly ? 'w-9 object-cover object-left' : 'w-auto'}`} />
       {!iconOnly && <span className="min-w-0 border-l border-line pl-2.5 text-[13px] leading-tight font-semibold text-balance text-ink/70">{appName}</span>}
     </Link>
   )
@@ -66,7 +68,7 @@ function Brand({ appName, onNavigate, iconOnly }: { appName: string; onNavigate?
 function CountPill({ count, dot, className = '' }: { count: number; dot?: boolean; className?: string }) {
   const text = formatBadge(count)
   if (!text) return null
-  if (dot) return <span aria-hidden="true" className={`size-2.5 rounded-full bg-tangerine ring-2 ring-white ${className}`} />
+  if (dot) return <span aria-hidden="true" className={`size-2.5 rounded-full bg-tangerine ring-2 ring-surface ${className}`} />
   return (
     <span aria-hidden="true" className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-critical-fill px-1.5 text-[11px] leading-none font-semibold text-white tabular-nums ${className}`}>
       {text}
@@ -149,7 +151,7 @@ function UserMenu({ user, onLogout, loggingOut, accountTo, notifications }: { us
         onClick={() => setOpen((v) => !v)}
         className="flex min-h-11 items-center gap-2 rounded-lg px-1 text-left hover:bg-mist"
       >
-        <span aria-hidden="true" className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-night text-xs font-semibold text-white">
+        <span aria-hidden="true" className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-night text-xs font-semibold text-on-night">
           {initials(user.name)}
         </span>
         <span className="hidden min-w-0 lg:block">
@@ -159,7 +161,7 @@ function UserMenu({ user, onLogout, loggingOut, accountTo, notifications }: { us
         <span className="sr-only lg:hidden">Account: {user.name}</span>
         <Icon name="chevronDown" className="hidden size-4 text-ink/60 sm:block" />
       </button>
-      <div id={menuId} hidden={!open} className="absolute right-0 z-40 mt-1.5 w-64 max-w-[calc(100vw-1.5rem)] rounded-xl border border-line bg-white p-1.5 shadow-pop">
+      <div id={menuId} hidden={!open} className="absolute right-0 z-40 mt-1.5 w-64 max-w-[calc(100vw-1.5rem)] rounded-xl border border-line bg-surface p-1.5 shadow-pop">
         <div className="border-b border-line px-3 pt-1.5 pb-2.5">
           <p className="text-xs text-ink/60">Signed in as</p>
           <p className="truncate text-sm font-semibold">{user.name}</p>
@@ -177,6 +179,9 @@ function UserMenu({ user, onLogout, loggingOut, accountTo, notifications }: { us
               <NotificationSwitches audience={notifications} className={itemClass} />
             </li>
           )}
+          <li className="my-1 border-y border-line px-3 py-2.5">
+            <ThemeSwitcher />
+          </li>
           <li>
             <button type="button" className={itemClass} onClick={onLogout} disabled={loggingOut}>
               {loggingOut ? <Spinner /> : <Icon name="logout" className="size-4 text-ink/60" />}
@@ -195,7 +200,7 @@ export function TabBar({ tabs, sections, activeTo, badges, onMore, navLabel }: {
   const inMore = activeTo !== undefined && !tabs.some((t) => t.to === activeTo)
   const cell = 'relative flex min-h-[var(--spacing-tabbar)] flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium'
   return (
-    <nav aria-label={`${navLabel} shortcuts`} className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden print:hidden">
+    <nav aria-label={`${navLabel} shortcuts`} className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden print:hidden">
       <ul className="mx-auto flex max-w-lg">
         {tabs.map((item) => {
           const active = item.to === activeTo
@@ -256,7 +261,7 @@ export function AppShell({ appName, navLabel, sections, tabs = [], badges, user,
 
   return (
     <div className="flex min-h-dvh" style={hasTabs ? ({ '--shell-tabbar': 'calc(var(--spacing-tabbar) + env(safe-area-inset-bottom))' } as CSSProperties) : undefined}>
-      <a href="#main" className="sr-only rounded-lg bg-white px-3 py-2 font-medium shadow-pop focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50">
+      <a href="#main" className="sr-only rounded-lg bg-surface px-3 py-2 font-medium shadow-pop focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50">
         Skip to content
       </a>
 
@@ -304,7 +309,7 @@ export function AppShell({ appName, navLabel, sections, tabs = [], badges, user,
         onClick={(e) => {
           if (e.target === e.currentTarget) closeDrawer()
         }}
-        className="m-0 h-dvh max-h-none w-80 max-w-[86vw] border-r border-line bg-white p-0 text-ink shadow-pop backdrop:bg-ink/45 open:animate-drawer-in md:hidden print:hidden"
+        className="m-0 h-dvh max-h-none w-80 max-w-[86vw] border-r border-line bg-surface p-0 text-ink shadow-pop backdrop:bg-black/50 open:animate-drawer-in md:hidden print:hidden"
       >
         <div className="flex h-full flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]">
           <div className="flex items-center justify-between gap-2 border-b border-line py-2 pr-2 pl-4">
@@ -317,11 +322,12 @@ export function AppShell({ appName, navLabel, sections, tabs = [], badges, user,
           <nav aria-label={navLabel} className="flex-1 overflow-y-auto overscroll-contain p-3">
             <NavList sections={sections} activeTo={activeTo} badges={badges} mode="drawer" onNavigate={closeDrawer} />
           </nav>
+          <ThemeSwitcher className="shrink-0 border-t border-line px-4 py-3" />
         </div>
       </dialog>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className={`sticky top-0 z-30 flex items-center gap-1.5 border-b border-line bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur print:hidden ${compact ? 'min-h-12 px-2 sm:px-3' : 'min-h-14 px-2 sm:px-4 lg:px-6'}`}>
+        <header className={`sticky top-0 z-30 flex items-center gap-1.5 border-b border-line bg-surface/95 pt-[env(safe-area-inset-top)] backdrop-blur print:hidden ${compact ? 'min-h-12 px-2 sm:px-3' : 'min-h-14 px-2 sm:px-4 lg:px-6'}`}>
           {backTo ? (
             <Link to={backTo} aria-label={`Back to ${title}`} className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-ink/80 hover:bg-mist md:hidden">
               <Icon name="back" />
@@ -407,10 +413,11 @@ export function AuthLayout({ appName, title, children }: { appName: string; titl
     <main id="main" className="flex min-h-screen items-center justify-center px-4 py-10">
       <div className="w-full max-w-sm">
         <div className="mb-6 flex flex-col items-center text-center">
-          <img src="/brand/logo-dark.png" alt="Boon Baby" className="h-12 w-auto" />
+          <img src="/brand/logo-dark.png" alt="Boon Baby" className="h-12 w-auto dark:hidden" />
+          <img src="/brand/logo-full.png" alt="Boon Baby" className="hidden h-12 w-auto dark:block" />
           <p className="mt-3 text-xs font-semibold tracking-wide text-ink/60 uppercase">{appName}</p>
         </div>
-        <div className="rounded-xl border border-line bg-white p-6 shadow-card sm:p-8">
+        <div className="rounded-xl border border-line bg-surface p-6 shadow-card sm:p-8">
           <h1 className="text-center text-xl font-semibold">{title}</h1>
           <div className="mt-6">{children}</div>
         </div>

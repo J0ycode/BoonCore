@@ -30,7 +30,7 @@ type Line = { item: LabelItem; quantity: number }
 
 const canEditLayout = (user: StaffUser) => user.role === 'OWNER' || user.role === 'DEVELOPER'
 const PREVIEW_SHEETS = 3
-const cellInput = 'w-20 rounded-md border border-line-strong bg-white px-2 py-1 text-sm tabular-nums'
+const cellInput = 'w-20 rounded-md border border-line-strong bg-surface px-2 py-1 text-sm tabular-nums'
 
 /** ?variants=1,2 (from a product), ?bill=7 (from a verified purchase bill) or ?import=3 (from a stock import) prefill the sizes to print. */
 function usePrefill(locationId: number | undefined) {
@@ -191,7 +191,7 @@ function LabelsWorkspace({
               <label className="min-w-48 flex-1 text-sm font-medium">
                 Scan or search
                 <input
-                  className="mt-1 w-full rounded-md border border-line-strong bg-white px-3 py-2 text-sm"
+                  className="mt-1 w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-sm"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Barcode, SKU or product name"
@@ -228,7 +228,7 @@ function LabelsWorkspace({
             <div className="mt-4 flex flex-wrap items-end gap-3">
               <label className="text-sm font-medium">
                 Stock at
-                <select className="mt-1 block rounded-md border border-line-strong bg-white px-2 py-2 text-sm" value={locationId} onChange={(e) => setLocationId(Number(e.target.value))}>
+                <select className="mt-1 block rounded-md border border-line-strong bg-surface px-2 py-2 text-sm" value={locationId} onChange={(e) => setLocationId(Number(e.target.value))}>
                   {locations.map((l) => (
                     <option key={l.id} value={l.id}>{l.name}</option>
                   ))}

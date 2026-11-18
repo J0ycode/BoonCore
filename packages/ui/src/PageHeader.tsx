@@ -55,7 +55,7 @@ export function PageHeader({ title, subtitle, backTo, backLabel = 'Back', titleM
           {backTo && (
             <Link
               to={backTo}
-              className="-ml-1 inline-flex size-11 shrink-0 items-center justify-center rounded-lg border border-line bg-white text-ink/70 shadow-card hover:bg-mist hover:text-ink sm:size-8"
+              className="-ml-1 inline-flex size-11 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-ink/70 shadow-card hover:bg-mist hover:text-ink sm:size-8"
               aria-label={backLabel}
               title={backLabel}
             >

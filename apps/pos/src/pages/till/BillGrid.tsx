@@ -3,7 +3,7 @@ import { lineAmount, MAX_QTY, overStock, type BillLine } from '../../lib/bill.ts
 import { formatPaise } from '../../lib/format.ts'
 
 const stepClass =
-  'inline-flex size-12 items-center justify-center rounded-lg border border-line-strong bg-white text-xl font-semibold hover:border-night disabled:opacity-40'
+  'inline-flex size-12 items-center justify-center rounded-lg border border-line-strong bg-surface text-xl font-semibold hover:border-night disabled:opacity-40'
 const iconClass = 'inline-flex size-11 items-center justify-center rounded-lg text-ink/70 hover:bg-mist hover:text-ink'
 
 /**
@@ -37,7 +37,7 @@ export function BillGrid({
   }
   const cols = 'sm:grid-cols-[2rem_minmax(0,1fr)_auto_7rem_auto]'
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-white">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-surface">
       <div aria-hidden="true" className={`hidden shrink-0 items-center gap-x-3 border-b border-line bg-mist px-3 py-2 text-xs font-semibold tracking-wide text-ink/70 uppercase sm:grid ${cols}`}>
         <span className="text-right">#</span>
         <span>Item</span>

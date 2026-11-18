@@ -41,7 +41,7 @@ export function SummaryPanel({
   const net = returnValue === null ? totals.total : totals.total - returnValue
   const bigLabel = returnValue === null ? 'Grand total' : net >= 0 ? 'Net payable' : 'Net refund'
   return (
-    <section aria-labelledby="summary-heading" className="rounded-xl border border-line bg-white p-3">
+    <section aria-labelledby="summary-heading" className="rounded-xl border border-line bg-surface p-3">
       <h2 id="summary-heading" className="sr-only">
         Bill summary
       </h2>
@@ -72,7 +72,7 @@ export function SummaryPanel({
               type="button"
               aria-pressed={discountType === t}
               onClick={() => onDiscountType(t)}
-              className={`h-11 w-12 text-sm font-semibold ${discountType === t ? 'bg-night text-white' : 'bg-white hover:bg-mist'}`}
+              className={`h-11 w-12 text-sm font-semibold ${discountType === t ? 'bg-night text-on-night' : 'bg-surface hover:bg-mist'}`}
             >
               {t === 'FLAT' ? '₹' : '%'}
             </button>
@@ -95,7 +95,7 @@ export function SummaryPanel({
           </>
         )}
       </dl>
-      <div aria-live="polite" aria-atomic="true" className="mt-2 flex items-baseline justify-between gap-2 rounded-lg bg-night px-3 py-2 text-white">
+      <div aria-live="polite" aria-atomic="true" className="mt-2 flex items-baseline justify-between gap-2 rounded-lg bg-night px-3 py-2 text-on-night">
         <span className="text-sm font-medium tracking-wide uppercase">{bigLabel}</span>
         <span className="font-display text-4xl font-bold tabular-nums xl:text-5xl">{formatPaise(Math.abs(net))}</span>
       </div>

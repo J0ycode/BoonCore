@@ -418,7 +418,7 @@ export function DocumentCapture({ title = 'Capture bill', submitLabel = 'Upload'
         e.preventDefault()
         requestClose()
       }}
-      className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none bg-night p-0 text-white backdrop:bg-black"
+      className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none bg-midnight p-0 text-white backdrop:bg-black"
     >
       <div className="flex h-full flex-col">
         <header className="flex shrink-0 items-center justify-between gap-2 py-1.5 pr-1.5 pl-4">
@@ -434,7 +434,7 @@ export function DocumentCapture({ title = 'Capture bill', submitLabel = 'Upload'
         </header>
 
         {confirmClose && (
-          <div role="alertdialog" aria-label="Discard pages" className="mx-4 mb-2 flex flex-wrap items-center gap-2 rounded-lg bg-white px-3 py-2 text-sm text-ink">
+          <div role="alertdialog" aria-label="Discard pages" className="mx-4 mb-2 flex flex-wrap items-center gap-2 rounded-lg bg-surface px-3 py-2 text-sm text-ink">
             <span className="flex-1">Discard the {count} captured page{count === 1 ? '' : 's'}?</span>
             <Button size="sm" onClick={() => setConfirmClose(false)}>Keep</Button>
             <Button size="sm" variant="critical" onClick={onClose}>Discard</Button>
@@ -446,7 +446,7 @@ export function DocumentCapture({ title = 'Capture bill', submitLabel = 'Upload'
             <div className="relative min-h-0 flex-1 overflow-hidden bg-black">
               {problem ? (
                 <div className="flex h-full items-center justify-center p-6">
-                  <div className="grid max-w-md gap-3 rounded-lg bg-white p-4 text-ink">
+                  <div className="grid max-w-md gap-3 rounded-lg bg-surface p-4 text-ink">
                     <p role="alert" className="text-sm">{problem}</p>
                     <div className="flex flex-wrap gap-2">
                       {status !== 'insecure' && status !== 'unsupported' && status !== 'notFound' && <Button onClick={() => setAttempt((n) => n + 1)}>Try again</Button>}

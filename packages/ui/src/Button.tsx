@@ -8,8 +8,8 @@ export type ButtonSize = 'sm' | 'md' | 'lg'
 const base =
   'inline-flex items-center justify-center gap-1.5 rounded-lg font-medium whitespace-nowrap transition-colors select-none disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50'
 const variants: Record<ButtonVariant, string> = {
-  primary: 'bg-night text-white shadow-card hover:bg-night-hover active:bg-night',
-  secondary: 'border border-line-strong bg-white text-ink shadow-card hover:bg-mist active:bg-line/60',
+  primary: 'bg-night text-on-night shadow-card hover:bg-night-hover active:bg-night',
+  secondary: 'border border-line-strong bg-surface text-ink shadow-card hover:bg-mist active:bg-line/60',
   plain: 'text-indigo hover:bg-indigo-50 active:bg-indigo-50',
   critical: 'bg-critical-fill text-white shadow-card hover:bg-critical-fill-hover',
 }

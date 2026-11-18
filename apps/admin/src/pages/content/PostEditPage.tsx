@@ -93,7 +93,7 @@ function PostForm({ id, initial }: { id?: number; initial: Form }) {
                     <textarea
                       rows={2}
                       maxLength={300}
-                      className="mt-1 w-full rounded-lg border border-line-strong bg-white px-3 py-2 text-sm font-normal"
+                      className="mt-1 w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm font-normal"
                       value={form.excerpt}
                       onChange={(e) => set('excerpt', e.target.value)}
                     />

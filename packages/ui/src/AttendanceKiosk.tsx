@@ -105,7 +105,7 @@ function KioskSheet({ person, action, requirePin, onMark, onDone, onCancel }: {
       }}
     >
       <div className="flex items-center gap-3">
-        <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-full bg-night text-lg font-semibold text-white">
+        <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-full bg-night text-lg font-semibold text-on-night">
           {person.initials}
         </span>
         <div>
@@ -181,9 +181,9 @@ export function AttendanceKiosk({ data, loading, loadError, onRetry, onMark, too
                     disabled={!tile.action}
                     aria-label={tile.action === 'check-out' ? `${p.name}, ${tile.label}. Check out` : undefined}
                     onClick={() => tile.action && setSelected({ id: p.id, action: tile.action })}
-                    className="flex min-h-24 w-full items-center gap-3 rounded-xl border border-line bg-white p-3 text-left shadow-card transition-colors hover:bg-mist active:bg-line/60 disabled:cursor-default disabled:bg-mist/60 disabled:hover:bg-mist/60"
+                    className="flex min-h-24 w-full items-center gap-3 rounded-xl border border-line bg-surface p-3 text-left shadow-card transition-colors hover:bg-mist active:bg-line/60 disabled:cursor-default disabled:bg-mist/60 disabled:hover:bg-mist/60"
                   >
-                    <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-full bg-night text-lg font-semibold text-white">
+                    <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-full bg-night text-lg font-semibold text-on-night">
                       {p.initials}
                     </span>
                     <span className="min-w-0 flex-1">
@@ -192,7 +192,7 @@ export function AttendanceKiosk({ data, loading, loadError, onRetry, onMark, too
                         <Badge tone={tile.tone}>{tile.label}</Badge>
                       </span>
                       {tile.action === 'check-out' && (
-                        <span className="mt-2 flex min-h-11 items-center justify-center rounded-lg bg-night px-3 text-sm font-semibold text-white">
+                        <span className="mt-2 flex min-h-11 items-center justify-center rounded-lg bg-night px-3 text-sm font-semibold text-on-night">
                           Check out
                         </span>
                       )}

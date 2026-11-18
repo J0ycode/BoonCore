@@ -67,7 +67,7 @@ export function NotificationChips({
           type="button"
           aria-pressed={value === chip.id}
           onClick={() => onChange(chip.id)}
-          className={`min-h-8 rounded-full border px-3 text-[13px] ${value === chip.id ? 'border-night bg-night text-white' : 'border-line-strong bg-white text-ink hover:bg-mist'}`}
+          className={`min-h-8 rounded-full border px-3 text-[13px] ${value === chip.id ? 'border-night bg-night text-on-night' : 'border-line-strong bg-surface text-ink hover:bg-mist'}`}
         >
           {chip.label}
           {chip.unread > 0 && <span className="ml-1 font-semibold">{chip.unread}</span>}
@@ -151,7 +151,7 @@ export function NotificationsBell({ audience, touch }: { audience: NotificationA
           </span>
         )}
       </button>
-      <div id={panelId} hidden={!open} className="absolute right-0 z-40 mt-1.5 w-80 max-w-[90vw] rounded-xl border border-line bg-white p-1.5 shadow-pop">
+      <div id={panelId} hidden={!open} className="absolute right-0 z-40 mt-1.5 w-80 max-w-[90vw] rounded-xl border border-line bg-surface p-1.5 shadow-pop">
         <div className="flex items-center justify-between gap-2 border-b border-line px-3 pt-1.5 pb-2">
           <p className="text-sm font-semibold">Notifications</p>
           {shownUnread > 0 && (

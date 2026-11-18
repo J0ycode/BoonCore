@@ -16,7 +16,7 @@ import {
 import { errorMessage } from '../inventory/shared.tsx'
 
 const lowClass = 'border-warning bg-warning-bg'
-const cellInput = 'w-full min-w-0 rounded border border-line-strong bg-white px-2 py-1 text-sm tabular-nums focus-visible:outline-2 focus-visible:outline-indigo'
+const cellInput = 'w-full min-w-0 rounded border border-line-strong bg-surface px-2 py-1 text-sm tabular-nums focus-visible:outline-2 focus-visible:outline-indigo'
 const rupees = (paise: number | null) => (paise === null ? '' : (paise / 100).toFixed(2).replace(/\.00$/, ''))
 
 /** Rupee text box that commits paise on blur, so half-typed values ("12.") are never rejected mid-edit. */
@@ -291,7 +291,7 @@ export function BillItemsEditor({
               </div>
             )
             return (
-              <li key={i.key} className="rounded-lg border border-line bg-white p-3">
+              <li key={i.key} className="rounded-lg border border-line bg-surface p-3">
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <span className="text-sm font-semibold">Line {i.line}</span>
                   {c.remove}

@@ -45,7 +45,7 @@ export function BillFiling({ bill }: { bill: Bill }) {
                     aria-label={`Take out of ${f.name}`}
                     disabled={file.isPending}
                     onClick={() => file.mutate({ id: f.id, remove: true })}
-                    className="inline-flex size-7 items-center justify-center rounded-full hover:bg-white"
+                    className="inline-flex size-7 items-center justify-center rounded-full hover:bg-surface"
                   >
                     <Icon name="close" className="size-3.5" />
                   </button>

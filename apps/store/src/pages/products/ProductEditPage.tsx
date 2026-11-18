@@ -31,7 +31,7 @@ import { SendToWebsiteDialog } from './SendToWebsiteDialog.tsx'
 import { StockAddedCard } from './StockAddedCard.tsx'
 
 const fieldClass = `${controlClass} mt-1 w-full py-2`
-const cellInput = 'w-full rounded-md border border-line-strong bg-white px-2 py-1 text-sm'
+const cellInput = 'w-full rounded-md border border-line-strong bg-surface px-2 py-1 text-sm'
 const NEW_CATEGORY = 'new'
 
 type VariantRow = {

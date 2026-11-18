@@ -1,7 +1,7 @@
 import { cloneElement, useId, type InputHTMLAttributes, type ReactElement, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 
 /** Base look for text inputs, selects and textareas (focus and invalid states come from styles.css). */
-export const controlClass = 'rounded-lg border border-line-strong bg-white px-3 py-1.5 text-base text-ink sm:text-sm'
+export const controlClass = 'rounded-lg border border-line-strong bg-surface px-3 py-1.5 text-base text-ink sm:text-sm'
 
 type ControlProps = { id?: string; 'aria-describedby'?: string; 'aria-invalid'?: boolean | 'true' | 'false' }
 

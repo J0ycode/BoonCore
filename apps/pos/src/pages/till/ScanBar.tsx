@@ -110,11 +110,11 @@ export function ScanBar({
             autoFocus
             enterKeyHint="go"
             placeholder="Scan barcode or type SKU / name   (F2)"
-            className="h-14 w-full rounded-xl border-2 border-line-strong bg-white pr-10 pl-11 text-lg focus:border-indigo focus:outline-none"
+            className="h-14 w-full rounded-xl border-2 border-line-strong bg-surface pr-10 pl-11 text-lg focus:border-indigo focus:outline-none"
           />
           {results.isFetching && <Spinner className="absolute top-1/2 right-3 size-5 -translate-y-1/2" />}
         </div>
-        <button type="submit" className="h-14 shrink-0 rounded-xl bg-night px-4 font-semibold text-white hover:bg-night-hover sm:px-5">
+        <button type="submit" className="h-14 shrink-0 rounded-xl bg-night px-4 font-semibold text-on-night hover:bg-night-hover sm:px-5">
           Add
         </button>
         <CameraScanButton
@@ -135,7 +135,7 @@ export function ScanBar({
         </p>
       )}
       {open && (
-        <ul id={listId} role="listbox" aria-label="Search results" className="absolute inset-x-0 top-full z-20 mt-1 max-h-96 overflow-y-auto rounded-xl border border-line bg-white p-1 shadow-pop">
+        <ul id={listId} role="listbox" aria-label="Search results" className="absolute inset-x-0 top-full z-20 mt-1 max-h-96 overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-pop">
           {items.map((hit, i) => (
             <li
               key={hit.variantId}

@@ -27,7 +27,7 @@ type AmountTarget = 'tendered' | PaymentMethod
 const MODES: { value: PayMode; label: string }[] = [...paymentMethods, { value: 'SPLIT', label: 'Split' }]
 const QUICK_CASH = [10_000, 20_000, 50_000, 200_000]
 const rupees = (paise: number) => String(paise / 100)
-const quickClass = 'min-h-12 rounded-lg border border-line-strong bg-white px-2 text-base font-semibold tabular-nums hover:border-night'
+const quickClass = 'min-h-12 rounded-lg border border-line-strong bg-surface px-2 text-base font-semibold tabular-nums hover:border-night'
 
 /**
  * Inline payment: Cash / UPI / Card / Split, amounts typed on the keyboard (Enter completes), quick-cash buttons and
@@ -101,7 +101,7 @@ export function PaymentPanel({
   )
 
   return (
-    <section aria-labelledby="pay-heading" className="flex flex-col gap-2 rounded-xl border border-line bg-white p-3">
+    <section aria-labelledby="pay-heading" className="flex flex-col gap-2 rounded-xl border border-line bg-surface p-3">
       <h2 id="pay-heading" className="text-sm font-semibold">
         {due > 0 ? `Payment · ${formatPaise(due)} due` : refund > 0 ? `Refund · ${formatPaise(refund)}` : 'Payment'}
       </h2>
@@ -116,7 +116,7 @@ export function PaymentPanel({
                 role="radio"
                 aria-checked={pay.mode === m.value}
                 onClick={() => onPay({ ...pay, mode: m.value })}
-                className={`min-h-11 rounded-md text-sm font-semibold ${pay.mode === m.value ? 'bg-white shadow-card' : 'text-ink/70 hover:bg-white/60'}`}
+                className={`min-h-11 rounded-md text-sm font-semibold ${pay.mode === m.value ? 'bg-surface shadow-card' : 'text-ink/70 hover:bg-surface/60'}`}
               >
                 {m.label}
               </button>
@@ -143,7 +143,7 @@ export function PaymentPanel({
                 type="button"
                 aria-pressed={pay.tendered === ''}
                 onClick={() => onPay({ ...pay, tendered: '' })}
-                className={`${quickClass} aria-pressed:border-night aria-pressed:bg-night aria-pressed:text-white`}
+                className={`${quickClass} aria-pressed:border-night aria-pressed:bg-night aria-pressed:text-on-night`}
               >
                 Exact
               </button>
@@ -153,7 +153,7 @@ export function PaymentPanel({
                   type="button"
                   aria-pressed={pay.tendered === rupees(n)}
                   onClick={() => onPay({ ...pay, tendered: rupees(n) })}
-                  className={`${quickClass} aria-pressed:border-night aria-pressed:bg-night aria-pressed:text-white`}
+                  className={`${quickClass} aria-pressed:border-night aria-pressed:bg-night aria-pressed:text-on-night`}
                 >
                   {formatPaise(n)}
                 </button>
@@ -187,7 +187,7 @@ export function PaymentPanel({
                 role="radio"
                 aria-checked={refundMethod === m.value}
                 onClick={() => onRefundMethod(m.value)}
-                className={`min-h-11 rounded-md text-sm font-semibold ${refundMethod === m.value ? 'bg-white shadow-card' : 'text-ink/70 hover:bg-white/60'}`}
+                className={`min-h-11 rounded-md text-sm font-semibold ${refundMethod === m.value ? 'bg-surface shadow-card' : 'text-ink/70 hover:bg-surface/60'}`}
               >
                 {m.label}
               </button>
@@ -207,7 +207,7 @@ export function PaymentPanel({
       )}
 
       {/* Stays at the bottom of the scrolling payment column on tablets and desktops, so Complete never scrolls away. */}
-      <div className="flex flex-col gap-2 bg-white md:sticky md:bottom-0 md:-mx-3 md:-mb-3 md:rounded-b-xl md:px-3 md:pt-2 md:pb-3">
+      <div className="flex flex-col gap-2 bg-surface md:sticky md:bottom-0 md:-mx-3 md:-mb-3 md:rounded-b-xl md:px-3 md:pt-2 md:pb-3">
         {blocker && (
           <p role="status" className="text-sm text-critical">
             {blocker}

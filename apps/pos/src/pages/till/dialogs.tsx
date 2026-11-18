@@ -169,7 +169,7 @@ function LineEditForm({ line, field, onSave, onClose }: { line: BillLine; field:
         </Field>
         <div role="group" aria-label="Discount type" className="mt-6 flex overflow-hidden rounded-lg border border-line-strong">
           {(['FLAT', 'PERCENT'] as const).map((t) => (
-            <button key={t} type="button" aria-pressed={discType === t} onClick={() => setDiscType(t)} className={`h-12 w-12 font-semibold ${discType === t ? 'bg-night text-white' : 'bg-white'}`}>
+            <button key={t} type="button" aria-pressed={discType === t} onClick={() => setDiscType(t)} className={`h-12 w-12 font-semibold ${discType === t ? 'bg-night text-on-night' : 'bg-surface'}`}>
               {t === 'FLAT' ? '₹' : '%'}
             </button>
           ))}

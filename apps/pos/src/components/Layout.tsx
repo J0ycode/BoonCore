@@ -68,7 +68,7 @@ function ShopPicker({ shops, shopStaff }: { shops: Shop[]; shopStaff: boolean })
             <button
               type="button"
               onClick={() => setShopId(shop.id)}
-              className="flex min-h-20 w-full items-start gap-3 rounded-xl border border-line bg-white p-5 text-left shadow-card hover:border-night"
+              className="flex min-h-20 w-full items-start gap-3 rounded-xl border border-line bg-surface p-5 text-left shadow-card hover:border-night"
             >
               <Icon name="location" className="mt-0.5 size-6 text-ink/60" />
               <span className="min-w-0">
@@ -148,7 +148,7 @@ export function Layout() {
             <button
               type="button"
               onClick={() => setShopId(null)}
-              className="min-h-11 rounded-md px-3 text-sm font-medium text-indigo hover:bg-white"
+              className="min-h-11 rounded-md px-3 text-sm font-medium text-indigo hover:bg-surface"
             >
               Change shop
             </button>

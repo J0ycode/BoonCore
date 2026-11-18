@@ -30,7 +30,7 @@ export function Receipt({ data, printable = true }: { data: ReceiptData; printab
   const settings = useQuery(publicSettingsQuery)
   const whatsapp = settings.data?.whatsappNumber
   return (
-    <article aria-label={`Receipt ${data.orderNo}`} className={`${printable ? 'print-area ' : ''}mx-auto w-[80mm] bg-white p-4 font-mono text-xs text-ink shadow-sm`}>
+    <article aria-label={`Receipt ${data.orderNo}`} className={`${printable ? 'print-area ' : ''}mx-auto w-[80mm] bg-surface p-4 font-mono text-xs text-ink shadow-sm`}>
       <header className="text-center">
         {/* Monochrome wordmark: prints crisply in black on thermal paper. The brand name stays as the alt text. */}
         <img src="/brand/logo-print.png" alt={data.brand} width={476} height={107} className="mx-auto h-auto w-[44mm]" />

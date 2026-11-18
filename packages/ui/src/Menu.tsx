@@ -65,11 +65,11 @@ export function OverflowMenu({ actions, label = 'More actions', icon = 'more', a
         aria-label={trigger ? undefined : label}
         title={trigger ? undefined : label}
         onClick={() => setOpen((v) => !v)}
-        className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-white px-2 text-sm font-medium text-ink shadow-card hover:bg-mist sm:min-h-9 sm:min-w-9"
+        className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface px-2 text-sm font-medium text-ink shadow-card hover:bg-mist sm:min-h-9 sm:min-w-9"
       >
         {trigger ?? <Icon name={icon} className="size-5" />}
       </button>
-      <ul id={menuId} hidden={!open} className={`absolute z-40 mt-1.5 w-56 rounded-xl border border-line bg-white p-1.5 shadow-pop ${align === 'right' ? 'right-0' : 'left-0'}`}>
+      <ul id={menuId} hidden={!open} className={`absolute z-40 mt-1.5 w-56 rounded-xl border border-line bg-surface p-1.5 shadow-pop ${align === 'right' ? 'right-0' : 'left-0'}`}>
         {actions.map((a) => (
           <li key={a.label}>
             {a.href ? (

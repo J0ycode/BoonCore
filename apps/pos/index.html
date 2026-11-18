@@ -4,6 +4,28 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/png" href="/brand/icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script id="boon-theme">
+      // Theme before first paint, so there is no light flash. The theme menu in @boon/ui writes the same key.
+      (function () {
+        var root = document.documentElement
+        var dark = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null
+        function apply() {
+          var choice = root.getAttribute('data-theme-choice')
+          if (!choice) {
+            try {
+              choice = localStorage.getItem('boon.theme')
+            } catch (e) {
+              choice = null
+            }
+          }
+          if (choice !== 'light' && choice !== 'dark') choice = 'system'
+          root.setAttribute('data-theme-choice', choice)
+          root.setAttribute('data-theme', choice === 'system' ? (dark && dark.matches ? 'dark' : 'light') : choice)
+        }
+        apply()
+        if (dark && dark.addEventListener) dark.addEventListener('change', apply)
+      })()
+    </script>
     <meta name="theme-color" content="#16152b" />
     <link rel="preload" as="image" href="/brand/logo-print.png" />
     <link rel="apple-touch-icon" href="/pwa/apple-touch-icon.png" />

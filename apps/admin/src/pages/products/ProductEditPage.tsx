@@ -341,7 +341,7 @@ function ImagesCard({ product }: { product: Product }) {
       ) : (
         <ol className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {images.map((img, i) => (
-            <li key={img.id} className="rounded-lg border border-line bg-white p-2">
+            <li key={img.id} className="rounded-lg border border-line bg-surface p-2">
               <Thumb url={img.url} variants={img.variants} alt={img.alt} loading="lazy" className="aspect-square w-full rounded-md object-cover" />
               <div className="mt-2 flex items-center justify-between gap-1 text-xs">
                 <span className="text-ink/60">{i === 0 ? 'Main' : `#${i + 1}`}</span>

@@ -58,7 +58,7 @@ function ZReport({ data, totals }: { data: DayReport; totals: Totals }) {
     rows.push(['Counted cash', formatPaise(closed.countedCash)], ['Variance', signed(closed.variance ?? 0)])
   }
   return (
-    <article aria-label="Z report" className="print-area mx-auto w-[80mm] bg-white p-4 font-mono text-xs shadow-sm">
+    <article aria-label="Z report" className="print-area mx-auto w-[80mm] bg-surface p-4 font-mono text-xs shadow-sm">
       <header className="text-center">
         <p className="text-sm font-bold">{data.brand}</p>
         <p className="font-semibold">{data.shop.name}</p>

@@ -14,7 +14,7 @@ type CardProps = {
 export function Card({ title, subtitle, actions, flush, className = '', children }: CardProps) {
   const hasHeader = Boolean(title || actions)
   return (
-    <section className={`ui-card min-w-0 rounded-xl border border-line bg-white shadow-card ${className}`}>
+    <section className={`ui-card min-w-0 rounded-xl border border-line bg-surface shadow-card ${className}`}>
       {hasHeader && (
         <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 pt-4 pb-3">
           <div className="min-w-0">

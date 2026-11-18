@@ -37,7 +37,7 @@ export function PostsListPage() {
       <Card flush>
         <form role="search" onSubmit={onSearch} className="flex gap-2 border-b border-line p-4">
           <label htmlFor="post-search" className="sr-only">Search posts</label>
-          <input id="post-search" name="q" type="search" defaultValue={q} placeholder="Search by title" className="min-w-0 flex-1 rounded-lg border border-line-strong bg-white px-3 py-1.5 text-sm" />
+          <input id="post-search" name="q" type="search" defaultValue={q} placeholder="Search by title" className="min-w-0 flex-1 rounded-lg border border-line-strong bg-surface px-3 py-1.5 text-sm" />
           <Button type="submit">Search</Button>
         </form>
         {posts.isPending ? (

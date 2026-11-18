@@ -170,7 +170,7 @@ function PlaceholderHelp() {
       <dl className="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-[auto_1fr]">
         {PLACEHOLDERS.map((p) => (
           <div key={p.name} className="contents">
-            <dt><code className="rounded bg-white px-1 font-mono text-xs">{`{${p.name}}`}</code></dt>
+            <dt><code className="rounded bg-surface px-1 font-mono text-xs">{`{${p.name}}`}</code></dt>
             <dd className="text-ink/70">{p.help}</dd>
           </div>
         ))}

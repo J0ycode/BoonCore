@@ -24,7 +24,7 @@ const toOrderNo = (s: string) => {
   return /^\d{1,6}$/.test(digits) ? `POS-${digits.padStart(6, '0')}` : s.trim().toUpperCase()
 }
 
-const stepClass = 'inline-flex size-11 items-center justify-center rounded-lg border border-line-strong bg-white text-lg font-semibold hover:border-night disabled:opacity-40'
+const stepClass = 'inline-flex size-11 items-center justify-center rounded-lg border border-line-strong bg-surface text-lg font-semibold hover:border-night disabled:opacity-40'
 
 /**
  * Return mode: find the bill by its number (no phone lookup), choose lines and quantities. Only unused, undamaged items
@@ -81,7 +81,7 @@ export function ReturnPanel({
           Return / exchange{receipt ? ` · ${receipt.orderNo}` : ''}
         </h2>
         {orderNo && (
-          <button type="button" onClick={() => { onOrderNo(null); onPicks([]) }} className="min-h-11 rounded-lg px-3 text-sm font-medium text-indigo hover:bg-white">
+          <button type="button" onClick={() => { onOrderNo(null); onPicks([]) }} className="min-h-11 rounded-lg px-3 text-sm font-medium text-indigo hover:bg-surface">
             Another bill
           </button>
         )}
@@ -132,7 +132,7 @@ export function ReturnPanel({
               {limited ? `Return or exchange by ${dayLabel(receipt.returnBy)}.` : `Staff could return this until ${dayLabel(receipt.returnBy)}; you have no limit.`}
             </p>
           )}
-          {!blocked && <ul className="divide-y divide-line rounded-lg border border-line bg-white">
+          {!blocked && <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
             {receipt.items.map((item) => {
               const left = remainingQty(item)
               const pick = pickFor(item.id)
@@ -163,7 +163,7 @@ export function ReturnPanel({
             })}
           </ul>}
           {!blocked && (
-            <label className="flex min-h-11 items-start gap-2 rounded-lg bg-white px-3 py-2 text-sm">
+            <label className="flex min-h-11 items-start gap-2 rounded-lg bg-surface px-3 py-2 text-sm">
               <input
                 type="checkbox"
                 checked={unusedConfirmed}

@@ -29,13 +29,13 @@ export function PwaStatus({ offlineMessage = 'Saving, loading and other actions 
         </div>
       )}
       {updateReady && (
-        <div role="status" className="pointer-events-auto flex w-full max-w-md items-center gap-3 rounded-xl bg-night px-4 py-3 text-sm text-white shadow-pop">
+        <div role="status" className="pointer-events-auto flex w-full max-w-md items-center gap-3 rounded-xl bg-night px-4 py-3 text-sm text-on-night shadow-pop">
           <p className="flex-1">A new version is available.</p>
           <button
             type="button"
             onClick={reload}
             disabled={reloading}
-            className="min-h-10 rounded-lg bg-white px-4 font-semibold text-night hover:bg-mist focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:opacity-60"
+            className="min-h-10 rounded-lg bg-surface px-4 font-semibold text-night hover:bg-mist focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-night disabled:opacity-60"
           >
             {reloading ? 'Reloading…' : 'Reload'}
           </button>

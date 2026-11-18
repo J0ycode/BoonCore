@@ -500,7 +500,7 @@ export function TillPage() {
             onEdit={(i) => openLineEdit('qty', i)}
           />
           {!returnMode && lines.length >= 4 && (
-            <details className="rounded-xl border border-line bg-white p-2">
+            <details className="rounded-xl border border-line bg-surface p-2">
               <summary className="min-h-11 cursor-pointer px-2 py-2 text-sm font-semibold">Quick items</summary>
               <QuickItems shopId={shop.id} onAdd={addItem} />
             </details>
@@ -509,7 +509,7 @@ export function TillPage() {
 
         <aside id="payment" aria-label="Customer and payment" className="flex min-h-0 scroll-mt-16 flex-col gap-3 md:overflow-y-auto">
           {done ? (
-            <section aria-labelledby="done-heading" className="flex flex-col gap-3 rounded-xl border border-line bg-white p-3">
+            <section aria-labelledby="done-heading" className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-3">
               <h2 id="done-heading" className="text-lg font-semibold text-success">
                 Done · {done.orderNo}
               </h2>
@@ -582,7 +582,7 @@ export function TillPage() {
 
       {!done && (
         // Phones: the bill is long and payment sits below it, so a Pay button stays in reach above the tab bar.
-        <div className="sticky bottom-[var(--shell-bottom,0px)] z-20 -mx-2 border-t border-line bg-white/95 px-2 py-2 backdrop-blur md:hidden print:hidden">
+        <div className="sticky bottom-[var(--shell-bottom,0px)] z-20 -mx-2 border-t border-line bg-surface/95 px-2 py-2 backdrop-blur md:hidden print:hidden">
           <Button
             variant="primary"
             size="lg"
@@ -609,7 +609,7 @@ export function TillPage() {
           >
             <kbd className="rounded border border-line-strong bg-mist px-1.5 font-mono text-xs">{s.key}</kbd>
             {s.label}
-            {s.action === 'recall' && held.length > 0 && <span className="rounded-full bg-tangerine px-1.5 text-xs font-bold text-night">{held.length}</span>}
+            {s.action === 'recall' && held.length > 0 && <span className="rounded-full bg-tangerine px-1.5 text-xs font-bold text-midnight">{held.length}</span>}
           </button>
         ))}
       </nav>

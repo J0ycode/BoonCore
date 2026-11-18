@@ -55,7 +55,7 @@ export function CheckOutConfirm({ open, name, checkInAt, busy, error, onConfirm,
 
 const toneClass = {
   dark: 'border-white/30 bg-white/10 text-white hover:bg-white/20 focus-visible:outline-white',
-  light: 'border-line-strong bg-white text-ink shadow-card hover:bg-mist focus-visible:outline-indigo',
+  light: 'border-line-strong bg-surface text-ink shadow-card hover:bg-mist focus-visible:outline-indigo',
 } as const
 
 /**

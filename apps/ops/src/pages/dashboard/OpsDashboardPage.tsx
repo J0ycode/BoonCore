@@ -299,7 +299,7 @@ export function OpsDashboardPage() {
           <button
             type="button"
             onClick={showNewest}
-            className="rounded-full bg-ink px-3 py-1 text-sm font-medium text-white focus-visible:outline-2 focus-visible:outline-offset-2"
+            className="rounded-full bg-ink px-3 py-1 text-sm font-medium text-surface focus-visible:outline-2 focus-visible:outline-offset-2"
           >
             {newCount} new
           </button>

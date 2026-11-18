@@ -71,7 +71,7 @@ export const tdClass = 'px-4 py-2 tabular-nums'
 export function Stat({ label, value, tone }: { label: string; value: ReactNode; tone?: 'warning' | 'critical' }) {
   const color = tone === 'critical' ? 'text-critical' : tone === 'warning' ? 'text-warning' : ''
   return (
-    <div className="rounded-xl border border-line bg-white p-4 shadow-card">
+    <div className="rounded-xl border border-line bg-surface p-4 shadow-card">
       <dt className="text-sm text-ink/70">{label}</dt>
       <dd className={`mt-1 text-2xl font-semibold tabular-nums ${color}`}>{value}</dd>
     </div>
@@ -84,7 +84,7 @@ export function VitalCards({ vitals }: { vitals: VitalSummary[] }) {
       {vitals.map((v) => {
         const rating = v.p75 === null ? null : rate(v.metric, v.p75)
         return (
-          <div key={v.metric} className="rounded-xl border border-line bg-white p-4 shadow-card">
+          <div key={v.metric} className="rounded-xl border border-line bg-surface p-4 shadow-card">
             <dt className="text-sm text-ink/70">
               <abbr title={THRESHOLDS[v.metric].label} className="no-underline">{v.metric}</abbr> p75
             </dt>

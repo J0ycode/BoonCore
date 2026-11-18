@@ -104,7 +104,7 @@ export function AttendanceReportPage() {
             <table className="w-full text-center text-sm">
               <thead className="border-b border-line text-ink/60">
                 <tr>
-                  <th scope="col" className="sticky left-0 bg-white px-3 py-2 text-left font-medium">Staff</th>
+                  <th scope="col" className="sticky left-0 bg-surface px-3 py-2 text-left font-medium">Staff</th>
                   {data.days.map((d) => (
                     <th key={d} scope="col" className="px-1 py-2 font-medium tabular-nums">{Number(d.slice(8))}</th>
                   ))}
@@ -117,7 +117,7 @@ export function AttendanceReportPage() {
               <tbody>
                 {data.staff.map((s) => (
                   <tr key={s.id} className="border-b border-ink/5 last:border-0">
-                    <th scope="row" className="sticky left-0 bg-white px-3 py-2 text-left font-normal whitespace-nowrap">
+                    <th scope="row" className="sticky left-0 bg-surface px-3 py-2 text-left font-normal whitespace-nowrap">
                       <Link to={`/attendance/staff/${s.id}?month=${data.month}`} className="text-indigo hover:underline">
                         {s.name}
                       </Link>
@@ -146,7 +146,7 @@ export function AttendanceReportPage() {
               {totals && (
                 <tfoot className="border-t border-line font-medium">
                   <tr>
-                    <th scope="row" className="sticky left-0 bg-white px-3 py-2 text-left">Total</th>
+                    <th scope="row" className="sticky left-0 bg-surface px-3 py-2 text-left">Total</th>
                     <td colSpan={data.days.length} />
                     <td className="px-3 py-2">{totals.present}</td>
                     <td className="px-3 py-2">{totals.pending}</td>

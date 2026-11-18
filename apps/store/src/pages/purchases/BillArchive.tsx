@@ -834,7 +834,7 @@ export function BillArchive() {
                       type="button"
                       aria-pressed={view.layout === layout}
                       onClick={() => go(f, { layout })}
-                      className={`min-h-9 px-3 text-sm first:rounded-l-lg last:rounded-r-lg ${view.layout === layout ? 'bg-night text-white' : 'bg-white hover:bg-mist'}`}
+                      className={`min-h-9 px-3 text-sm first:rounded-l-lg last:rounded-r-lg ${view.layout === layout ? 'bg-night text-on-night' : 'bg-surface hover:bg-mist'}`}
                     >
                       {layout === 'list' ? 'List' : 'Grid'}
                     </button>
@@ -858,7 +858,7 @@ export function BillArchive() {
                       go(c.next)
                     }}
                     aria-label={`Remove filter: ${c.label}`}
-                    className="inline-flex min-h-8 items-center gap-1 rounded-full border border-line-strong bg-mist px-3 text-sm hover:bg-white"
+                    className="inline-flex min-h-8 items-center gap-1 rounded-full border border-line-strong bg-mist px-3 text-sm hover:bg-surface"
                   >
                     {c.label}
                     <Icon name="close" className="size-3.5" />

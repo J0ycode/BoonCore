@@ -43,7 +43,7 @@ export function Sheet({ open, title, onClose, children, footer, size = 'md', dis
         if (dismissible && e.target === e.currentTarget && pressedBackdrop.current) onClose()
         pressedBackdrop.current = false
       }}
-      className={`m-auto w-[calc(100%-2rem)] max-h-[90dvh] overflow-hidden rounded-card border border-line bg-surface p-0 text-ink shadow-pop backdrop:bg-ink/45 open:animate-fade-in max-sm:mx-0 max-sm:mt-auto max-sm:mb-0 max-sm:w-full max-sm:max-w-none max-sm:rounded-t-sheet max-sm:rounded-b-none max-sm:border-x-0 max-sm:border-b-0 max-sm:open:animate-sheet-in ${size === 'lg' ? 'max-w-2xl' : 'max-w-md'}`}
+      className={`m-auto w-[calc(100%-2rem)] max-h-[90dvh] overflow-hidden rounded-card border border-line bg-surface p-0 text-ink shadow-pop backdrop:bg-black/50 open:animate-fade-in max-sm:mx-0 max-sm:mt-auto max-sm:mb-0 max-sm:w-full max-sm:max-w-none max-sm:rounded-t-sheet max-sm:rounded-b-none max-sm:border-x-0 max-sm:border-b-0 max-sm:open:animate-sheet-in ${size === 'lg' ? 'max-w-2xl' : 'max-w-md'}`}
     >
       {open && (
         <div className="flex max-h-[90dvh] flex-col">

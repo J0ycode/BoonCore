@@ -34,7 +34,7 @@ const LINES: { key: FlagKey; label: string }[] = [
   { key: 'showTaxNote', label: '"incl. of all taxes" after MRP' },
 ]
 
-const inputClass = 'mt-1 w-full rounded-md border border-line-strong bg-white px-2 py-1 text-sm tabular-nums'
+const inputClass = 'mt-1 w-full rounded-md border border-line-strong bg-surface px-2 py-1 text-sm tabular-nums'
 
 /**
  * Every label sheet measurement. OWNER/DEVELOPER can change and save them; everyone else sees them read-only.

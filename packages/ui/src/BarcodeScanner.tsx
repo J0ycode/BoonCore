@@ -143,7 +143,7 @@ function CameraView({ formats, onResult }: { formats: readonly ScanFormat[]; onR
       {problem ? (
         <p role="alert" className="rounded-lg bg-critical-bg px-3 py-3 text-sm text-critical">{problem}</p>
       ) : (
-        <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-night">
+        <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-midnight">
           <video ref={videoRef} muted playsInline aria-label="Camera preview" className="size-full object-cover" />
           {/* Aiming guide: hold the barcode inside the box, along the line. */}
           <div aria-hidden="true" className="pointer-events-none absolute inset-x-[10%] top-1/2 h-1/3 -translate-y-1/2 rounded-md border-2 border-white/90">

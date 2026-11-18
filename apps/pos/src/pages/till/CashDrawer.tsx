@@ -57,7 +57,7 @@ function EntryForm({ type, shopId, staff, onDone, onCancel }: { type: CashType; 
             {CASH_CATEGORIES[type].map((c) => (
               <label key={c.value} className="cursor-pointer">
                 <input type="radio" name="cash-category" value={c.value} checked={category === c.value} onChange={() => setCategory(c.value)} className="peer sr-only" />
-                <span className="inline-flex min-h-11 items-center rounded-full border border-line-strong px-3 peer-checked:border-night peer-checked:bg-night peer-checked:text-white peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-night">
+                <span className="inline-flex min-h-11 items-center rounded-full border border-line-strong px-3 peer-checked:border-night peer-checked:bg-night peer-checked:text-on-night peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-night">
                   {c.label}
                 </span>
               </label>

@@ -48,12 +48,12 @@ export function Toolbar({ search, onSearch, searchLabel = 'Search', searchPlaceh
             type="button"
             onClick={() => setSheetOpen(true)}
             aria-label={filterLabel}
-            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-line-strong bg-white px-3 text-sm font-medium shadow-card hover:bg-mist"
+            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-sm font-medium shadow-card hover:bg-mist"
           >
             <Icon name="filter" className="size-4" />
             Filters
             {activeFilters > 0 && (
-              <span data-testid="filter-count" aria-hidden="true" className="inline-flex min-w-5 items-center justify-center rounded-full bg-night px-1.5 text-xs leading-5 font-semibold text-white tabular-nums">
+              <span data-testid="filter-count" aria-hidden="true" className="inline-flex min-w-5 items-center justify-center rounded-full bg-night px-1.5 text-xs leading-5 font-semibold text-on-night tabular-nums">
                 {activeFilters}
               </span>
             )}

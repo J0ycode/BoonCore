@@ -109,7 +109,7 @@ export function ImageField({
               void pick(e.target.files?.[0])
               e.target.value = ''
             }}
-            className="block w-full text-xs file:mr-2 file:rounded-lg file:border file:border-line-strong file:bg-white file:px-3 file:py-1.5"
+            className="block w-full text-xs file:mr-2 file:rounded-lg file:border file:border-line-strong file:bg-surface file:px-3 file:py-1.5"
           />
           {busy && <p role="status" className="text-xs text-ink/60">Uploading…</p>}
           {error && <p role="alert" className="text-xs text-critical">{error}</p>}

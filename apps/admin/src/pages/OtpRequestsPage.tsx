@@ -43,7 +43,7 @@ export function OtpRequestsPage() {
       ) : (
         <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {live.map((r) => (
-            <li key={r.id} className="rounded-xl border border-line bg-white p-5 shadow-card">
+            <li key={r.id} className="rounded-xl border border-line bg-surface p-5 shadow-card">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="truncate font-semibold">{r.name}</p>
@@ -69,7 +69,7 @@ export function OtpRequestsPage() {
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => markSent.mutate(r.id)}
-                className="mt-4 flex min-h-11 items-center justify-center rounded-lg bg-leaf px-4 py-2 text-center font-medium text-ink hover:brightness-95"
+                className="mt-4 flex min-h-11 items-center justify-center rounded-lg bg-leaf px-4 py-2 text-center font-medium text-midnight hover:brightness-95"
               >
                 {r.sentAt ? 'Resend on WhatsApp' : 'Send to WhatsApp'}
                 <span className="sr-only"> to {r.name} (opens in a new tab)</span>

@@ -5,7 +5,7 @@ import { formatPaise } from '../../lib/format.ts'
 import { fetchFavourites, type ProductHit } from '../../lib/pos.ts'
 
 const chipClass = (on: boolean) =>
-  `min-h-11 shrink-0 rounded-full border px-4 text-sm font-medium ${on ? 'border-night bg-night text-white' : 'border-line-strong bg-white hover:border-night'}`
+  `min-h-11 shrink-0 rounded-full border px-4 text-sm font-medium ${on ? 'border-night bg-night text-on-night' : 'border-line-strong bg-surface hover:border-night'}`
 
 /** Owner-chosen favourites for this shop, filtered by category chips. Tapping adds one to the bill. */
 export function QuickItems({ shopId, onAdd }: { shopId: number; onAdd: (hit: ProductHit) => void }) {
@@ -58,7 +58,7 @@ export function QuickItems({ shopId, onAdd }: { shopId: number; onAdd: (hit: Pro
             <button
               type="button"
               onClick={() => onAdd(hit)}
-              className="flex h-full min-h-16 w-full flex-col justify-between rounded-xl border border-line bg-white p-2.5 text-left shadow-card hover:border-night"
+              className="flex h-full min-h-16 w-full flex-col justify-between rounded-xl border border-line bg-surface p-2.5 text-left shadow-card hover:border-night"
             >
               <span className="line-clamp-2 text-sm leading-tight font-medium">
                 {hit.productName} <span className="text-ink/60">· {hit.label}</span>

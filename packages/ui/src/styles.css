@@ -8,6 +8,10 @@
   --color-ink: #111318;
   --color-night: #16152b;
   --color-night-hover: #2a2947;
+  /* Text on a night fill (primary buttons, avatars, selected chips). */
+  --color-on-night: #ffffff;
+  /* Always-dark backdrop for camera and scanner screens; does not change with the theme. */
+  --color-midnight: #16152b;
   --color-paper: #ffffff;
   --color-mist: #f1f2f4;
   --color-line: #e1e3e7;
@@ -102,6 +106,95 @@
   }
 }
 
+/*
+ * Dark theme. The inline script in each app's index.html sets data-theme on <html> before first paint;
+ * the media query covers a page where that script did not run. Screen only, so printing stays light.
+ * Text on canvas, surface and mist, and each status colour on its own -bg, is at least 4.5:1.
+ */
+@media screen {
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --color-ink: #e6e8ec;
+    --color-night: #aeb3f2;
+    --color-night-hover: #c6c9f6;
+    --color-on-night: #111318;
+    --color-paper: #1a1d23;
+    --color-mist: #262a33;
+    --color-line: #31363f;
+    --color-line-strong: #4a505c;
+    --color-canvas: #111318;
+    --color-surface: #1a1d23;
+    --color-muted: #a3a8b3;
+    --color-leaf-50: #1f2a14;
+    --color-tangerine-50: #33200f;
+    --color-sky-50: #0d2a36;
+    --color-berry-50: #351326;
+    --color-indigo: #a9aef2;
+    --color-indigo-50: #22254a;
+    --color-success: #8fd16a;
+    --color-success-bg: #14260c;
+    --color-warning: #ffb27a;
+    --color-warning-bg: #33190a;
+    --color-critical: #ff8cc0;
+    --color-critical-bg: #3a0f22;
+    --color-critical-fill: #c01467;
+    --color-critical-fill-hover: #d81b78;
+    --color-info: #7fd3f5;
+    --color-info-bg: #0b2633;
+    --color-attention: #f2d25c;
+    --color-attention-bg: #2e2606;
+    --color-focus: #aeb3f2;
+    --shadow-card: 0 1px 2px 0 rgb(0 0 0 / 0.4), 0 1px 3px 0 rgb(0 0 0 / 0.3);
+    --shadow-pop: 0 8px 24px -4px rgb(0 0 0 / 0.6), 0 2px 6px -1px rgb(0 0 0 / 0.4);
+  }
+}
+@media screen and (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --color-ink: #e6e8ec;
+    --color-night: #aeb3f2;
+    --color-night-hover: #c6c9f6;
+    --color-on-night: #111318;
+    --color-paper: #1a1d23;
+    --color-mist: #262a33;
+    --color-line: #31363f;
+    --color-line-strong: #4a505c;
+    --color-canvas: #111318;
+    --color-surface: #1a1d23;
+    --color-muted: #a3a8b3;
+    --color-leaf-50: #1f2a14;
+    --color-tangerine-50: #33200f;
+    --color-sky-50: #0d2a36;
+    --color-berry-50: #351326;
+    --color-indigo: #a9aef2;
+    --color-indigo-50: #22254a;
+    --color-success: #8fd16a;
+    --color-success-bg: #14260c;
+    --color-warning: #ffb27a;
+    --color-warning-bg: #33190a;
+    --color-critical: #ff8cc0;
+    --color-critical-bg: #3a0f22;
+    --color-critical-fill: #c01467;
+    --color-critical-fill-hover: #d81b78;
+    --color-info: #7fd3f5;
+    --color-info-bg: #0b2633;
+    --color-attention: #f2d25c;
+    --color-attention-bg: #2e2606;
+    --color-focus: #aeb3f2;
+    --shadow-card: 0 1px 2px 0 rgb(0 0 0 / 0.4), 0 1px 3px 0 rgb(0 0 0 / 0.3);
+    --shadow-pop: 0 8px 24px -4px rgb(0 0 0 / 0.6), 0 2px 6px -1px rgb(0 0 0 / 0.4);
+  }
+}
+
+/* `dark:` utilities follow the chosen theme (e.g. the light logo on dark). Screen only, like the tokens. */
+@custom-variant dark {
+  @media screen {
+    &:where([data-theme="dark"], [data-theme="dark"] *) {
+      @slot;
+    }
+  }
+}
+
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
@@ -133,7 +226,7 @@
   input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]),
   select,
   textarea {
-    @apply border-line-strong bg-white text-ink transition-colors placeholder:text-ink/45 hover:border-ink/40;
+    @apply border-line-strong bg-surface text-ink transition-colors placeholder:text-ink/45 hover:border-ink/40;
   }
   /* 44px tall and 16px text on phones (no iOS zoom on focus); compact on a desktop mouse. */
   input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]),
@@ -189,7 +282,7 @@
     @apply bg-mist/50;
   }
   .ui-table-scroll thead th {
-    @apply sticky top-0 z-10 bg-[#f6f7f8];
+    @apply sticky top-0 z-10 bg-canvas;
   }
 }
 

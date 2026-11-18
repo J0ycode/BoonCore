@@ -48,7 +48,7 @@ export function ShopAccessRequests() {
       <p className="mt-1 text-sm text-ink/60">To work at a shop you are not assigned to, ask the owner. You can use it once they approve.</p>
       <ul className="mt-3 grid gap-3">
         {granted.map((s) => (
-          <li key={s.id} className="rounded-xl border border-line bg-white p-4">
+          <li key={s.id} className="rounded-xl border border-line bg-surface p-4">
             <span className="block font-semibold">{s.name}</span>
             <span className="text-sm text-success">
               Approved{s.grant?.validUntil ? ` until ${formatIst(s.grant.validUntil)}` : ''}. Pick it above.
@@ -84,7 +84,7 @@ function ShopRow({ shop }: { shop: MyShopAccess }) {
   }
 
   return (
-    <li className="rounded-xl border border-line bg-white p-4">
+    <li className="rounded-xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <span className="block font-semibold">{shop.name}</span>

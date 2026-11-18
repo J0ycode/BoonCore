@@ -33,7 +33,7 @@ export function CustomerBox({
   const found = valid ? customer.data : undefined
 
   return (
-    <section aria-labelledby="customer-heading" className="rounded-xl border border-line bg-white p-3">
+    <section aria-labelledby="customer-heading" className="rounded-xl border border-line bg-surface p-3">
       <div className="flex items-center justify-between gap-2">
         <h2 id="customer-heading" className="text-sm font-semibold">
           Customer <span className="font-normal text-ink/60">(F7)</span>
