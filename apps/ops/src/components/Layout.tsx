@@ -13,6 +13,7 @@ const nav: ShellNavItem[] = [
   { to: '/', label: 'Customers', icon: 'users', end: true },
   { to: '/reports', label: 'Reports', icon: 'reports', end: true },
   { to: '/reports/cash', label: 'Cash & expenses', icon: 'till' },
+  { to: '/reports/staff', label: 'Staff performance', icon: 'users' },
 ]
 
 /** Staff: logins and roles, attendance approvals and reports, and shop access requests together. */

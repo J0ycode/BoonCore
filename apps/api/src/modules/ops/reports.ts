@@ -13,7 +13,7 @@ export type Range = { from: string; to: string; groupBy: "day" | "month" };
 const bounds = (r: Range) => ({ start: istDateStart(r.from), end: new Date(istDateStart(r.to).getTime() + DAY_MS) });
 
 /** SQL filter for sold orders whose sale date (paidAt, else createdAt) falls in the IST range. Expects the orders table aliased "o". */
-function soldInRange(r: Range) {
+export function soldInRange(r: Range) {
   const { start, end } = bounds(r);
   const statuses = Prisma.join(SOLD_STATUSES.map((s) => Prisma.sql`${s}::"OrderStatus"`));
   return Prisma.sql`o."status" IN (${statuses}) AND COALESCE(o."paidAt", o."createdAt") >= ${start} AND COALESCE(o."paidAt", o."createdAt") < ${end}`;

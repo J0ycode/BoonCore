@@ -28,11 +28,13 @@ import {
   passwordResetBody,
   rangeQuery,
   staffCreateBody,
+  staffPerformanceQuery,
   staffUpdateBody,
   stockQuery,
   tagsBody,
 } from "./schema.js";
 import { createStaff, getStaff, listStaff, resetPassword, signOutStaff, updateStaff } from "./staff.js";
+import { staffPerformance } from "./staffPerformance.js";
 
 /** Mounted at /api/admin/ops behind requireStaff and the full-access roles, DEVELOPER and OWNER (see app.ts). */
 export const opsRouter = Router();
@@ -241,6 +243,34 @@ opsRouter.get("/reports/cash/export.csv", async (req, res) => {
     ]),
   ]);
   res.type("text/csv").attachment(`cash-${q.from}-to-${q.to}.csv`).send(csv);
+});
+
+opsRouter.get("/reports/staff-performance", async (req, res) => {
+  res.json(await staffPerformance(staffPerformanceQuery.parse(req.query)));
+});
+
+opsRouter.get("/reports/staff-performance/export.csv", async (req, res) => {
+  const q = staffPerformanceQuery.parse(req.query);
+  const { staff } = await staffPerformance(q);
+  const inr = (paise: number) => (paise / 100).toFixed(2);
+  const csv = toCsv([
+    ["Rank", "Name", "Role", "Bills billed", "Billed value (INR)", "Bills assisted", "Assisted value (INR)", "Total bills", "Total value (INR)", "Average bill (INR)", "Returns (INR)", "Top shop"],
+    ...staff.map((s, i) => [
+      i + 1,
+      s.name,
+      s.role ?? "Removed account",
+      s.billedBills,
+      inr(s.billedValue),
+      s.assistedBills,
+      inr(s.assistedValue),
+      s.bills,
+      inr(s.value),
+      inr(s.avgBill),
+      inr(s.returns),
+      s.topShop,
+    ]),
+  ]);
+  res.type("text/csv").attachment(`staff-performance-${q.from}-to-${q.to}.csv`).send(csv);
 });
 
 opsRouter.get("/reports/stock-value", async (_req, res) => {

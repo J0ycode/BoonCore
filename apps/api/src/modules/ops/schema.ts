@@ -85,4 +85,20 @@ export const rangeQuery = z
     path: ["to"],
   });
 
-export const stockQuery = z.object({ locationId: z.coerce.number().int().positive().optional() });
+/** IST calendar date (YYYY-MM-DD) `daysAgo` days before today. */
+const istYmd = (daysAgo = 0) => new Date(Date.now() + 330 * 60_000 - daysAgo * 24 * 3600_000).toISOString().slice(0, 10);
+
+/** Staff performance: defaults to the last 30 IST days including today. */
+export const staffPerformanceQuery = z
+  .object({
+    from: ymd.default(() => istYmd(29)),
+    to: ymd.default(() => istYmd()),
+    locationId: z.coerce.number().int().positive().optional(),
+  })
+  .refine((r) => r.from <= r.to, { message: "From date must be on or before the to date", path: ["from"] })
+  .refine((r) => Date.parse(r.to) - Date.parse(r.from) <= 731 * 24 * 3600_000, {
+    message: "Pick a range of at most two years",
+    path: ["to"],
+  });
+
+export const stockQuery =z.object({ locationId: z.coerce.number().int().positive().optional() });
