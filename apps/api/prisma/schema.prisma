@@ -993,9 +993,15 @@ model PosSale {
   /// OWNER or DEVELOPER who approved a discount or price beyond the staff cap. Not a FK, like cashierId.
   approverId     Int?
   approverName   String?
+  /// Staff member who helped the customer (picked on the till; may differ from the cashier). Not a FK, like cashierId:
+  /// the name is kept even if the account is later removed.
+  assistedById   Int?
+  assistedByName String?
   createdAt      DateTime @default(now())
 
   @@index([locationId, createdAt])
+  @@index([cashierId, createdAt])
+  @@index([assistedById, createdAt])
 }
 
 /// number is POSR-<seq padded to 6> from NumberSequence key "pos-return". Stock goes back to the shop it was sold at.
