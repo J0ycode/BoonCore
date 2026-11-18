@@ -1,3 +1,4 @@
+import { isTestMode } from "../../lib/prisma.js";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -156,6 +157,8 @@ export function billFilePath(key: string): string {
 export const readBillFile = (key: string) => readFile(billFilePath(key));
 
 export async function removeBillFiles(files: { key: string }[]) {
+  // The test sandbox shares the live bill folder: a test delete must not remove real bill files.
+  if (isTestMode()) return;
   await Promise.all(files.map((f) => unlink(billFilePath(f.key)).catch(() => undefined)));
 }
 

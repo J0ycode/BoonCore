@@ -52,7 +52,7 @@ import {
 const REFRESH_MS = 10_000
 const exact = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'Asia/Kolkata' })
 const RANGE_LABELS: Record<Range, string> = { today: 'Today', '7d': 'Last 7 days', '30d': 'Last 30 days', custom: 'Custom' }
-const ROLE_LABELS: Record<string, string> = { DEVELOPER: 'Developer', OWNER: 'Owner', STORE_STAFF: 'Store staff', STAFF: 'Staff' }
+const ROLE_LABELS: Record<string, string> = { DEVELOPER: 'Developer', OWNER: 'Owner', STORE_STAFF: 'Store staff', STAFF: 'Staff', TEST: 'Test login' }
 
 const actorName = (row: ActivityRow) =>
   row.actorType === 'SYSTEM'

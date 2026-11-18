@@ -1,3 +1,4 @@
+import { isTestMode } from "./prisma.js";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -146,6 +147,8 @@ async function unlinkQuiet(file: string) {
 
 /** Deletes an upload, every rendition and its sidecar. Missing files are ignored. */
 export async function removeImageFiles(storageKey: string) {
+  // The test sandbox shares the live upload folder: a test delete must not remove a real product's files.
+  if (isTestMode()) return;
   const dir = uploadDir();
   const name = path.basename(storageKey);
   await Promise.all([

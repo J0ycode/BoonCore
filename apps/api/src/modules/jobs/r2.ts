@@ -1,3 +1,4 @@
+import { isTestMode } from "../../lib/prisma.js";
 import { createHash, createHmac } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
@@ -9,6 +10,8 @@ export type R2Config = { accountId: string; accessKeyId: string; secretAccessKey
 
 /** All four settings, or null: backups stay off until every one is filled in. */
 export function r2Config(): R2Config | null {
+  // Off-site backups are never read or written from a test login.
+  if (isTestMode()) return null;
   const accountId = setting("r2.accountId")?.trim();
   const accessKeyId = setting("r2.accessKeyId")?.trim();
   const secretAccessKey = setting("r2.secretAccessKey")?.trim();

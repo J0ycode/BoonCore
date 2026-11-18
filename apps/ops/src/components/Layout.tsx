@@ -107,7 +107,7 @@ export function Layout() {
       sections={sections}
       tabs={opsTabs(sections)}
       badges={badges.data}
-      user={{ name: me.data.name, role: roleLabel(me.data.role) }}
+      user={{ name: me.data.name, role: roleLabel(me.data.role), testMode: me.data.testMode }}
       onLogout={() => signOut.mutate()}
       loggingOut={signOut.isPending}
       notifications={me.data.role === 'DEVELOPER' ? 'developer' : me.data.role === 'OWNER' ? 'owner' : undefined}

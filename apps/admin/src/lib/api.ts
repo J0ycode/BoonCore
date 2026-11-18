@@ -1,6 +1,6 @@
 import { signOutPushEndpoint } from '@boon/ui'
 
-export type StaffRole = 'DEVELOPER' | 'OWNER' | 'STORE_STAFF' | 'STAFF'
+export type StaffRole = 'DEVELOPER' | 'OWNER' | 'STORE_STAFF' | 'STAFF' | 'TEST'
 /** allowedLocationIds: shops a STAFF member may use; null means every location. */
 export type StaffUser = {
   id: number | string
@@ -9,6 +9,8 @@ export type StaffUser = {
   role: StaffRole
   canSendOtp: boolean
   allowedLocationIds: number[] | null
+  /** A TEST login working in the test copy (nothing it does is saved to the real data). */
+  testMode?: boolean
 }
 
 export type OtpRequest = {
@@ -65,8 +67,11 @@ export async function fetchMe(): Promise<StaffUser | null> {
   }
 }
 
-export const login = async (username: string, password: string) =>
-  (await request<{ user: StaffUser }>('POST', '/auth/login', { username, password })).user
+/** A TEST login answers the password with the roles it may test as; it then signs in again with one of them. */
+export type LoginResult = { user: StaffUser } | { chooseTestRole: true; roles: StaffRole[] }
+
+export const login = (username: string, password: string, testRole?: StaffRole) =>
+  request<LoginResult>('POST', '/auth/login', { username, password, ...(testRole && { testRole }) })
 
 // A computer sends its push endpoint so its notifications stop on sign-out; a phone keeps them.
 export const logout = async () => request<void>('POST', '/auth/logout', { pushEndpoint: (await signOutPushEndpoint()) ?? undefined })

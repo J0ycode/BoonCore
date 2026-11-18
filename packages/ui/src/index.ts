@@ -1,4 +1,4 @@
-export { AppShell, AuthLayout, TabBar, roleLabel, type ShellNavItem, type ShellNavSection, type ShellUser } from './AppShell.tsx'
+export { AppShell, AuthLayout, TabBar, TestModeBanner, TestRolePicker, TEST_ROLE_LABELS, roleLabel, type ShellNavItem, type ShellNavSection, type ShellUser } from './AppShell.tsx'
 export { AttendanceBadge, AttendancePortal } from './Attendance.tsx'
 export { AttendanceKiosk, PinInput, type KioskMarkInput } from './AttendanceKiosk.tsx'
 export { CheckOutConfirm, ShiftControl, checkOutPrompt, checkedOutMessage, useNow } from './AttendanceCheckOut.tsx'

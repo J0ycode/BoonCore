@@ -6,6 +6,7 @@ export const STAFF_ROLES: { value: StaffRole; label: string; hint: string }[] = 
   { value: 'OWNER', label: 'Owner', hint: 'Every app except Roles, settings & security and the developer dashboard.' },
   { value: 'STORE_STAFF', label: 'Store staff', hint: 'Products, website stock and the store system.' },
   { value: 'STAFF', label: 'Staff', hint: 'The till and a read-only stock view of their shops.' },
+  { value: 'TEST', label: 'Test login', hint: 'Picks a role at sign-in and works in a test copy of the data. Nothing it does is saved.' },
 ]
 export const roleLabel = (role: StaffRole) => STAFF_ROLES.find((r) => r.value === role)?.label ?? role
 

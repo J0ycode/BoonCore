@@ -1,6 +1,6 @@
 import webpush from "web-push";
 import type { StaffRole } from "../../generated/prisma/enums.js";
-import { prisma } from "../../lib/prisma.js";
+import { prisma, isTestMode } from "../../lib/prisma.js";
 import { setting } from "../../lib/serviceSettings.js";
 
 export const NOTIFICATION_CATEGORIES = ["SALE", "LOGIN", "SECURITY", "APPROVAL"] as const;
@@ -196,7 +196,8 @@ export async function sendPush(
   { excludeUserId }: { excludeUserId?: number | null } = {},
 ): Promise<{ sent: number; removed: number; held: number; skipped: boolean }> {
   const config = pushConfig();
-  if (!config) return { sent: 0, removed: 0, held: 0, skipped: true };
+  // Test logins never notify real devices.
+  if (!config || isTestMode()) return { sent: 0, removed: 0, held: 0, skipped: true };
   const subs = await prisma.pushSubscription.findMany({
     where: {
       categories: { has: category },

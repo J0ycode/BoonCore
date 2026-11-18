@@ -9,7 +9,8 @@ import { NotificationSwitches, NotificationsBell, NotificationsPrompt } from './
 import type { NotificationAudience } from './securityAlerts.ts'
 
 export type { ShellNavItem, ShellNavSection } from './nav.ts'
-export type ShellUser = { name: string; role: string }
+/** testMode: a TEST login working in the test copy; the shell shows a banner so it is never mistaken for live work. */
+export type ShellUser = { name: string; role: string; testMode?: boolean }
 
 type AppShellProps = {
   /** Shown beside the logo, e.g. "Store system". */
@@ -344,6 +345,7 @@ export function AppShell({ appName, navLabel, sections, tabs = [], badges, user,
           tabIndex={-1}
           className={`min-w-0 flex-1 outline-none print:p-0 ${compact ? 'p-2 sm:p-3' : 'px-gutter py-4 sm:py-5 lg:px-gutter-wide lg:py-6'} ${hasTabs ? 'max-md:pb-[calc(var(--shell-tabbar)+1rem)] max-md:[--shell-bottom:var(--shell-tabbar)]' : ''}`}
         >
+          {user.testMode && <TestModeBanner />}
           {notifications && <NotificationsPrompt audience={notifications} />}
           {/* Route pages load as separate chunks; the shell stays put while one downloads. */}
           <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
@@ -351,6 +353,50 @@ export function AppShell({ appName, navLabel, sections, tabs = [], badges, user,
       </div>
 
       {hasTabs && <TabBar tabs={tabs} sections={sections} activeTo={activeTo} badges={badges} onMore={openDrawer} navLabel={navLabel} />}
+    </div>
+  )
+}
+
+/** Shown on every page of a TEST login. */
+export function TestModeBanner() {
+  return (
+    <div role="status" className="mb-4 rounded-lg border-2 border-dashed border-warning bg-warning-bg px-4 py-2.5 text-sm text-ink print:hidden">
+      <strong>Test mode.</strong> You are working in a test copy of the shop data. Nothing you do here is saved to the real shop, and no
+      emails, messages or payments go out.
+    </div>
+  )
+}
+
+export const TEST_ROLE_LABELS: Record<string, { label: string; hint: string }> = {
+  OWNER: { label: 'Owner', hint: 'Everything, including purchase prices and reports' },
+  DEVELOPER: { label: 'Developer', hint: 'Everything, plus staff logins and settings' },
+  STORE_STAFF: { label: 'Store staff', hint: 'Products, stock, imports and transfers' },
+  STAFF: { label: 'Shop staff', hint: 'The till (POS) and shop stock' },
+}
+
+/** Second login step for a TEST login: which role to test as. */
+export function TestRolePicker({ roles, onPick, onBack, pending }: { roles: string[]; onPick: (role: string) => void; onBack: () => void; pending?: string | null }) {
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-ink/70">This is a test login. Choose the role to test as. Nothing you do will be saved to the real shop data.</p>
+      <ul className="space-y-2">
+        {roles.map((role) => (
+          <li key={role}>
+            <button
+              type="button"
+              disabled={pending != null}
+              onClick={() => onPick(role)}
+              className="flex min-h-11 w-full flex-col items-start rounded-lg border border-line px-4 py-2.5 text-left hover:border-ink/40 hover:bg-ink/5 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60"
+            >
+              <span className="font-semibold">{pending === role ? 'Signing in…' : (TEST_ROLE_LABELS[role]?.label ?? roleLabel(role))}</span>
+              {TEST_ROLE_LABELS[role] && <span className="text-xs text-ink/60">{TEST_ROLE_LABELS[role].hint}</span>}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <button type="button" onClick={onBack} className="min-h-11 text-sm font-medium text-ink/70 underline">
+        Back
+      </button>
     </div>
   )
 }

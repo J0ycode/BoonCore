@@ -1,8 +1,9 @@
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import { access } from "../../lib/access.js";
 import { audit } from "../../lib/audit.js";
 import { requireRole, setSession } from "../../lib/auth.js";
-import { prisma } from "../../lib/prisma.js";
+import { isTestMode, prisma } from "../../lib/prisma.js";
+import { resetSandbox, sandboxStatus } from "../../lib/testSandbox.js";
 import { idParam } from "../../lib/validators.js";
 import { HttpError } from "../../middleware/error.js";
 import { assertCurrentPassword } from "../credentials/reauth.js";
@@ -109,8 +110,30 @@ opsRouter.use("/staff", adminOnly, staff);
 // ---- Settings & security (service keys, hosting vault, audit log)
 
 opsRouter.use("/settings", adminOnly, serviceSettingsRouter);
-opsRouter.use("/vault", adminOnly, vaultRouter);
+// The vault is never opened from a test login, even in the test copy.
+opsRouter.use("/vault", adminOnly, (_req, _res, next) => {
+  if (isTestMode()) throw new HttpError(403, "Test mode: the password vault is not available.");
+  next();
+}, vaultRouter);
 opsRouter.use("/audit", adminOnly, auditRouter);
+
+// ---- Test copy (the sandbox database TEST logins work in)
+
+const notInTestMode: RequestHandler = (_req, _res, next) => {
+  if (isTestMode()) throw new HttpError(403, "Test mode: the test copy is reset from a normal owner or developer login.");
+  next();
+};
+
+opsRouter.get("/test-sandbox", notInTestMode, async (_req, res) => {
+  res.json(sandboxStatus());
+});
+
+/** Rebuilds the test copy from today's live data. Everything done in test mode so far is thrown away. */
+opsRouter.post("/test-sandbox/reset", notInTestMode, async (req, res) => {
+  await resetSandbox();
+  await audit(req, { action: "test_sandbox.reset", targetType: "TestSandbox", targetId: "sandbox" });
+  res.json(sandboxStatus());
+});
 
 // ---- Customers (CRM)
 

@@ -73,7 +73,7 @@ export function notifyInBackground(task: () => Promise<unknown>) {
     .catch((err) => console.error("[notify] notification not recorded", err instanceof Error ? err.message : err));
 }
 
-const ROLE_LABEL: Record<StaffRole, string> = { DEVELOPER: "Developer", OWNER: "Owner", STORE_STAFF: "Store staff", STAFF: "Staff" };
+const ROLE_LABEL: Record<StaffRole, string> = { DEVELOPER: "Developer", OWNER: "Owner", STORE_STAFF: "Store staff", STAFF: "Staff", TEST: "Test login" };
 
 export function notifyStaffLogin(user: { id: number; name: string; role: StaffRole }, app: string, ip: string | null, now = new Date()) {
   return createNotification({

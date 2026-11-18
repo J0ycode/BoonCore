@@ -2,8 +2,9 @@ import argon2 from "argon2";
 import { Router } from "express";
 import { z } from "zod";
 import { allowedLocationIds, requireOtpAccess } from "../../lib/access.js";
-import { clearSession, requireStaff, setSession } from "../../lib/auth.js";
-import { prisma } from "../../lib/prisma.js";
+import { clearSession, readStaffSubject, requireStaff, setSession } from "../../lib/auth.js";
+import { isTestMode, mainPrisma, prisma, runWithClient } from "../../lib/prisma.js";
+import { TEST_ROLES, sandboxFor } from "../../lib/testSandbox.js";
 import { RateLimiter } from "../../lib/rateLimit.js";
 import { idParam } from "../../lib/validators.js";
 import { HttpError } from "../../middleware/error.js";
@@ -26,6 +27,8 @@ export const loginId = z
 const loginBody = z.object({
   username: loginId,
   password: z.string().min(1).max(200),
+  /** TEST logins only: the role to act as. Without it a TEST login is answered with the roles to choose from. */
+  testRole: z.enum(TEST_ROLES).optional(),
 });
 
 // Verified against when the login ID is unknown, so response time does not reveal which IDs exist.
@@ -38,7 +41,7 @@ export const adminRouter = Router();
 adminRouter.post("/auth/login", async (req, res) => {
   const ip = req.ip ?? "unknown";
   loginIpBrake.check(ip);
-  const { username, password } = loginBody.parse(req.body);
+  const { username, password, testRole } = loginBody.parse(req.body);
   const user = await prisma.user.findUnique({ where: { username } });
   const ok = await argon2.verify(user?.passwordHash ?? (await getDummyHash()), password);
   if (!user || !ok) {
@@ -51,9 +54,23 @@ adminRouter.post("/auth/login", async (req, res) => {
     throw new HttpError(401, "Invalid login ID or password");
   }
   if (!user.active) throw new HttpError(403, "This account is deactivated");
+  if (user.role === "TEST" && !testRole) {
+    // The password was right; the login screen now asks which role to test as.
+    res.json({ chooseTestRole: true, roles: TEST_ROLES });
+    return;
+  }
   const app = detectApp(req.headers);
   await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date(), lastLoginApp: app } });
   notifyInBackground(() => notifyStaffLogin(user, app, req.ip ?? null));
+  if (user.role === "TEST" && testRole) {
+    // Checked here so a sandbox problem shows on the login screen, not on the first page.
+    const sandbox = await sandboxFor(testRole);
+    const actor = await sandbox.client.user.findUniqueOrThrow({ where: { id: sandbox.userId }, select: { id: true, name: true, username: true, role: true, canSendOtp: true } });
+    setSession(res, "staff", user.id, user.tokenVersion, testRole);
+    const shops = await runWithClient({ client: sandbox.client, testRole }, () => allowedLocationIds(actor));
+    res.json({ user: { ...actor, name: `${actor.name} (${user.name})`, allowedLocationIds: shops, testMode: true } });
+    return;
+  }
   setSession(res, "staff", user.id, user.tokenVersion);
   const { id, name, role, canSendOtp } = user;
   // Same shape as /auth/me so the apps can cache it as the signed-in user.
@@ -64,7 +81,7 @@ adminRouter.use(requireStaff);
 
 /** allowedLocationIds: the shops a STAFF member may use; null means every location. */
 adminRouter.get("/auth/me", async (req, res) => {
-  res.json({ user: { ...req.staff!, allowedLocationIds: await allowedLocationIds(req.staff!) } });
+  res.json({ user: { ...req.staff!, allowedLocationIds: await allowedLocationIds(req.staff!), ...(req.testRole && { testMode: true }) } });
 });
 
 export const passwordChangeLimiter = new RateLimiter(5, 15 * 60_000);
@@ -76,6 +93,7 @@ const passwordChangeBody = z.object({
 
 /** Changes the signed-in staff member's password, signs out their other sessions and keeps this one. */
 adminRouter.post("/auth/password", async (req, res) => {
+  if (isTestMode()) throw new HttpError(403, "Test mode: change the test login's password in ops → Roles.");
   const { currentPassword, newPassword } = passwordChangeBody.parse(req.body);
   passwordChangeLimiter.consume(String(req.staff!.id));
   const user = await prisma.user.findUniqueOrThrow({ where: { id: req.staff!.id } });
@@ -100,8 +118,11 @@ adminRouter.post("/auth/logout", async (req, res) => {
   if (pushEndpoint) {
     await prisma.pushSubscription.deleteMany({ where: { endpoint: pushEndpoint, userId: req.staff!.id, deviceClass: "DESKTOP" } });
   }
-  // Bumping tokenVersion revokes this token even if a copy of it outlives the cookie.
-  await prisma.user.update({ where: { id: req.staff!.id }, data: { tokenVersion: { increment: 1 } } });
+  // Bumping tokenVersion revokes this token even if a copy of it outlives the cookie. A TEST login's real account is on
+  // the live database (req.staff is then its sandbox stand-in), so the session's own subject is bumped there.
+  const subject = readStaffSubject(req.cookies);
+  if (req.testRole && subject) await mainPrisma.user.update({ where: { id: subject }, data: { tokenVersion: { increment: 1 } } });
+  else await prisma.user.update({ where: { id: req.staff!.id }, data: { tokenVersion: { increment: 1 } } });
   clearSession(res, "staff");
   res.status(204).end();
 });

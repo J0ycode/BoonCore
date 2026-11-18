@@ -420,6 +420,7 @@ export const activityMiddleware: RequestHandler = (req, res, next) => {
     const sniffed: Sniffed = {};
     if (MUTATING.has(req.method)) sniffResponse(res, sniffed);
     res.once("finish", () => {
+      if (res.locals.testMode) return;
       try {
         const entry = buildEntry(req, res, path, app, sniffed);
         if (entry) logActivity(entry);

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { errorMessage } from '../../components/shared.tsx'
 import { Badge, Banner, Button, Card, Checkbox, Dialog, EmptyState, ErrorState, Field, FieldGroup, Input, LoadingState, Page, ResponsiveTable, Select, Toolbar, type BadgeTone } from '@boon/ui'
-import { ApiError, fetchMe, meQueryKey, type StaffRole } from '../../lib/api.ts'
+import { ApiError, fetchMe, meQueryKey, request, type StaffRole } from '../../lib/api.ts'
 import { signOutStaff } from '../../lib/credentials.ts'
 import { createStaff, fetchLocations, fetchStaff, locationsQueryKey, roleLabel, STAFF_ROLES, staffQueryKey, updateStaff, type Staff } from '../../lib/ops.ts'
 import { diffRoleForm, emptyRoleForm, generatePassword, hasPinRole, roleFormFrom, type RoleFormValues } from '../../lib/roles.ts'
@@ -10,7 +10,7 @@ import { diffRoleForm, emptyRoleForm, generatePassword, hasPinRole, roleFormFrom
 const dateTime = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })
 const APP_LABELS: Record<string, string> = { shop: 'Shop', admin: 'Admin', store: 'Store', pos: 'POS', ops: 'Ops' }
 const appLabel = (app: string | null) => (app ? (APP_LABELS[app] ?? 'Other') : '')
-const ROLE_TONES: Record<StaffRole, BadgeTone> = { DEVELOPER: 'new', OWNER: 'info', STORE_STAFF: 'attention', STAFF: 'neutral' }
+const ROLE_TONES: Record<StaffRole, BadgeTone> = { DEVELOPER: 'new', OWNER: 'info', STORE_STAFF: 'attention', STAFF: 'neutral', TEST: 'attention' }
 
 export function RolesPage() {
   const me = useQuery({ queryKey: meQueryKey, queryFn: fetchMe }).data
@@ -18,6 +18,7 @@ export function RolesPage() {
   const [editing, setEditing] = useState<number | 'new' | null>(null)
   const [search, setSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState<StaffRole | ''>('')
+  const [resetOpen, setResetOpen] = useState(false)
 
   // The route guard only renders this page for a signed-in DEVELOPER.
   if (!me) return <LoadingState />
@@ -35,7 +36,9 @@ export function RolesPage() {
       title="Roles"
       subtitle="Every account's login ID, password, role and shops: developers, owners and staff."
       primaryAction={<Button variant="primary" onClick={() => setEditing('new')}>New user</Button>}
+      secondaryActions={me.testMode ? undefined : <Button onClick={() => setResetOpen(true)}>Reset test copy</Button>}
     >
+      <ResetTestCopyDialog open={resetOpen} onClose={() => setResetOpen(false)} />
       <Dialog open={editing !== null} title={selected ? `Edit ${selected.name}` : 'New user'} onClose={() => setEditing(null)} size="lg" dismissible={false}>
         {editing !== null && (editing === 'new' || selected) && (
           <RoleForm key={editing} staff={selected} isSelf={selected?.id === me.id} onDone={() => setEditing(null)} />
@@ -307,5 +310,37 @@ function RoleForm({ staff, isSelf, onDone }: { staff?: Staff; isSelf: boolean; o
         )}
       </div>
     </form>
+  )
+}
+
+/** Rebuilds the test copy (the sandbox database Test logins work in) from today's live data. */
+function ResetTestCopyDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const reset = useMutation({ mutationFn: () => request<{ lastResetAt: string | null }>('POST', '/ops/test-sandbox/reset') })
+  const close = () => {
+    reset.reset()
+    onClose()
+  }
+  return (
+    <Dialog open={open} title="Reset test copy" onClose={close} dismissible={!reset.isPending}>
+      <div className="space-y-4 text-sm">
+        {reset.isSuccess ? (
+          <Banner tone="success">The test copy now matches today&apos;s live data.</Banner>
+        ) : (
+          <p>
+            Test logins work in a copy of the shop data. Resetting copies today&apos;s live data into it again. Everything done in test mode so far is
+            thrown away. Live data is not changed.
+          </p>
+        )}
+        {reset.isError && <Banner>{errorMessage(reset.error)}</Banner>}
+        <div className="flex justify-end gap-2">
+          <Button onClick={close} disabled={reset.isPending}>{reset.isSuccess ? 'Done' : 'Cancel'}</Button>
+          {!reset.isSuccess && (
+            <Button variant="primary" loading={reset.isPending} loadingLabel="Copying…" onClick={() => reset.mutate()}>
+              Reset test copy
+            </Button>
+          )}
+        </div>
+      </div>
+    </Dialog>
   )
 }

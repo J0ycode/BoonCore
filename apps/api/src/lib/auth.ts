@@ -3,13 +3,16 @@ import jwt from "jsonwebtoken";
 import type { StaffRole } from "../generated/prisma/enums.js";
 import { HttpError } from "../middleware/error.js";
 import { customerJwtSecret, isProduction, staffJwtSecret } from "./config.js";
-import { prisma } from "./prisma.js";
+import { isTestMode, mainPrisma, prisma, runWithClient } from "./prisma.js";
+import { isTestRole, sandboxFor, type TestRole } from "./testSandbox.js";
 
 declare global {
   namespace Express {
     interface Request {
       customerId?: number;
       staff?: { id: number; name: string; username: string; role: StaffRole; canSendOtp: boolean };
+      /** Set for a TEST login: the role it chose at sign-in. Its requests run on the test sandbox database. */
+      testRole?: TestRole;
     }
   }
 }
@@ -29,10 +32,16 @@ const cookieOptions = (kind: Kind): CookieOptions => ({
   path: sessions[kind].path,
 });
 
-/** `version` is the user's tokenVersion; bumping it in the DB invalidates every session issued before. */
-export function setSession(res: Response, kind: Kind, subjectId: number, version = 0) {
+/**
+ * `version` is the user's tokenVersion; bumping it in the DB invalidates every session issued before. `testRole` is the
+ * role a TEST login chose at sign-in, carried in the signed token.
+ */
+export function setSession(res: Response, kind: Kind, subjectId: number, version = 0, testRole?: TestRole) {
+  // Inside a test-mode request ids are sandbox ids, which can belong to someone else on the live database: no session
+  // may ever be issued from one.
+  if (isTestMode()) throw new HttpError(403, "Test mode: sign-in sessions cannot be changed. Sign out and back in.");
   const s = sessions[kind];
-  const token = jwt.sign({ ver: version }, s.secret(), {
+  const token = jwt.sign(testRole ? { ver: version, as: testRole } : { ver: version }, s.secret(), {
     algorithm: "HS256",
     subject: String(subjectId),
     audience: s.audience,
@@ -49,7 +58,7 @@ export function clearSession(res: Response, kind: Kind) {
 }
 
 /** Returns the subject id and token version of a valid session cookie, or null. */
-function readSession(cookies: Record<string, string> | undefined, kind: Kind): { id: number; ver: number; exp?: number } | null {
+function readSession(cookies: Record<string, string> | undefined, kind: Kind): { id: number; ver: number; exp?: number; as?: TestRole } | null {
   const s = sessions[kind];
   const token = cookies?.[s.cookie];
   if (!token) return null;
@@ -59,11 +68,15 @@ function readSession(cookies: Record<string, string> | undefined, kind: Kind): {
     const id = Number(payload.sub);
     const ver = typeof payload.ver === "number" ? payload.ver : 0;
     const exp = typeof payload.exp === "number" ? payload.exp : undefined;
-    return Number.isInteger(id) && id > 0 ? { id, ver, exp } : null;
+    const as = isTestRole(payload.as) ? payload.as : undefined;
+    return Number.isInteger(id) && id > 0 ? { id, ver, exp, as } : null;
   } catch {
     return null;
   }
 }
+
+/** The user id in a valid staff session cookie (for a TEST login: its real, live account), or null. */
+export const readStaffSubject = (cookies: Record<string, string> | undefined) => readSession(cookies, "staff")?.id ?? null;
 
 /** The signed-in customer's id, or null for a guest (clears a stale or revoked cookie). Never throws for a missing session. */
 export async function optionalCustomerId(req: Request, res: Response): Promise<number | null> {
@@ -92,12 +105,14 @@ export const requireStaff: RequestHandler = async (req, res, next) => {
   const session = readSession(req.cookies, "staff");
   const found =
     session &&
-    (await prisma.user.findUnique({
+    (await mainPrisma.user.findUnique({
       where: { id: session.id },
       select: { id: true, name: true, username: true, role: true, canSendOtp: true, tokenVersion: true, active: true, lastSeenAt: true },
     }));
   // A password change bumps tokenVersion, which ends every older session. Deactivated staff are signed out too.
-  const user = found && found.active && found.tokenVersion === session.ver ? found : null;
+  // A TEST login is valid only with the role it chose at sign-in; any other login must not carry one.
+  const testOk = found ? (found.role === "TEST") === Boolean(session?.as) : false;
+  const user = found && found.active && found.tokenVersion === session.ver && testOk ? found : null;
   if (!user) {
     if (session) clearSession(res, "staff");
     throw new HttpError(401, "Staff login required");
@@ -108,9 +123,17 @@ export const requireStaff: RequestHandler = async (req, res, next) => {
   // "Last seen" for ops: at most one write per user per 5 minutes, and never blocking the request.
   const now = new Date();
   if (!user.lastSeenAt || now.getTime() - user.lastSeenAt.getTime() > LAST_SEEN_INTERVAL_MS) {
-    prisma.user.updateMany({ where: { id: user.id }, data: { lastSeenAt: now } }).catch(() => undefined);
+    mainPrisma.user.updateMany({ where: { id: user.id }, data: { lastSeenAt: now } }).catch(() => undefined);
   }
-  next();
+  const testRole = session?.as;
+  if (user.role !== "TEST" || !testRole) return next();
+  // Test mode: the rest of the request acts as the sandbox user for the chosen role, on the sandbox database.
+  const sandbox = await sandboxFor(testRole);
+  const actor = await sandbox.client.user.findUniqueOrThrow({ where: { id: sandbox.userId }, select: { id: true, name: true, username: true, role: true, canSendOtp: true } });
+  req.staff = { ...actor, name: `${actor.name} (${user.name})` };
+  req.testRole = testRole;
+  res.locals.testMode = true;
+  runWithClient({ client: sandbox.client, testRole }, next);
 };
 
 /** Use after requireStaff. Rejects signed-in staff whose role is not in `roles`. */

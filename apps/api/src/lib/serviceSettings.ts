@@ -1,4 +1,5 @@
-import { prisma } from "./prisma.js";
+import { HttpError } from "../middleware/error.js";
+import { isTestMode, mainPrisma, prisma } from "./prisma.js";
 import { open, seal, settingsKey } from "./settingsCrypto.js";
 
 type Kind = "text" | "secret" | "bool" | "port" | "cashfreeEnv" | "phone" | "url" | "email" | "verification" | "languages";
@@ -99,7 +100,8 @@ export function requireSettingsKey(): Buffer {
 
 /** Loads and decrypts every row. Throws when rows exist and the key is missing or wrong. */
 export async function refreshServiceSettings() {
-  const rows = await prisma.serviceSetting.findMany();
+  // Always the live rows: the cache is shared by every request, test-mode ones included.
+  const rows = await mainPrisma.serviceSetting.findMany();
   const next = new Map<string, string>();
   if (rows.length > 0) {
     const key = requireSettingsKey();
@@ -146,6 +148,7 @@ export const withChanges =
 
 /** Writes the changes (null deletes the row) and reloads the cache so they apply at once. */
 export async function saveServiceSettings(changes: SettingChanges, userId: number) {
+  if (isTestMode()) throw new HttpError(403, "Test mode: service settings cannot be changed.");
   const key = requireSettingsKey();
   await prisma.$transaction(
     Object.entries(changes).map(([name, value]) =>

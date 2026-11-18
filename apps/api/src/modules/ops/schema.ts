@@ -3,7 +3,8 @@ import { indianPhone, personName } from "../../lib/validators.js";
 import { loginId } from "../admin/routes.js";
 import { currentPassword } from "../credentials/reauth.js";
 
-export const STAFF_ROLES = ["DEVELOPER", "OWNER", "STORE_STAFF", "STAFF"] as const;
+/** TEST: a test login that picks a role at sign-in and works only in the test copy (lib/testSandbox.ts). */
+export const STAFF_ROLES = ["DEVELOPER", "OWNER", "STORE_STAFF", "STAFF", "TEST"] as const;
 const ymd = z.iso.date();
 const password = z.string().min(6, "Password must be at least 6 characters").max(200);
 const optionalEmail = z

@@ -1,3 +1,4 @@
+import { isTestMode } from "../../lib/prisma.js";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { cashfreeConfig, type CashfreeConfig } from "../../lib/config.js";
 import { HttpError } from "../../middleware/error.js";
@@ -8,6 +9,7 @@ export const WEBHOOK_TOLERANCE_MS = 10 * 60_000;
 export const MIN_ORDER_EXPIRY_MINUTES = 16;
 
 export function requireCashfree(): CashfreeConfig {
+  if (isTestMode()) throw new HttpError(403, "Test mode: payments and refunds through Cashfree are switched off.");
   const cf = cashfreeConfig();
   if (!cf) throw new HttpError(503, "Payments not configured");
   return cf;

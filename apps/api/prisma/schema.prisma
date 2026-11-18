@@ -156,6 +156,8 @@ enum StaffRole {
   OWNER
   STORE_STAFF
   STAFF
+  /// Test login: picks a role at sign-in and works only in the test sandbox database, so nothing it does is saved.
+  TEST
 }
 
 /// Phone is E.164 Indian format: +91XXXXXXXXXX.

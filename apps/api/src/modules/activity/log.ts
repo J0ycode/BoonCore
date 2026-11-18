@@ -1,5 +1,5 @@
 import type { ActivityActor, ActivitySeverity } from "../../generated/prisma/enums.js";
-import { prisma } from "../../lib/prisma.js";
+import { isTestMode, mainPrisma as prisma } from "../../lib/prisma.js";
 
 export const ACTIVITY_CATEGORIES = [
   "auth",
@@ -142,6 +142,8 @@ export function flushActivity(): Promise<void> {
 
 /** Queues an activity row; written in batches about a second later. Never throws, never blocks the caller. */
 export function logActivity(entry: ActivityEntry) {
+  // Test logins leave no trace in the live activity feed (their requests run on the test sandbox).
+  if (isTestMode()) return;
   if (queue.length >= MAX_QUEUE) return;
   queue.push({ createdAt: new Date(), ...entry });
   if (queue.length >= BATCH_SIZE) {

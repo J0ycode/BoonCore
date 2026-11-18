@@ -1,3 +1,4 @@
+import { isTestMode } from "./prisma.js";
 import nodemailer from "nodemailer";
 import { setting, settingsVersion } from "./serviceSettings.js";
 
@@ -21,6 +22,13 @@ const consoleMailer: Mailer = {
 };
 
 const noopMailer: Mailer = { name: "noop", async send() {} };
+/** Test logins: logs that an email would have gone, sends nothing. */
+const testModeMailer: Mailer = {
+  name: "test-mode",
+  async send({ subject }) {
+    console.info(`[mail] test mode, not sent: ${subject}`);
+  },
+};
 
 /** SMTP transport options from the effective settings (database, else env). */
 export function smtpTransportOptions() {
@@ -63,6 +71,8 @@ let built: { mailer: Mailer; version: number } | null = null;
 /** The active mailer, rebuilt when service settings change so SMTP edits apply without a redeploy. */
 export function getMailer(): Mailer {
   if (override) return override;
+  // Test logins never email anyone; the live SMTP settings are not used for them.
+  if (isTestMode()) return testModeMailer;
   if (!built || built.version !== settingsVersion()) {
     const mailer = setting("smtp.host") ? smtpMailer() : process.env.NODE_ENV === "test" ? noopMailer : consoleMailer;
     built = { mailer, version: settingsVersion() };
