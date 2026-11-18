@@ -8,7 +8,25 @@ export type Line = { page: number; y0: number; y1: number; words: Word[]; text: 
 
 const height = (w: { y0: number; y1: number }) => Math.max(1, w.y1 - w.y0);
 
-/** Splits a line's words into cells: a gap wider than 0.8 of the line height starts a new cell. */
+/** Table rules that OCR reads as characters: a ruled bill's column lines come out as | [ ] { } ¦. */
+const RULE_ONLY = /^[|¦{}[\]]+$/;
+const RULE_EDGES = /^[|¦{}[\]]+|[|¦{}[\]]+$/g;
+
+/**
+ * A word without the rule glyphs OCR glued to it ("2{|" → "2", "1,500.00}" → "1,500.00", "Gst%|" → "Gst%"), and a
+ * closing bracket OCR added after an amount or percent ("270.00)" → "270.00"). Null when the word was only a rule.
+ */
+export function cleanWord(text: string): string | null {
+  if (RULE_ONLY.test(text)) return null;
+  // Only after an amount with decimals or a percent: "(Pack of 3)" keeps its bracket.
+  const t = text.replace(RULE_EDGES, "").replace(/^(-?\d[\d,]*\.\d+|\d+(?:\.\d+)?%)\)+$/, "$1");
+  return t || null;
+}
+
+/**
+ * Splits a line's words into cells: a gap wider than 0.8 of the line height starts a new cell, and so does a column
+ * rule that OCR read as "|" (dropped from the text).
+ */
 export function cellsOf(words: Word[], lineHeight = Math.max(...words.map(height))): Cell[] {
   const cells: Cell[] = [];
   let cur: Word[] = [];
@@ -23,9 +41,18 @@ export function cellsOf(words: Word[], lineHeight = Math.max(...words.map(height
     cur = [];
   };
   for (const w of words) {
+    const text = cleanWord(w.text);
+    if (text === null) {
+      flush();
+      continue;
+    }
+    // A rule glued to the front or back of a word ("|item", "Rate|") is a column line too.
+    const ruleBefore = /^[|¦{}[\]]/.test(w.text);
+    const ruleAfter = /[|¦{}[\]]$/.test(w.text);
     const prev = cur[cur.length - 1];
-    if (prev && w.x0 - prev.x1 > 0.8 * lineHeight) flush();
-    cur.push(w);
+    if (prev && (ruleBefore || w.x0 - prev.x1 > 0.8 * lineHeight)) flush();
+    cur.push(text === w.text ? w : { ...w, text });
+    if (ruleAfter) flush();
   }
   flush();
   return cells;

@@ -546,9 +546,24 @@ function itemFromColumns(line: Line, columns: Column[]): ParsedItem {
 }
 
 /** Fills or repairs qty/rate/amount from the row's own numbers when the mapped cells do not add up. */
+/**
+ * Many bills print the discount in rupees, not percent ("Discount 100.00" on a 1,200.00 line). When the percent
+ * reading does not add up but the rupee reading does, the discount becomes the matching percent.
+ */
+function flatDiscountFits(item: ParsedItem): boolean {
+  const { qty, rate, amount, discountPct } = item;
+  if (qty === null || rate === null || amount === null || !discountPct) return false;
+  const gross = qty * rate;
+  const flat = Math.round(discountPct * 100);
+  if (flat <= 0 || flat >= gross) return false;
+  if (!rowAddsUp(1, gross - flat, amount, 0, item.taxPct ?? 0)) return false;
+  item.discountPct = Math.round((flat / gross) * 10_000) / 100;
+  return true;
+}
+
 function checkAndRepair(item: ParsedItem, rowTexts: string[]) {
   if (item.qty !== null && item.rate !== null && item.amount !== null) {
-    item.rowCheck = rowAddsUp(item.qty, item.rate, item.amount, item.discountPct ?? 0, item.taxPct ?? 0);
+    item.rowCheck = rowAddsUp(item.qty, item.rate, item.amount, item.discountPct ?? 0, item.taxPct ?? 0) || flatDiscountFits(item);
     if (item.rowCheck) return;
   }
   const solved = solveRow(numbersIn(rowTexts));

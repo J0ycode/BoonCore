@@ -31,6 +31,20 @@ describe("bill parser helpers", () => {
 });
 
 describe("bill parser on GST invoice fixtures", () => {
+  it("reads a ruled table where OCR turned column lines into | { } ] and the discount is in rupees", () => {
+    const bill = parseFixture("ocr-ruled-table.txt");
+    expect(bill.layout).toBe("header");
+    expect(bill.items.map((i) => [i.description, i.hsn, i.qty, i.rate, i.discountPct, i.taxPct, i.amount])).toEqual([
+      ["Baby romper set", "6111", 2, 45_000, 0, 5, 94_500],
+      ["Muslin swaddle", "6302", 3, 30_000, 0, 5, 94_500],
+      // "100.00" off a 1,200.00 line is a rupee discount: 8.33%.
+      ["Kids frock (cotton)", "6204", 1, 120_000, 8.33, 5, 115_500],
+      ["Feeding bottle", "3924", 4, 15_000, 0, 18, 70_800],
+    ]);
+    expect(bill.checks).toEqual({ rowsChecked: 4, rowsOk: 4, sumMatches: true });
+    expect(bill.total).toBe(375_300);
+  });
+
   it("parses a Tally tax invoice by its header row", () => {
     const bill = parseFixture("tally-tax-invoice.txt");
     expect(bill.layout).toBe("header");
