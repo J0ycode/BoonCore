@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { Badge, Banner, Button, CameraScanButton, Checkbox, Dialog, Field, FieldGroup, Input, Select, breakpoints, useIsBelow } from '@boon/ui'
+import { Badge, Banner, Button, CameraScanButton, Checkbox, Dialog, Field, FieldGroup, Input, Select, breakpoints, useDebounced, useIsBelow } from '@boon/ui'
 import { DiscountBadge } from '../../components/DiscountBadge.tsx'
 import { formatPaise, parseRupees } from '../../lib/format.ts'
 import { searchVariants } from '../../lib/inventory.ts'
@@ -141,9 +141,14 @@ function NewProductForm({ item, onCreated }: { item: DraftItem; onCreated: (p: P
 /** Picks the product a bill line adds stock to: suggestions from extraction, a search, or a new product. */
 function MatchDialog({ item, suggestions, onPick, onClose }: { item: DraftItem; suggestions: ItemSuggestion[]; onPick: (p: PickedVariant) => void; onClose: () => void }) {
   const [q, setQ] = useState('')
-  const [submitted, setSubmitted] = useState('')
+  // Results follow the box as you type; a scan searches at once.
+  const typed = q.trim()
+  const debounced = useDebounced(typed, 250)
+  const [scanned, setScanned] = useState<string | null>(null)
+  const submitted = scanned === typed ? typed : debounced
   const [creating, setCreating] = useState(false)
-  const search = useQuery({ queryKey: ['store', 'variant-search', submitted], queryFn: () => searchVariants(submitted), enabled: submitted.length >= 2 })
+  const search = useQuery({ queryKey: ['store', 'variant-search', submitted], queryFn: () => searchVariants(submitted), enabled: submitted.length >= 2 && typed.length >= 2 })
+  const showResults = typed.length >= 2 && submitted === typed
   const via: Record<ItemSuggestion['via'], string> = { code: 'SKU/barcode on bill', supplier: 'Used before for this supplier', name: 'Similar name' }
   return (
     <Dialog open title={`Match line ${item.line}`} onClose={onClose} size="lg" dismissible={false}>
@@ -173,23 +178,24 @@ function MatchDialog({ item, suggestions, onPick, onClose }: { item: DraftItem; 
           className="flex gap-2"
           onSubmit={(e) => {
             e.preventDefault()
-            setSubmitted(q.trim())
+            // Enter takes the top match once the list is up to date.
+            const top = showResults ? search.data?.[0] : undefined
+            if (top) onPick({ variantId: top.id, name: `${top.product.name} · ${top.label}`, mrp: item.mrp ?? 0, price: item.sellingPrice ?? 0 })
           }}
         >
           <label htmlFor="variant-search" className="sr-only">Search products</label>
-          <Input id="variant-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, SKU or barcode" />
-          <Button type="submit">Search</Button>
+          <Input id="variant-search" type="search" autoComplete="off" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type a name, SKU or barcode" />
           <CameraScanButton
             onScan={(code) => {
               setQ(code)
-              setSubmitted(code)
+              setScanned(code.trim())
             }}
           />
         </form>
-        {search.isFetching && <p className="text-sm text-ink/60">Searching…</p>}
-        {search.isError && <Banner tone="critical">Could not search products.</Banner>}
-        {search.data && search.data.length === 0 && <p className="text-sm text-ink/60">No products match “{submitted}”.</p>}
-        {search.data && search.data.length > 0 && (
+        {typed.length >= 2 && (!showResults || search.isFetching) && <p className="text-sm text-ink/60">Searching…</p>}
+        {showResults && search.isError && <Banner tone="critical">Could not search products.</Banner>}
+        {showResults && search.data && search.data.length === 0 && <p className="text-sm text-ink/60">No products match “{submitted}”.</p>}
+        {showResults && search.data && search.data.length > 0 && (
           <ul className="grid gap-1" aria-label="Search results">
             {search.data.map((v) => (
               <li key={v.id}>

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useId, useState } from 'react'
-import { Badge, type BadgeTone, Button, controlClass } from '@boon/ui'
+import { Badge, type BadgeTone, controlClass, useDebounced } from '@boon/ui'
 import { ApiError } from '../../lib/api.ts'
 import {
   fetchLocations,
@@ -48,28 +48,40 @@ export const TransferStatusBadge = ({ status }: { status: TransferStatus }) => (
   <Badge tone={statusTones[status]}>{statusLabels[status]}</Badge>
 )
 
+/** Characters typed before the picker searches (one letter matches most of the catalogue). */
+const MIN_SEARCH = 2
+
 export const variantName = (v: VariantRef) => `${v.product.name} · ${v.label}`
 
-/** Search box that finds variants by SKU, label or product name and reports the one picked. */
+/** Search box that lists matching variants (SKU, label or product name) as you type; picking one closes the list. */
 export function VariantPicker({ label, onPick, exclude = [] }: {
   label: string
   onPick: (variant: VariantRef) => void
   exclude?: number[]
 }) {
   const inputId = useId()
+  const listId = useId()
   const [text, setText] = useState('')
-  const [q, setQ] = useState('')
+  const typed = text.trim()
+  const q = useDebounced(typed, 250)
   const results = useQuery({
     queryKey: ['admin', 'inventory', 'variants', q],
     queryFn: () => searchVariants(q),
-    enabled: q.length > 0,
+    enabled: q.length >= MIN_SEARCH,
   })
   const options = (results.data ?? []).filter((v) => !exclude.includes(v.id))
+  // The list shows only while the box holds a search; picking clears the box, which closes it.
+  const showing = typed.length >= MIN_SEARCH
+  const settled = q === typed
+  const pick = (v: VariantRef) => {
+    onPick(v)
+    setText('')
+  }
 
   return (
     <div>
       {/* A div, not a form: the picker sits inside other forms (the transfer draft). */}
-      <div role="search" className="flex gap-2">
+      <div role="search">
         <label htmlFor={inputId} className="sr-only">{label}</label>
         <input
           id={inputId}
@@ -77,18 +89,21 @@ export function VariantPicker({ label, onPick, exclude = [] }: {
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
+            if (e.key === 'Escape') setText('')
             if (e.key !== 'Enter') return
             e.preventDefault()
-            setQ(text.trim())
+            // Enter takes the top match once the list is up to date (a scanned SKU lands first).
+            if (settled && options[0]) pick(options[0])
           }}
-          placeholder="SKU or product name"
-          className={`${fieldClass} flex-1`}
+          placeholder="Type a SKU or product name"
+          autoComplete="off"
+          aria-controls={showing ? listId : undefined}
+          className={`${fieldClass} w-full`}
         />
-        <Button onClick={() => setQ(text.trim())}>Find</Button>
       </div>
-      {q && (
-        <div className="mt-2" aria-live="polite">
-          {results.isPending ? (
+      {showing && (
+        <div className="mt-2" aria-live="polite" id={listId}>
+          {!settled || results.isPending ? (
             <p className="text-sm text-ink/60">Searching…</p>
           ) : results.isError ? (
             <p role="alert" className="text-sm text-critical">Search failed. Try again.</p>
@@ -100,13 +115,8 @@ export function VariantPicker({ label, onPick, exclude = [] }: {
                 <li key={v.id}>
                   <button
                     type="button"
-                    onClick={() => {
-                      onPick(v)
-                      // Clear the search so the picked item doesn't leave a stale "No variants match" behind.
-                      setQ('')
-                      setText('')
-                    }}
-                    className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-mist focus-visible:bg-mist"
+                    onClick={() => pick(v)}
+                    className="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-mist focus-visible:bg-mist"
                   >
                     <span>{variantName(v)}</span>
                     <span className="font-mono text-xs text-ink/60">{v.sku}</span>
