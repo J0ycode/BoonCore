@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useState, type ChangeEvent } from 'react'
 import { Badge, Banner, Button, ButtonLink, Card, CardSection, ErrorState, Field, LoadingState, Page, ResponsiveTable, Select, StatCard, StatGrid, type BadgeTone, type Column } from '@boon/ui'
+import { fetchMe, meQueryKey } from '../../lib/api.ts'
 import { formatDateTime, formatPaise } from '../../lib/format.ts'
 import { fetchLocations, locationsQueryKey } from '../../lib/inventory.ts'
-import { productsQueryKey } from '../../lib/products.ts'
+import { categoriesQueryKey, fetchCategories, productsQueryKey } from '../../lib/products.ts'
 import {
   commitImport,
   fetchImports,
@@ -15,7 +16,7 @@ import {
   readSheet,
   resultCsvUrl,
   stockImportsQueryKey,
-  TEMPLATE_CSV,
+  templateCsv,
   type ImportMode,
   type ImportRow,
   type PreviewRow,
@@ -30,8 +31,8 @@ const n = (v: number) => v.toLocaleString('en-IN')
 
 type Sheet = { fileName: string; rows: ImportRow[]; ignored: string[] }
 
-function downloadTemplate() {
-  const url = URL.createObjectURL(new Blob([TEMPLATE_CSV], { type: 'text/csv;charset=utf-8' }))
+function downloadTemplate(withCost: boolean) {
+  const url = URL.createObjectURL(new Blob([templateCsv(withCost)], { type: 'text/csv;charset=utf-8' }))
   const a = document.createElement('a')
   a.href = url
   a.download = 'boon-stock-import-template.csv'
@@ -58,7 +59,14 @@ function Notes({ r }: { r: PreviewRow }) {
   )
 }
 
-const previewColumns = (mode: ImportMode): Column<PreviewRow>[] => [
+/** Purchase price cell: what the size will have after the import (owner/developer only). */
+function costText(r: PreviewRow) {
+  if (r.kind === 'ERROR') return '—'
+  if (r.setCost && r.costPrice != null) return r.currentCostPrice != null ? `${formatPaise(r.currentCostPrice)} → ${formatPaise(r.costPrice)}` : formatPaise(r.costPrice)
+  return r.currentCostPrice != null ? `${formatPaise(r.currentCostPrice)} (kept)` : '—'
+}
+
+const previewColumns = (mode: ImportMode, withCost: boolean): Column<PreviewRow>[] => [
   { id: 'row', header: 'Row', numeric: true, cell: (r) => r.row },
   { id: 'kind', header: 'Result', cell: (r) => <Badge tone={KIND_TONE[r.kind]}>{KIND_LABEL[r.kind]}</Badge> },
   {
@@ -68,12 +76,18 @@ const previewColumns = (mode: ImportMode): Column<PreviewRow>[] => [
       <div className="min-w-0">
         <p className="font-medium">{r.productName ?? (r.name || '(no name)')} · {r.label}</p>
         <p className="text-xs text-ink/60">
-          {[r.matchedBy && `matched by ${r.matchedBy}`, r.category && `category ${r.category}${r.newCategory ? ' (new)' : ''}`, r.supplier && `supplier ${r.supplier}`].filter(Boolean).join(' · ')}
+          {[
+            r.matchedBy && `matched by ${r.matchedBy}`,
+            r.category && `category ${r.category}${r.newCategory ? ' (new)' : ''}`,
+            r.supplier && `supplier ${r.supplier}`,
+            r.stockedSince && r.setDate && `in stock since ${r.stockedSince}`,
+          ].filter(Boolean).join(' · ')}
         </p>
       </div>
     ),
   },
   { id: 'mrp', header: 'MRP / price', numeric: true, cell: (r) => (r.mrp === null ? '—' : `${formatPaise(r.mrp)} / ${formatPaise(r.price ?? r.mrp)}`) },
+  ...(withCost ? [{ id: 'cost', header: 'Purchase price', numeric: true, cell: costText } satisfies Column<PreviewRow>] : []),
   { id: 'stock', header: 'Stock at shop', numeric: true, cell: (r) => stockChange(r, mode) },
   { id: 'notes', header: 'Notes', cell: (r) => <Notes r={r} /> },
 ]
@@ -140,6 +154,13 @@ function ImportHistory() {
 export function ImportStockPage() {
   const queryClient = useQueryClient()
   const fileId = useId()
+  const me = useQuery({ queryKey: meQueryKey, queryFn: fetchMe })
+  // Purchase prices are owner/developer only; the API ignores and hides them for everyone else too.
+  const withCost = me.data?.role === 'OWNER' || me.data?.role === 'DEVELOPER'
+  const [updateCost, setUpdateCost] = useState(false)
+  const categories = useQuery({ queryKey: categoriesQueryKey, queryFn: fetchCategories, staleTime: 60_000 })
+  // Main (top-level) category for new products whose rows name none. The import never creates a main category.
+  const [defaultParentId, setDefaultParentId] = useState<number | null>(null)
   const locations = useQuery({ queryKey: locationsQueryKey, queryFn: fetchLocations })
   const physical = (locations.data ?? []).filter((l) => l.active && l.type !== 'ONLINE')
   const [chosenLocation, setChosenLocation] = useState<number | null>(null)
@@ -154,21 +175,23 @@ export function ImportStockPage() {
 
   const preview = useQuery({
     queryKey: [...stockImportsQueryKey, 'preview', importId],
-    queryFn: () => previewImport({ locationId: locationId!, mode, rows: sheet!.rows }),
+    queryFn: () => previewImport({ locationId: locationId!, mode, updateCost, defaultParentId, rows: sheet!.rows }),
     enabled: Boolean(sheet && locationId),
     staleTime: Infinity,
     retry: false,
   })
   const commit = useMutation({
-    mutationFn: () => commitImport({ importId, fileName: sheet!.fileName, locationId: locationId!, mode, rows: sheet!.rows }),
+    mutationFn: () => commitImport({ importId, fileName: sheet!.fileName, locationId: locationId!, mode, updateCost, defaultParentId, rows: sheet!.rows }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: stockImportsQueryKey })
       void queryClient.invalidateQueries({ queryKey: productsQueryKey })
     },
   })
 
-  const restart = (next: { sheet?: Sheet | null; locationId?: number; mode?: ImportMode }) => {
+  const restart = (next: { sheet?: Sheet | null; locationId?: number; mode?: ImportMode; updateCost?: boolean; defaultParentId?: number | null }) => {
     if (next.sheet !== undefined) setSheet(next.sheet)
+    if (next.defaultParentId !== undefined) setDefaultParentId(next.defaultParentId)
+    if (next.updateCost !== undefined) setUpdateCost(next.updateCost)
     if (next.locationId !== undefined) setChosenLocation(next.locationId)
     if (next.mode !== undefined) setMode(next.mode)
     setImportId(crypto.randomUUID())
@@ -181,7 +204,7 @@ export function ImportStockPage() {
     if (!file) return
     setReading(true)
     setReadError(null)
-    const result = await readSheet(file)
+    const result = await readSheet(file, withCost)
     setReading(false)
     if (result.error) {
       setReadError(result.error)
@@ -191,8 +214,9 @@ export function ImportStockPage() {
     restart({ sheet: { fileName: file.name, rows: result.rows, ignored: result.ignored } })
   }
 
-  if (locations.isPending) return <LoadingState label="Loading locations…" />
+  if (locations.isPending || me.isPending) return <LoadingState label="Loading…" />
   if (locations.isError) return <ErrorState message="Locations could not be loaded." onRetry={() => locations.refetch()} />
+  if (me.isError) return <ErrorState onRetry={() => me.refetch()} />
 
   const summary = preview.data?.summary
   const rows = preview.data?.rows ?? []
@@ -208,14 +232,24 @@ export function ImportStockPage() {
       subtitle="Load the shop's stock from a CSV or Excel sheet as opening stock. Nothing is saved until you press Import."
       backTo="/products"
       backLabel="Products"
-      primaryAction={<Button variant="secondary" icon="download" onClick={downloadTemplate}>Download template</Button>}
+      primaryAction={<Button variant="secondary" icon="download" onClick={() => downloadTemplate(withCost)}>Download template</Button>}
     >
       <Card>
         <CardSection>
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             <Field label="Location" help="Stock is counted at this shop or store room.">
               <Select value={locationId ?? ''} onChange={(e) => restart({ locationId: Number(e.target.value) })} disabled={commit.isPending}>
                 {physical.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+              </Select>
+            </Field>
+            <Field label="Main category for rows without one" help="Their category is made under it (or “Others”). Main categories are never created.">
+              <Select
+                value={defaultParentId ?? ''}
+                onChange={(e) => restart({ defaultParentId: e.target.value ? Number(e.target.value) : null })}
+                disabled={commit.isPending || !categories.data}
+              >
+                <option value="">{categories.isError ? 'Could not load categories' : 'None: such rows are skipped'}</option>
+                {categories.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </Select>
             </Field>
             <fieldset className="grid gap-1 text-sm">
@@ -228,6 +262,12 @@ export function ImportStockPage() {
                 <input type="radio" name="mode" checked={mode === 'ADD'} onChange={() => restart({ mode: 'ADD' })} disabled={commit.isPending} />
                 Add the sheet qty to current stock
               </label>
+              {withCost && (
+                <label className="flex min-h-11 items-center gap-2 sm:min-h-9">
+                  <input type="checkbox" checked={updateCost} onChange={(e) => restart({ updateCost: e.target.checked })} disabled={commit.isPending} />
+                  Update purchase price (otherwise only empty ones are filled)
+                </label>
+              )}
             </fieldset>
             <div className="grid gap-1 text-sm">
               <label htmlFor={fileId} className="font-medium">Sheet (.csv or .xlsx)</label>
@@ -239,7 +279,10 @@ export function ImportStockPage() {
                 disabled={commit.isPending || reading}
                 className="text-sm file:mr-3 file:min-h-11 file:rounded-md file:border file:border-line-strong file:bg-white file:px-3 file:font-medium focus-visible:outline-2 sm:file:min-h-9"
               />
-              <p className="text-xs text-ink/60">Up to {n(MAX_ROWS)} rows and {MAX_FILE_BYTES / 1024 / 1024} MB. Columns: name, mrp and qty are required.</p>
+              <p className="text-xs text-ink/60">
+                Up to {n(MAX_ROWS)} rows and {MAX_FILE_BYTES / 1024 / 1024} MB. Name, qty and MRP (or selling price) are required. A title row
+                above the column names is fine.
+              </p>
             </div>
           </div>
         </CardSection>
@@ -298,12 +341,17 @@ export function ImportStockPage() {
               label="Rows to import"
               rows={shown}
               rowKey={(r) => r.row}
-              columns={previewColumns(mode)}
+              columns={previewColumns(mode, withCost)}
               card={{
                 primary: (r) => `${r.row}. ${r.productName ?? (r.name || '(no name)')} · ${r.label}`,
                 secondary: (r) => (
                   <>
-                    <span>{stockChange(r, mode)}{r.mrp !== null && ` · MRP ${formatPaise(r.mrp)}`}</span>
+                    <span>
+                      {stockChange(r, mode)}
+                      {r.mrp !== null && ` · MRP ${formatPaise(r.mrp)}`}
+                      {withCost && r.kind !== 'ERROR' && ` · cost ${costText(r)}`}
+                    </span>
+                    {r.category && <span className="block">{r.category}{r.newCategory ? ' (new)' : ''}</span>}
                     <Notes r={r} />
                   </>
                 ),

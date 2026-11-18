@@ -6,8 +6,8 @@ import { applyStockChange } from "../../lib/stock.js";
 import { HttpError } from "../../middleware/error.js";
 import { uniqueCategorySlug, uniqueProductSlug } from "../admin-products/service.js";
 import { csvCell } from "../purchase-bills/archive.js";
-import { IMPORT_BATCH_ROWS, type ImportMode, type ImportRow } from "./schema.js";
-import { classifyRows, type ClassifiedRow, DEFAULT_CATEGORY, IMPORT_REF_TYPE, importLocation, norm, sizeLabel } from "./service.js";
+import { IMPORT_BATCH_ROWS, type ImportRow } from "./schema.js";
+import { classifyRows, type ClassifiedRow, type ClassifyOptions, groupKey, IMPORT_REF_TYPE, importLocation, nameSizesBySku, norm, sizeLabel } from "./service.js";
 
 type Tx = Prisma.TransactionClient;
 
@@ -19,7 +19,7 @@ const clean = (s: string | null | undefined) => (s ?? "").trim().replace(/\s+/g,
 export function batchRows(rows: ImportRow[]): ImportRow[][] {
   const groups = new Map<string, ImportRow[]>();
   for (const r of rows) {
-    const key = `${norm(r.name)}|${norm(r.category)}`;
+    const key = groupKey(r);
     const list = groups.get(key) ?? [];
     list.push(r);
     groups.set(key, list);
@@ -46,13 +46,18 @@ export async function nextSku(tx: Tx): Promise<string> {
   }
 }
 
-/** Existing category by name (any level, case-insensitive), else a new top-level one. */
-async function resolveCategory(tx: Tx, name: string): Promise<number> {
-  const wanted = name || DEFAULT_CATEGORY;
-  const all = await tx.category.findMany({ select: { id: true, name: true }, orderBy: { id: "asc" } });
-  const found = all.find((c) => norm(c.name) === norm(wanted));
+/** The category the check chose, or its new child under the chosen top-level category. Never a new top-level one. */
+async function resolveCategory(tx: Tx, r: ClassifiedRow): Promise<number> {
+  if (r.categoryId) return r.categoryId;
+  if (!r.parentCategoryId) throw new Error(`Row ${r.row} has no category to use`);
+  const [found] = await tx.$queryRaw<{ id: number }[]>`
+    SELECT id FROM "Category" WHERE "parentId" = ${r.parentCategoryId}
+    AND lower(regexp_replace(trim(name), '\s+', ' ', 'g')) = ${r.childCategory.toLowerCase()} ORDER BY id LIMIT 1`;
   if (found) return found.id;
-  return (await tx.category.create({ data: { name: wanted, slug: await uniqueCategorySlug(tx, wanted) } })).id;
+  const created = await tx.category.create({
+    data: { name: r.childCategory, parentId: r.parentCategoryId, slug: await uniqueCategorySlug(tx, r.childCategory) },
+  });
+  return created.id;
 }
 
 /** Existing supplier by name (case- and space-insensitive), else a new one with just the name. */
@@ -75,6 +80,10 @@ export type RowResult = {
   variantId: number | null;
   sku: string | null;
   barcode: string | null;
+  category: string | null;
+  /** Purchase price written or kept on the size (owner/developer only; never sent to other roles). */
+  costPrice: number | null;
+  stockedSince: string | null;
   /** Sheet quantity. */
   qty: number | null;
   before: number | null;
@@ -96,6 +105,9 @@ function baseResult(r: { row: number; name: string; label: string; supplier: str
     variantId: null,
     sku: null,
     barcode: null,
+    category: null,
+    costPrice: null,
+    stockedSince: null,
     qty: null,
     before: null,
     after: null,
@@ -104,7 +116,7 @@ function baseResult(r: { row: number; name: string; label: string; supplier: str
   };
 }
 
-type BatchInput = { importId: number; rows: ImportRow[]; skip: Map<number, string>; locationId: number; mode: ImportMode; userId: number };
+type BatchInput = { importId: number; rows: ImportRow[]; skip: Map<number, string>; locationId: number; opts: ClassifyOptions; userId: number };
 
 /** Writes one batch. Rows the whole-sheet check rejected are skipped; the rest are re-checked against the database here. */
 async function applyBatch(tx: Tx, input: BatchInput): Promise<RowResult[]> {
@@ -114,7 +126,7 @@ async function applyBatch(tx: Tx, input: BatchInput): Promise<RowResult[]> {
       ...baseResult({ row: r.row, name: clean(r.name), label: sizeLabel(r.size, r.colour), supplier: clean(r.supplier) || null }),
       message: input.skip.get(r.row)!,
     }));
-  const classified = await classifyRows(tx, input.rows.filter((r) => !input.skip.has(r.row)), input.locationId, input.mode);
+  const classified = await classifyRows(tx, input.rows.filter((r) => !input.skip.has(r.row)), input.locationId, input.opts);
   const createdProduct = new Map<string, number>();
   const pricedProducts = new Set<number>();
   const groupSupplier = new Map<string, { name: string; productId: number }>();
@@ -160,7 +172,7 @@ async function writeRow(tx: Tx, r: ClassifiedRow, input: BatchInput, createdProd
         name: r.name,
         slug: await uniqueProductSlug(tx, r.name),
         description: "",
-        categoryId: await resolveCategory(tx, r.category),
+        categoryId: await resolveCategory(tx, r),
         price: r.price!,
         mrp: r.mrp!,
         websiteReserve: NEW_PRODUCT_RESERVE,
@@ -175,22 +187,45 @@ async function writeRow(tx: Tx, r: ClassifiedRow, input: BatchInput, createdProd
     sku = r.sku ?? (await nextSku(tx));
     barcode = r.barcode ?? (await nextBarcode(tx));
     const variant = await tx.productVariant.create({
-      data: { productId, sku, label: r.label, mrp: r.mrp!, price: r.price!, barcode, stock: 0, sortOrder: nextSort() },
+      data: {
+        productId,
+        sku,
+        label: r.label,
+        mrp: r.mrp!,
+        price: r.price!,
+        barcode,
+        stock: 0,
+        sortOrder: nextSort(),
+        costPrice: r.costPrice,
+        stockedSince: r.stockedSince ? new Date(`${r.stockedSince}T00:00:00Z`) : null,
+      },
       select: { id: true },
     });
     variantId = variant.id;
     // Puts the size on the location's stock list even when its count is 0.
     await tx.inventoryLevel.create({ data: { variantId, locationId: input.locationId, quantity: 0 } });
+  } else {
+    // An existing size: the date only while empty; the purchase price while empty, or always when asked to update it.
+    if (r.setDate && r.stockedSince) {
+      await tx.productVariant.updateMany({ where: { id: variantId, stockedSince: null }, data: { stockedSince: new Date(`${r.stockedSince}T00:00:00Z`) } });
+    }
+    if (r.setCost && r.costPrice !== null) {
+      await tx.productVariant.updateMany({
+        where: { id: variantId, ...(input.opts.updateCost ? {} : { costPrice: null }) },
+        data: { costPrice: r.costPrice },
+      });
+    }
   }
+  const saved = await tx.productVariant.findUniqueOrThrow({ where: { id: variantId }, select: { costPrice: true, stockedSince: true } });
 
   // Lock the level so the count and the change use the same quantity.
   const [level] = await tx.$queryRaw<{ quantity: number }[]>`
     SELECT quantity FROM "InventoryLevel" WHERE "variantId" = ${variantId} AND "locationId" = ${input.locationId} FOR UPDATE`;
   const before = level?.quantity ?? 0;
   const qty = r.qty ?? 0;
-  const after = !newSize && input.mode === "ADD" ? before + qty : qty;
+  const after = !newSize && input.opts.mode === "ADD" ? before + qty : qty;
   const change = after - before;
-  const base = !newSize && input.mode === "SET" ? "Stock count (import)" : "Opening stock (import)";
+  const base = !newSize && input.opts.mode === "SET" ? "Stock count (import)" : "Opening stock (import)";
   await applyStockChange(tx, {
     variantId,
     locationId: input.locationId,
@@ -209,6 +244,9 @@ async function writeRow(tx: Tx, r: ClassifiedRow, input: BatchInput, createdProd
     variantId,
     sku,
     barcode,
+    category: r.kind === "NEW_PRODUCT" ? r.category : null,
+    costPrice: saved.costPrice,
+    stockedSince: saved.stockedSince?.toISOString().slice(0, 10) ?? null,
     qty,
     before,
     after,
@@ -218,7 +256,7 @@ async function writeRow(tx: Tx, r: ClassifiedRow, input: BatchInput, createdProd
   return { productId, newSize, result };
 }
 
-export type CommitInput = { importId: string; fileName: string; locationId: number; mode: ImportMode; rows: ImportRow[]; userId: number };
+export type CommitInput = { importId: string; fileName: string; locationId: number; rows: ImportRow[]; userId: number } & ClassifyOptions;
 
 /**
  * Runs an import. The client's importId makes it idempotent: a finished import is returned as it is, and a retry of an
@@ -243,9 +281,17 @@ export async function commitImport(input: CommitInput) {
   if (run.status === "DONE") return { run: await getImport(run.id), location, finishedNow: false };
 
   // Errors are judged on the whole sheet (duplicates across batches) before anything is written.
-  const all = await classifyRows(prisma, input.rows, location.id, input.mode);
+  const { rows: sheet, skuSized } = nameSizesBySku(input.rows);
+  const opts: ClassifyOptions = {
+    mode: input.mode,
+    withCost: input.withCost,
+    updateCost: input.withCost && input.updateCost,
+    defaultParentId: input.defaultParentId,
+    skuSized,
+  };
+  const all = await classifyRows(prisma, sheet, location.id, opts);
   const skip = new Map(all.filter((r) => r.kind === "ERROR").map((r) => [r.row, r.errors.join("; ")]));
-  const batches = batchRows(input.rows);
+  const batches = batchRows(sheet);
 
   for (let b = 0; b < batches.length; b++) {
     await prisma.$transaction(
@@ -253,7 +299,7 @@ export async function commitImport(input: CommitInput) {
         const [state] = await tx.$queryRaw<{ batchesDone: number; results: unknown }[]>`
           SELECT "batchesDone", results FROM "StockImport" WHERE id = ${run.id} FOR UPDATE`;
         if (state.batchesDone > b) return;
-        const results = await applyBatch(tx, { importId: run.id, rows: batches[b], skip, locationId: location.id, mode: input.mode, userId: input.userId });
+        const results = await applyBatch(tx, { importId: run.id, rows: batches[b], skip, locationId: location.id, opts, userId: input.userId });
         const count = (o: RowOutcome) => results.filter((r) => r.outcome === o).length;
         const previous = Array.isArray(state.results) ? (state.results as RowResult[]) : [];
         await tx.stockImport.update({
@@ -314,13 +360,19 @@ export async function importResults(id: number): Promise<RowResult[]> {
   return Array.isArray(run.results) ? (run.results as unknown as RowResult[]) : [];
 }
 
-export const RESULT_CSV_HEADER = ["row", "name", "size", "supplier", "outcome", "message", "product_id", "size_id", "sku", "barcode", "qty", "before", "after", "change"];
+export const RESULT_CSV_HEADER = [
+  "row", "name", "size", "category", "supplier", "outcome", "message", "product_id", "size_id", "sku", "barcode", "in_stock_since", "qty", "before", "after", "change",
+];
 
-export async function importResultCsv(id: number): Promise<string> {
+/** `withCost`: owner/developer get a purchase price column too. */
+export async function importResultCsv(id: number, withCost: boolean): Promise<string> {
   const rows = await importResults(id);
-  const lines = [RESULT_CSV_HEADER.join(",")];
+  const lines = [[...RESULT_CSV_HEADER, ...(withCost ? ["purchase_price"] : [])].join(",")];
   for (const r of rows) {
-    const cells = [r.row, r.name, r.size, r.supplier, r.outcome, r.message, r.productId, r.variantId, r.sku, r.barcode, r.qty, r.before, r.after, r.change];
+    const cells: (string | number | null | undefined)[] = [
+      r.row, r.name, r.size, r.category, r.supplier, r.outcome, r.message, r.productId, r.variantId, r.sku, r.barcode, r.stockedSince, r.qty, r.before, r.after, r.change,
+    ];
+    if (withCost) cells.push(r.costPrice === null || r.costPrice === undefined ? "" : (r.costPrice / 100).toFixed(2));
     lines.push(cells.map((v) => csvCell(v)).join(","));
   }
   return `${lines.join("\r\n")}\r\n`;

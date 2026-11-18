@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { audit } from "../../lib/audit.js";
+import { canSeeCost } from "../../lib/costPrice.js";
 import { idParam } from "../../lib/validators.js";
 import { commitImport, getImport, importResultCsv, listImports } from "./commit.js";
 import { commitBody, historyQuery, previewBody } from "./schema.js";
@@ -19,13 +20,14 @@ stockImportsRouter.get("/", async (req, res) => {
 });
 
 stockImportsRouter.post("/preview", async (req, res) => {
-  const { rows, locationId, mode } = previewBody.parse(req.body);
-  res.json(await previewImport(rows, locationId, mode));
+  const { rows, locationId, mode, updateCost, defaultParentId } = previewBody.parse(req.body);
+  const withCost = canSeeCost(req.staff!.role);
+  res.json(await previewImport(rows, locationId, { mode, withCost, updateCost: withCost && updateCost, defaultParentId }));
 });
 
 stockImportsRouter.post("/", async (req, res) => {
   const input = commitBody.parse(req.body);
-  const { run, location, finishedNow } = await commitImport({ ...input, userId: req.staff!.id });
+  const { run, location, finishedNow } = await commitImport({ ...input, withCost: canSeeCost(req.staff!.role), userId: req.staff!.id });
   const phrase = `imported ${plural(run.newProducts, "product")}, ${plural(run.newSizes, "size")}, ${plural(run.pieces, "piece")} into ${location.name}`;
   if (finishedNow) {
     res.locals.activityDetail = phrase;
@@ -48,7 +50,7 @@ stockImportsRouter.get("/:id", async (req, res) => {
 
 stockImportsRouter.get("/:id/result.csv", async (req, res) => {
   const { id } = idParam.parse(req.params);
-  const csv = await importResultCsv(id);
+  const csv = await importResultCsv(id, canSeeCost(req.staff!.role));
   res.set("Content-Type", "text/csv; charset=utf-8");
   res.set("Content-Disposition", `attachment; filename="stock-import-${id}-result.csv"`);
   res.set("Cache-Control", "no-store");

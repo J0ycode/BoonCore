@@ -8,7 +8,8 @@ import { prisma } from "../../lib/prisma.js";
 import { loginIpLimiter } from "../admin/routes.js";
 import { batchRows } from "./commit.js";
 import type { ImportRow } from "./schema.js";
-import { DEFAULT_CATEGORY, sizeLabel, toPaise, toQty } from "./service.js";
+import { stripCost } from "../../lib/costPrice.js";
+import { parseSheetDate, sizeLabel, splitCategory, toPaise, toQty } from "./service.js";
 
 // Integration tests against the dev database. Rows are prefixed p9si / P9SI and are removed again.
 const app = createApp();
@@ -21,7 +22,9 @@ let categoryId = 0;
 let dealerA = 0;
 let dealerB = 0;
 let existing: { id: number; s: number; m: number };
-let uncategorisedBefore = 0;
+let topLevelBefore = 0;
+/** An existing top-level category (the import never makes new ones); test children go under it. */
+let top = { id: 0, name: "" };
 
 const PREVIEW = "/api/admin/stock-imports/preview";
 const IMPORT = "/api/admin/stock-imports";
@@ -41,14 +44,17 @@ async function cleanup() {
 const level = async (variantId: number) =>
   (await prisma.inventoryLevel.findUnique({ where: { variantId_locationId: { variantId, locationId } } }))?.quantity ?? 0;
 
-/** Rows without a category would create the shared "Uncategorised" category, so test rows get a test one. */
+/** New-product rows need a category; test rows default to the test child category. */
 const withCategory = (rows: ImportRow[]) => rows.map((r) => ({ category: "p9si Cat Old", ...r }));
 const commit = (agent: Agent, rows: ImportRow[], extra: Record<string, unknown> = {}) =>
   agent.post(IMPORT).send({ importId: randomUUID(), fileName: "p9si-sheet.csv", locationId, rows: withCategory(rows), ...extra });
 
 beforeAll(async () => {
   await cleanup();
-  uncategorisedBefore = await prisma.category.count({ where: { name: DEFAULT_CATEGORY } });
+  topLevelBefore = await prisma.category.count({ where: { parentId: null } });
+  top = await prisma.category.findFirstOrThrow({ where: { parentId: null }, orderBy: { id: "asc" }, select: { id: true, name: true } });
+  sheet[4].parent = top.name;
+  sheet[5].category = `${top.name} > p9si cat new`;
   loginIpLimiter.reset();
   const passwordHash = await argon2.hash(password);
   const roles = { owner: "OWNER", storeStaff: "STORE_STAFF", staff: "STAFF" } as const;
@@ -58,7 +64,7 @@ beforeAll(async () => {
     await agents[key].post("/api/admin/auth/login").send({ username: users[key], password }).expect(200);
   }
   locationId = (await prisma.location.create({ data: { name: "p9si Shop", code: "P9SI-A", type: "STORE" } })).id;
-  categoryId = (await prisma.category.create({ data: { name: "p9si Cat Old", slug: "p9si-cat-old" } })).id;
+  categoryId = (await prisma.category.create({ data: { name: "p9si Cat Old", slug: "p9si-cat-old", parentId: top.id } })).id;
   dealerA = (await prisma.supplier.create({ data: { name: "P9SI Dealer One" } })).id;
   dealerB = (await prisma.supplier.create({ data: { name: "p9si Dealer Two" } })).id;
   const product = await prisma.product.create({
@@ -85,8 +91,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await cleanup();
-  // Every new-product row names a test category, so the shared default category is never created here.
-  expect(await prisma.category.count({ where: { name: DEFAULT_CATEGORY } })).toBe(uncategorisedBefore);
+  // The import never creates a top-level category (they are all listed on the website).
+  expect(await prisma.category.count({ where: { parentId: null } })).toBe(topLevelBefore);
   await prisma.$disconnect();
 });
 
@@ -137,7 +143,7 @@ describe("preview", () => {
     expect(by.get(11)!.errors.join()).toMatch(/Barcode also on row 2/);
     expect(by.get(12)!.errors).toContain("MRP is not a valid price");
     expect(res.body.summary).toMatchObject({ rows: 11, newProducts: 1, newSizes: 3, matched: 2, pieces: 3 + 7 + 2 + 4 + 0, errorRows: 6 });
-    expect(res.body.summary.newCategories).toEqual(["p9si Cat New"]);
+    expect(res.body.summary.newCategories).toEqual([`${top.name} › p9si Cat New`]);
     expect(res.body.summary.newSuppliers).toEqual([]);
     // Nothing written.
     expect(await level(existing.s)).toBe(5);
@@ -179,7 +185,7 @@ describe("import", () => {
       include: { variants: { orderBy: { sortOrder: "asc" } }, category: true, websiteSubmissions: true },
     });
     expect(romper.variants.map((v) => v.label)).toEqual(["0-3 M", "3-6 M"]);
-    expect(romper.category.name).toBe("p9si Cat New");
+    expect(romper.category).toMatchObject({ name: "p9si Cat New", parentId: top.id });
     expect(romper.websiteStatus).toBe("NOT_LISTED");
     expect(romper.websiteSubmissions).toHaveLength(0);
     expect(romper.supplierId).toBe(dealerA);
@@ -265,7 +271,7 @@ describe("import", () => {
     expect(list.body.items.some((i: { id: number }) => i.id === body.import.id)).toBe(true);
     const csv = await agents.storeStaff.get(`${IMPORT}/${body.import.id}/result.csv`).expect(200);
     const lines = csv.text.replace(/^﻿/, "").trim().split("\r\n");
-    expect(lines[0]).toBe("row,name,size,supplier,outcome,message,product_id,size_id,sku,barcode,qty,before,after,change");
+    expect(lines[0]).toBe("row,name,size,category,supplier,outcome,message,product_id,size_id,sku,barcode,in_stock_since,qty,before,after,change");
     expect(lines).toHaveLength(12);
     expect(lines.find((l) => l.startsWith("6,"))).toMatch(/NEW_PRODUCT/);
     expect(lines.find((l) => l.startsWith("8,"))).toMatch(/SKIPPED,Name is missing/);
@@ -313,6 +319,176 @@ describe("owner SKU codes (no barcodes)", () => {
       .expect(200);
     expect(res.body.rows[1].errors.join()).toMatch(/SKU also on row 2/);
     expect(res.body.rows[2].errors.join()).toMatch(/SKU p9si-ex-m belongs to another size/);
+  });
+});
+
+describe("categories", () => {
+  it("never creates a top-level category: the parent must exist, the child is matched or made under it", async () => {
+    const rows: ImportRow[] = [
+      { row: 2, name: "p9si Cot", parent: "p9si No Such Parent", category: "Beds", mrp: "100", qty: "1" },
+      { row: 3, name: "p9si Pram", mrp: "100", qty: "1" },
+      { row: 4, name: "p9si Rattle", category: "p9si Nowhere", mrp: "100", qty: "1" },
+      { row: 5, name: "p9si Teether", parent: "", category: "P9SI cat old", mrp: "100", qty: "1" },
+      { row: 6, name: "p9si Bootie", parent: "TOP", mrp: "100", qty: "1" },
+      { row: 7, name: "p9si Shawl", category: "TOP › p9si Wraps", mrp: "100", qty: "1" },
+    ].map((r) => ({ ...r, parent: r.parent === "TOP" ? top.name.toUpperCase() : r.parent, category: r.category?.replace("TOP", top.name) }));
+    const res = await agents.storeStaff.post(PREVIEW).send({ locationId, rows }).expect(200);
+    const [cot, pram, rattle, teether, bootie, shawl] = res.body.rows as { errors: string[]; category: string; newCategory: boolean; kind: string }[];
+    expect(cot.errors.join()).toMatch(/Parent category "p9si No Such Parent" does not exist/);
+    expect(pram.errors.join()).toMatch(/Category is missing/);
+    expect(rattle.errors.join()).toMatch(/"p9si Nowhere" does not exist/);
+    expect(teether).toMatchObject({ kind: "NEW_PRODUCT", category: `${top.name} › p9si Cat Old`, newCategory: false });
+    expect(bootie).toMatchObject({ kind: "NEW_PRODUCT", category: `${top.name} › Others` });
+    expect(shawl).toMatchObject({ kind: "NEW_PRODUCT", category: `${top.name} › p9si Wraps`, newCategory: true });
+
+    await commit(agents.storeStaff, [rows[5]]).expect(201);
+    const shawlProduct = await prisma.product.findFirstOrThrow({ where: { name: "p9si Shawl" }, include: { category: true } });
+    expect(shawlProduct.category).toMatchObject({ name: "p9si Wraps", parentId: top.id });
+    expect(await prisma.category.count({ where: { parentId: null } })).toBe(topLevelBefore);
+  });
+
+  it("puts rows without a parent under the main category chosen on the page, never a new top-level one", async () => {
+    const rows: ImportRow[] = [
+      { row: 2, name: "p9si Kite", category: "p9si TOYCODE", mrp: "100", qty: "1" },
+      { row: 3, name: "p9si Yoyo", mrp: "100", qty: "1" },
+      { row: 4, name: "p9si Ball", category: "p9si cat old", mrp: "100", qty: "1" },
+    ];
+    const res = await agents.storeStaff.post(PREVIEW).send({ locationId, rows, defaultParentId: top.id }).expect(200);
+    expect(res.body.rows.map((r: { category: string }) => r.category)).toEqual([`${top.name} › p9si TOYCODE`, `${top.name} › Others`, `${top.name} › p9si Cat Old`]);
+    const child = await prisma.category.findFirstOrThrow({ where: { parentId: { not: null } }, select: { id: true } });
+    const refused = await agents.storeStaff.post(PREVIEW).send({ locationId, rows, defaultParentId: child.id }).expect(400);
+    expect(refused.body.error).toMatch(/main category/);
+  });
+
+  it("names same-name rows without a size after their SKU, and uses the selling price when there is no MRP", async () => {
+    const rows: ImportRow[] = [
+      { row: 2, name: "p9si Puzzle", category: "p9si Cat Old", sku: "P9SI-PZ-1", price: "315", qty: "2" },
+      { row: 3, name: "p9si Puzzle", category: "p9si Cat Old", sku: "P9SI-PZ-2", price: "350", qty: "1" },
+      { row: 4, name: "p9si Lone", category: "p9si Cat Old", sku: "P9SI-LONE", price: "99", qty: "1" },
+    ];
+    const res = await commit(agents.storeStaff, rows).expect(201);
+    expect(res.body.import).toMatchObject({ newProducts: 2, newSizes: 3, skipped: 0 });
+    const puzzle = await prisma.product.findFirstOrThrow({ where: { name: "p9si Puzzle" }, include: { variants: { orderBy: { sortOrder: "asc" } } } });
+    expect(puzzle.variants.map((v) => [v.label, v.sku, v.mrp, v.price])).toEqual([
+      ["P9SI-PZ-1", "P9SI-PZ-1", 31_500, 31_500],
+      ["P9SI-PZ-2", "P9SI-PZ-2", 35_000, 35_000],
+    ]);
+    expect((await prisma.productVariant.findUniqueOrThrow({ where: { sku: "P9SI-LONE" } })).label).toBe("Free size");
+  });
+
+  it("splits Parent > Child", () => {
+    expect(splitCategory("", "Baby Clothing > Rompers")).toEqual({ parent: "Baby Clothing", child: "Rompers" });
+    expect(splitCategory("Feeding", "Bottles")).toEqual({ parent: "Feeding", child: "Bottles" });
+    expect(splitCategory(" ", " Bibs ")).toEqual({ parent: "", child: "Bibs" });
+  });
+});
+
+describe("purchase price (owner/developer only)", () => {
+  const costRow = (cost: string, extra: Partial<ImportRow> = {}): ImportRow => ({ row: 2, name: "p9si Costed", sku: "p9si-cost-1", mrp: "500", qty: "1", cost, ...extra });
+  const savedCost = async () => (await prisma.productVariant.findUniqueOrThrow({ where: { sku: "p9si-cost-1" } })).costPrice;
+
+  it("ignores the cost column from store staff and never sends it to them", async () => {
+    const preview = await agents.storeStaff.post(PREVIEW).send({ locationId, rows: withCategory([costRow("250")]) }).expect(200);
+    expect(JSON.stringify(preview.body)).not.toMatch(/cost(price|value|text)/i);
+    await commit(agents.storeStaff, [costRow("250")]).expect(201);
+    expect(await savedCost()).toBeNull();
+  });
+
+  it("fills an empty purchase price, keeps a saved one, and overwrites only when asked", async () => {
+    const first = await agents.owner.post(PREVIEW).send({ locationId, rows: withCategory([costRow("250")]) }).expect(200);
+    expect(first.body.rows[0]).toMatchObject({ kind: "MATCH", costPrice: 25_000, currentCostPrice: null, setCost: true });
+    await commit(agents.owner, [costRow("250")]).expect(201);
+    expect(await savedCost()).toBe(25_000);
+
+    const kept = await agents.owner.post(PREVIEW).send({ locationId, rows: withCategory([costRow("300")]) }).expect(200);
+    expect(kept.body.rows[0].warnings.join()).toMatch(/Saved purchase price ₹250 kept/);
+    await commit(agents.owner, [costRow("300")]).expect(201);
+    expect(await savedCost()).toBe(25_000);
+
+    await commit(agents.owner, [costRow("300")], { updateCost: true }).expect(201);
+    expect(await savedCost()).toBe(30_000);
+    // Store staff cannot overwrite it even when they ask.
+    await commit(agents.storeStaff, [costRow("1")], { updateCost: true }).expect(201);
+    expect(await savedCost()).toBe(30_000);
+  });
+
+  it("shows it to owners only: product page, list, stock summary, labels, result CSV", async () => {
+    const v = await prisma.productVariant.findUniqueOrThrow({ where: { sku: "p9si-cost-1" } });
+    const productUrl = `/api/admin/store-products/${v.productId}`;
+    const urls = [
+      productUrl,
+      `/api/admin/store-products?q=p9si%20Costed`,
+      `${productUrl}/stock-summary`,
+      `/api/admin/labels/items?variantIds=${v.id}`,
+      `/api/admin/labels/search?q=p9si-cost-1`,
+      `/api/admin/inventory/levels?q=p9si-cost-1`,
+      `/api/admin/inventory/variants?q=p9si-cost-1`,
+    ];
+    for (const url of urls) {
+      const res = await agents.storeStaff.get(url);
+      expect(res.status, url).toBe(200);
+      expect(JSON.stringify(res.body), url).not.toMatch(/cost(price|value|text)/i);
+    }
+    const owner = await agents.owner.get(productUrl).expect(200);
+    expect(owner.body.product.variants[0].costPrice).toBe(30_000);
+    const ownerList = await agents.owner.get(`/api/admin/store-products?q=p9si%20Costed`).expect(200);
+    expect(ownerList.body.items[0].costPrice).toBe(30_000);
+
+    const run = await commit(agents.owner, [costRow("300")]).expect(201);
+    const ownerCsv = await agents.owner.get(`${IMPORT}/${run.body.import.id}/result.csv`).expect(200);
+    expect(ownerCsv.text).toMatch(/,purchase_price\r\n/);
+    expect(ownerCsv.text).toMatch(/,300\.00\r\n/);
+    const staffCsv = await agents.storeStaff.get(`${IMPORT}/${run.body.import.id}/result.csv`).expect(200);
+    expect(staffCsv.text).not.toMatch(/purchase_price|300\.00/);
+  });
+
+  it("drops a purchase price store staff send with a product edit", async () => {
+    const product = await prisma.product.findFirstOrThrow({ where: { name: "p9si Costed" }, include: { variants: true } });
+    const variants = product.variants.map((x) => ({ id: x.id, sku: x.sku, label: x.label, mrp: x.mrp, price: x.price, costPrice: 1 }));
+    await agents.storeStaff.put(`/api/admin/store-products/${product.id}`).send({ name: product.name, categoryId: product.categoryId, variants }).expect(200);
+    expect(await savedCost()).toBe(30_000);
+    await agents.owner.put(`/api/admin/store-products/${product.id}`).send({ name: product.name, categoryId: product.categoryId, variants: variants.map((x) => ({ ...x, costPrice: 12_300 })) }).expect(200);
+    expect(await savedCost()).toBe(12_300);
+  });
+
+  it("strips cost keys at any depth", () => {
+    const at = new Date();
+    expect(stripCost({ a: [{ costPrice: 1, b: { costValue: 2, c: 3 } }], at })).toEqual({ a: [{ b: { c: 3 } }], at });
+    expect(stripCost({ currentCostPrice: 5, stockCostValue: 6, costText: "250", keep: 1 })).toEqual({ keep: 1 });
+  });
+});
+
+describe("in stock since", () => {
+  it("reads sheet dates and sets them only while empty, without back-dating movements", async () => {
+    const res = await commit(agents.owner, [
+      { row: 2, name: "p9si Dated", size: "A", mrp: "100", qty: "2", date: "08/01/2021" },
+      { row: 3, name: "p9si Dated", size: "B", mrp: "100", qty: "2", date: "44204" },
+    ]).expect(201);
+    const sizes = await prisma.productVariant.findMany({ where: { product: { name: "p9si Dated" } }, orderBy: { sortOrder: "asc" } });
+    expect(sizes.map((x) => x.stockedSince?.toISOString().slice(0, 10))).toEqual(["2021-01-08", "2021-01-08"]);
+    const move = await prisma.stockMovement.findFirstOrThrow({ where: { refType: "STOCK_IMPORT", refId: res.body.import.id } });
+    expect(Date.now() - move.createdAt.getTime()).toBeLessThan(60_000);
+
+    const again = await agents.owner
+      .post(PREVIEW)
+      .send({ locationId, rows: withCategory([{ row: 2, name: "p9si Dated", size: "A", mrp: "100", qty: "2", date: "2022-05-01" }]) })
+      .expect(200);
+    expect(again.body.rows[0].warnings.join()).toMatch(/"in stock since" date 2021-01-08 kept/);
+    await commit(agents.owner, [{ row: 2, name: "p9si Dated", size: "A", mrp: "100", qty: "2", date: "2022-05-01" }]).expect(201);
+    expect((await prisma.productVariant.findUniqueOrThrow({ where: { id: sizes[0].id } })).stockedSince?.toISOString().slice(0, 10)).toBe("2021-01-08");
+
+    const bad = await agents.owner.post(PREVIEW).send({ locationId, rows: withCategory([{ row: 2, name: "p9si Dated", size: "C", mrp: "1", qty: "1", date: "31/02/2021" }]) }).expect(200);
+    expect(bad.body.rows[0].errors).toContain("Date is not a valid date (use dd/mm/yyyy)");
+  });
+
+  it("parses the accepted date forms", () => {
+    expect(parseSheetDate("8/1/21")).toBe("2021-01-08");
+    expect(parseSheetDate("08-01-2021")).toBe("2021-01-08");
+    expect(parseSheetDate("2021-01-08")).toBe("2021-01-08");
+    expect(parseSheetDate("44204")).toBe("2021-01-08");
+    expect(parseSheetDate("45292")).toBe("2024-01-01");
+    expect(parseSheetDate("29/02/2023")).toBeNull();
+    expect(parseSheetDate("tomorrow")).toBeNull();
   });
 });
 

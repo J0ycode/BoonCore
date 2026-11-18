@@ -118,15 +118,17 @@ export async function discountsReport(r: Range) {
   };
 }
 
-/** Current stock value per location at variant sale price and MRP. */
+/** Current stock value per location at variant sale price and MRP, and at purchase price where a size has one (owner/developer route). */
 export async function stockValue() {
   const rows = await prisma.$queryRaw<
-    { locationId: number; name: string; code: string; units: bigint; value: bigint; mrpValue: bigint }[]
+    { locationId: number; name: string; code: string; units: bigint; value: bigint; mrpValue: bigint; costValue: bigint; costedUnits: bigint }[]
   >`
     SELECT l."id" AS "locationId", l."name", l."code",
            COALESCE(SUM(s."quantity"), 0)::bigint AS "units",
            COALESCE(SUM(s."quantity" * v."price"), 0)::bigint AS "value",
-           COALESCE(SUM(s."quantity" * v."mrp"), 0)::bigint AS "mrpValue"
+           COALESCE(SUM(s."quantity" * v."mrp"), 0)::bigint AS "mrpValue",
+           COALESCE(SUM(s."quantity" * v."costPrice"), 0)::bigint AS "costValue",
+           COALESCE(SUM(s."quantity") FILTER (WHERE v."costPrice" IS NOT NULL), 0)::bigint AS "costedUnits"
     FROM "Location" l
     LEFT JOIN "InventoryLevel" s ON s."locationId" = l."id"
     LEFT JOIN "ProductVariant" v ON v."id" = s."variantId"
@@ -134,7 +136,14 @@ export async function stockValue() {
     GROUP BY l."id", l."name", l."code"
     ORDER BY l."name"`;
   return {
-    locations: rows.map((l) => ({ ...l, units: num(l.units), value: num(l.value), mrpValue: num(l.mrpValue) })),
+    locations: rows.map((l) => ({
+      ...l,
+      units: num(l.units),
+      value: num(l.value),
+      mrpValue: num(l.mrpValue),
+      costValue: num(l.costValue),
+      costedUnits: num(l.costedUnits),
+    })),
   };
 }
 

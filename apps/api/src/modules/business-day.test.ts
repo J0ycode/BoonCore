@@ -186,8 +186,11 @@ describe("a business day, role by role", () => {
       .post("/api/admin/pos/stock/requests")
       .send({ locationId: shopId, note: "Weekend rush", lines: [{ variantId: size.a, qty: 10 }, { variantId: size.b, qty: 5 }] })
       .expect(201);
-    const storeNotes = (await as.store.get("/api/admin/stock-requests/notifications").expect(200)).body;
-    expect(storeNotes.items.some((n: { summary: string }) => n.summary.includes(req.body.number))).toBe(true);
+    // The notice is written in the background after the request is saved, so wait for it briefly.
+    await vi.waitFor(async () => {
+      const storeNotes = (await as.store.get("/api/admin/stock-requests/notifications").expect(200)).body;
+      expect(storeNotes.items.some((n: { summary: string }) => n.summary.includes(req.body.number))).toBe(true);
+    });
 
     const detail = (await as.store.get(`/api/admin/stock-requests/${req.body.id}`).expect(200)).body;
     const lineOf = (variantId: number) => detail.lines.find((l: { variantId?: number; variant?: { id: number } }) => (l.variantId ?? l.variant?.id) === variantId).id;

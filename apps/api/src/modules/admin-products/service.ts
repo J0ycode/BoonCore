@@ -85,6 +85,7 @@ function variantData(v: ProductInput["variants"][number]) {
     price: v.price,
     // An empty barcode never clears one already stored: sizes keep their generated or supplier code.
     ...(v.barcode ? { barcode: v.barcode } : {}),
+    ...(v.costPrice !== undefined ? { costPrice: v.costPrice } : {}),
     isActive: v.isActive,
     sortOrder: v.sortOrder,
   };
@@ -166,7 +167,7 @@ export async function listProducts(query: {
         supplier: { select: { id: true, name: true } },
         images: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }], take: 1, select: { url: true, alt: true, variants: true } },
         variants: {
-          select: { id: true, stock: true, isActive: true },
+          select: { id: true, stock: true, isActive: true, costPrice: true },
         },
       },
     }),
@@ -185,6 +186,8 @@ export async function listProducts(query: {
     supplier: p.supplier,
     thumbnail: images[0] ?? null,
     variantCount: variants.length,
+    /** Lowest purchase price over the sizes; owner/developer only (stripped from other roles' responses). */
+    costPrice: variants.reduce<number | null>((min, v) => (v.costPrice !== null && (min === null || v.costPrice < min) ? v.costPrice : min), null),
     // ProductVariant.stock is the pooled website quantity.
     totalStock: variants.reduce((sum, v) => sum + v.stock, 0),
     webLowStock: variants.some((v) => v.isActive && v.stock <= WEBSITE_LOW_STOCK),

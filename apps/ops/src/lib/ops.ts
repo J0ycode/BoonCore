@@ -134,7 +134,8 @@ export type DiscountsReport = {
   discountedOrders: number
   byCode: { code: string | null; orders: number; discount: number }[]
 }
-export type StockValueRow = { locationId: number; name: string; code: string; units: number; value: number; mrpValue: number }
+/** costValue counts only the units whose size has a purchase price (costedUnits of units). */
+export type StockValueRow = { locationId: number; name: string; code: string; units: number; value: number; mrpValue: number; costValue: number; costedUnits: number }
 export type LowStockRow = {
   location: LocationRef
   variantId: number

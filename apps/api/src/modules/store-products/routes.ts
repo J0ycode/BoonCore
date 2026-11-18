@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { access } from "../../lib/access.js";
 import { audit } from "../../lib/audit.js";
+import { canSeeCost } from "../../lib/costPrice.js";
 import { prisma } from "../../lib/prisma.js";
 import { submitBody, submitToWebsite } from "../admin-products/pipeline.js";
 import { idParam, listQuery, productBody } from "../admin-products/schema.js";
@@ -12,6 +13,12 @@ import { productStockSummary, stockAddedByProduct } from "./stock.js";
  * The only place products, sizes, SKUs, barcodes and prices are created or changed.
  */
 export const storeProductsRouter = Router();
+
+/** Purchase prices are owner/developer only: from anyone else they are ignored, so the saved ones stay. */
+function costInputFor<T extends { variants: { costPrice?: number | null }[] }>(role: string, input: T): T {
+  if (canSeeCost(role)) return input;
+  return { ...input, variants: input.variants.map(({ costPrice: _ignored, ...v }) => v) };
+}
 
 /** Stock per location for each product on the page, summed over its sizes. */
 async function stockByLocation(productIds: number[]) {
@@ -71,14 +78,14 @@ storeProductsRouter.get("/:id/stock-summary", async (req, res) => {
 });
 
 storeProductsRouter.post("/", async (req, res) => {
-  const product = await createProduct(productBody.parse(req.body));
+  const product = await createProduct(costInputFor(req.staff!.role, productBody.parse(req.body)));
   await audit(req, { action: "product.create", targetType: "product", targetId: product.id });
   res.status(201).json({ product });
 });
 
 storeProductsRouter.put("/:id", async (req, res) => {
   const { id } = idParam.parse(req.params);
-  const input = productBody.parse(req.body);
+  const input = costInputFor(req.staff!.role, productBody.parse(req.body));
   const product = await updateProduct(id, input);
   await audit(req, { action: "product.update", targetType: "product", targetId: id, fields: Object.keys(input) });
   res.json({ product });

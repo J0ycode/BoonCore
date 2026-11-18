@@ -3,6 +3,7 @@ import cors from "cors";
 import express from "express";
 import helmet from "helmet";
 import { access } from "./lib/access.js";
+import { hideCostPrice } from "./lib/costPrice.js";
 import { requireRole, requireStaff } from "./lib/auth.js";
 import { uploadDir } from "./lib/config.js";
 import { prisma } from "./lib/prisma.js";
@@ -53,6 +54,8 @@ export function createApp() {
   app.use(metricsMiddleware);
   // After metrics: reads the route pattern metrics captures. Records state changes once each response finishes.
   app.use(activityMiddleware);
+  // Purchase prices leave the API only for owners and developers, whichever route sends them.
+  app.use(hideCostPrice);
   // Set TRUST_PROXY (e.g. "1") behind a reverse proxy so rate limits see the client IP.
   if (process.env.TRUST_PROXY) app.set("trust proxy", Number(process.env.TRUST_PROXY) || process.env.TRUST_PROXY);
   // Shop HTML, robots.txt and sitemap.xml set their own headers: the API-wide CSP would block the storefront's scripts.

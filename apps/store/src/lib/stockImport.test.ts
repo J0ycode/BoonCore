@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { groupPreview, mapHeaders, MAX_ROWS, parseCsv, readXlsx, tableToRows, TEMPLATE_CSV, type PreviewRow } from './stockImport.ts'
+import {
+  dateStyles,
+  excelSerialDate,
+  groupPreview,
+  isDateFormat,
+  mapHeaders,
+  MAX_ROWS,
+  parseCsv,
+  readXlsx,
+  tableToRows,
+  templateCsv,
+  type PreviewRow,
+} from './stockImport.ts'
 
 /** A tiny ZIP writer for test workbooks: deflated entries when `deflate`, else stored. */
 async function zip(files: Record<string, string>, deflate: boolean): Promise<ArrayBuffer> {
@@ -76,8 +88,24 @@ describe('header aliases', () => {
     ['Vendor', 'supplier'],
     ['Distributor', 'supplier'],
     ['Party', 'supplier'],
+    ['Pur Price', 'cost'],
+    ['Purchase rate', 'cost'],
+    ['PP', 'cost'],
+    ['Cost price', 'cost'],
+    ['Added on', 'date'],
+    ['Stocked on', 'date'],
+    ['Date added', 'date'],
+    ['Parent category', 'parent'],
+    ['Department', 'parent'],
+    ['Group', 'parent'],
   ])('reads "%s" as %s', (header, key) => {
     expect(mapHeaders([header]).columns[0]).toBe(key)
+  })
+
+  it('ignores the purchase price column for roles that may not see it', () => {
+    expect(mapHeaders(['Item', 'Pur Price'], false)).toMatchObject({ columns: ['name', null], ignored: ['Pur Price'] })
+    expect(templateCsv(false).split('\r\n')[0]).not.toMatch(/cost/)
+    expect(templateCsv(true).split('\r\n')[0]).toMatch(/,cost,/)
   })
 
   it('lists the required columns that are missing', () => {
@@ -103,10 +131,19 @@ describe('CSV', () => {
   })
 
   it('parses the template it offers', () => {
-    const { rows, error } = tableToRows(parseCsv(TEMPLATE_CSV))
+    const { rows, error } = tableToRows(parseCsv(templateCsv(true)))
     expect(error).toBeNull()
     expect(rows).toHaveLength(3)
-    expect(rows[0]).toMatchObject({ name: 'Cotton Romper', size: '0-3 M', supplier: 'Little Steps Traders', qty: '6' })
+    expect(rows[0]).toMatchObject({
+      name: 'Cotton Romper',
+      parent: 'Baby Clothing',
+      category: 'Rompers',
+      size: '0-3 M',
+      supplier: 'Little Steps Traders',
+      qty: '6',
+      cost: '250',
+      date: '08/01/2021',
+    })
   })
 
   it('refuses more than 5,000 rows', () => {
@@ -124,6 +161,36 @@ describe('xlsx', () => {
       { row: 2, name: 'Romper & Cap', mrp: '499.99999999999994', qty: '6', barcode: '8901234567890' },
       { row: 4, name: 'Bib', qty: '2' },
     ])
+  })
+
+  it('turns date-formatted number cells into dates and leaves other numbers alone', async () => {
+    const book = {
+      ...workbook,
+      'xl/styles.xml':
+        '<styleSheet><numFmts count="1"><numFmt numFmtId="164" formatCode="dd/mm/yyyy;@"/></numFmts>' +
+        '<cellXfs count="3"><xf numFmtId="0"/><xf numFmtId="164" applyNumberFormat="1"/><xf numFmtId="14"/></cellXfs></styleSheet>',
+      'xl/worksheets/sheet1.xml':
+        '<worksheet><sheetData>' +
+        '<row r="1"><c r="A1" t="inlineStr"><is><t>Item</t></is></c><c r="B1" t="inlineStr"><is><t>MRP</t></is></c><c r="C1" t="inlineStr"><is><t>Qty</t></is></c><c r="D1" t="inlineStr"><is><t>Added on</t></is></c></row>' +
+        '<row r="2"><c r="A2" t="inlineStr"><is><t>Bib</t></is></c><c r="B2" s="0"><v>99</v></c><c r="C2"><v>3</v></c><c r="D2" s="1"><v>44204</v></c></row>' +
+        '<row r="3"><c r="A3" t="inlineStr"><is><t>Cap</t></is></c><c r="B3"><v>150</v></c><c r="C3"><v>1</v></c><c r="D3" s="2"><v>45292.5</v></c></row>' +
+        '</sheetData></worksheet>',
+    }
+    const { rows } = tableToRows(await readXlsx(await zip(book, true)))
+    expect(rows).toEqual([
+      { row: 2, name: 'Bib', mrp: '99', qty: '3', date: '2021-01-08' },
+      { row: 3, name: 'Cap', mrp: '150', qty: '1', date: '2024-01-01' },
+    ])
+  })
+
+  it('knows which number formats are dates', () => {
+    expect(isDateFormat('dd/mm/yyyy')).toBe(true)
+    expect(isDateFormat('[$-409]d-mmm-yy;@')).toBe(true)
+    expect(isDateFormat('#,##0.00')).toBe(false)
+    expect(isDateFormat('"Rs" 0.00')).toBe(false)
+    expect(dateStyles('<cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="4"/></cellXfs>')).toEqual([false, true, false])
+    expect(excelSerialDate(44204)).toBe('2021-01-08')
+    expect(excelSerialDate(10)).toBeNull()
   })
 
   it('says when the file is not a workbook', async () => {

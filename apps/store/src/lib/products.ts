@@ -37,6 +37,8 @@ export type ProductListItem = {
   /** Usual dealer (name only), e.g. from the stock import. */
   supplier: { id: number; name: string } | null
   variantCount: number
+  /** Lowest purchase price over the sizes; sent only to owner/developer. */
+  costPrice?: number | null
   /** Pooled website stock over all sizes: every active location minus the reserve per size. */
   totalStock: number
   stock: { locationId: number; code: string; name: string; qty: number }[]
@@ -53,6 +55,10 @@ export type ProductVariant = {
   mrp: number
   price: number
   barcode: string | null
+  /** Purchase price; sent only to owner/developer. */
+  costPrice?: number | null
+  /** First stocked (YYYY-MM-DD…), e.g. from the stock import. */
+  stockedSince: string | null
   isActive: boolean
   sortOrder: number
   /** Pooled website stock for this size. */
@@ -88,6 +94,8 @@ export type VariantInput = {
   mrp: number
   price: number
   barcode: string | null
+  /** Owner/developer only; omit to leave it unchanged (the API ignores it from other roles). */
+  costPrice?: number | null
   isActive: boolean
   sortOrder: number
 }
@@ -108,6 +116,8 @@ export type ProductInput = {
 export type ProductListParams = { q?: string; page?: number; pageSize?: number; categoryId?: number; supplierId?: number; active?: boolean }
 
 export type SendToWebsiteInput = { productIds: number[]; note?: string }
+
+export const canSeeCost = (role: string | undefined) => role === 'OWNER' || role === 'DEVELOPER'
 
 export const productsQueryKey = ['store', 'products'] as const
 export const productQueryKey = (id: number) => ['store', 'products', id] as const

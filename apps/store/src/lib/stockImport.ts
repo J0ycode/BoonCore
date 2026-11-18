@@ -9,24 +9,28 @@ import { request } from './api.ts'
 export const MAX_ROWS = 5000
 export const MAX_FILE_BYTES = 5 * 1024 * 1024
 
-export type ImportKey = 'name' | 'category' | 'size' | 'colour' | 'mrp' | 'price' | 'qty' | 'barcode' | 'sku' | 'notes' | 'supplier'
+export type ImportKey = 'name' | 'parent' | 'category' | 'size' | 'colour' | 'mrp' | 'price' | 'cost' | 'qty' | 'date' | 'barcode' | 'sku' | 'notes' | 'supplier'
 export type ImportRow = { row: number } & Partial<Record<ImportKey, string>>
 export type ImportMode = 'SET' | 'ADD'
 
 /** Accepted header names per column, compared without case, spaces or punctuation ("M.R.P" = "mrp"). */
 export const HEADER_ALIASES: Record<ImportKey, string[]> = {
   name: ['name', 'product name', 'product', 'item', 'item name', 'description', 'particulars'],
-  category: ['category', 'type', 'group', 'department'],
+  parent: ['parent category', 'parent', 'department', 'group', 'main category', 'section'],
+  category: ['category', 'sub category', 'subcategory', 'type'],
   size: ['size', 'sizes', 'age', 'variant'],
   colour: ['colour', 'color', 'shade'],
   mrp: ['mrp', 'm.r.p', 'mrp rs', 'mrp inr', 'max retail price'],
-  price: ['price', 'selling price', 'sale price', 'rate', 'sp', 'offer price'],
+  price: ['price', 'selling price', 'sale price', 'rate', 'sp', 'sprice', 's price', 'offer price'],
+  cost: ['cost', 'cost price', 'pur price', 'purchase price', 'purchase rate', 'pp', 'pur rate'],
   qty: ['qty', 'quantity', 'stock', 'pcs', 'pieces', 'count', 'closing stock', 'opening stock'],
+  date: ['date', 'added on', 'stocked on', 'date added', 'stock date', 'in stock since'],
   barcode: ['barcode', 'bar code', 'ean', 'ean13', 'upc'],
   sku: ['sku', 'code', 'item code', 'product code', 'style', 'article'],
   notes: ['notes', 'note', 'remarks', 'remark', 'comment'],
   supplier: ['supplier', 'dealer', 'vendor', 'distributor', 'party', 'supplied by', 'supplier name', 'dealer name'],
 }
+/** Name and qty, plus MRP or a selling price (a sheet with only a selling price uses it as the MRP too). */
 export const REQUIRED: ImportKey[] = ['name', 'mrp', 'qty']
 
 export const normaliseHeader = (h: string) => h.toLowerCase().replace(/[^a-z0-9]/g, '')
@@ -36,20 +40,23 @@ for (const [key, aliases] of Object.entries(HEADER_ALIASES) as [ImportKey, strin
   for (const a of aliases) aliasToKey.set(normaliseHeader(a), key)
 }
 
-/** Which column each header is. A repeated column keeps its first match; unknown headers are listed and ignored. */
-export function mapHeaders(headers: string[]): { columns: (ImportKey | null)[]; missing: ImportKey[]; ignored: string[] } {
+/**
+ * Which column each header is. A repeated column keeps its first match; unknown headers are listed and ignored.
+ * `withCost` false (anyone but owner/developer): the purchase price column is ignored too.
+ */
+export function mapHeaders(headers: string[], withCost = true): { columns: (ImportKey | null)[]; missing: ImportKey[]; ignored: string[] } {
   const used = new Set<ImportKey>()
   const ignored: string[] = []
   const columns = headers.map((h) => {
     const key = aliasToKey.get(normaliseHeader(h))
-    if (!key || used.has(key)) {
+    if (!key || used.has(key) || (key === 'cost' && !withCost)) {
       if (h.trim()) ignored.push(h.trim())
       return null
     }
     used.add(key)
     return key
   })
-  return { columns, missing: REQUIRED.filter((k) => !used.has(k)), ignored }
+  return { columns, missing: REQUIRED.filter((k) => !used.has(k) && !(k === 'mrp' && used.has('price'))), ignored }
 }
 
 /** RFC 4180 CSV (quoted fields, "" escapes, CRLF or LF). Semicolon or tab sheets are detected from the first line. */
@@ -89,10 +96,14 @@ export function parseCsv(text: string): string[][] {
 }
 
 /** Turns a table (header first) into import rows. Blank lines are skipped; `row` is the sheet line number. */
-export function tableToRows(table: string[][]): { rows: ImportRow[]; missing: ImportKey[]; ignored: string[]; error: string | null } {
-  const headerAt = table.findIndex((r) => r.some((c) => c.trim()))
-  if (headerAt < 0) return { rows: [], missing: REQUIRED, ignored: [], error: 'The sheet is empty.' }
-  const { columns, missing, ignored } = mapHeaders(table[headerAt])
+export function tableToRows(table: string[][], withCost = true): { rows: ImportRow[]; missing: ImportKey[]; ignored: string[]; error: string | null } {
+  // Ledger exports often start with a title ("Stock Ledger as on ...") and blank lines: the header is the first of the
+  // top rows that has every required column, else the first non-blank row.
+  const firstText = table.findIndex((r) => r.some((c) => c.trim()))
+  if (firstText < 0) return { rows: [], missing: REQUIRED, ignored: [], error: 'The sheet is empty.' }
+  const complete = table.slice(0, 30).findIndex((r) => r.some((c) => c.trim()) && mapHeaders(r, withCost).missing.length === 0)
+  const headerAt = complete >= 0 ? complete : firstText
+  const { columns, missing, ignored } = mapHeaders(table[headerAt], withCost)
   const rows: ImportRow[] = []
   for (let i = headerAt + 1; i < table.length; i++) {
     const cells = table[i]
@@ -181,9 +192,35 @@ function numberText(v: string): string {
   return v
 }
 
-/** The first worksheet of an .xlsx as a table of text. */
+/** Excel day number (1900 date system) as YYYY-MM-DD; Excel's phantom 29 Feb 1900 means day 0 is 1899-12-30 from day 61. */
+export function excelSerialDate(serial: number): string | null {
+  if (!Number.isFinite(serial) || serial < 61 || serial > 2_958_465) return null
+  return new Date(Date.UTC(1899, 11, 30) + Math.floor(serial) * 86_400_000).toISOString().slice(0, 10)
+}
+
+/** Built-in number formats that show a date or time (ECMA-376 18.8.30, plus the East Asian date ids). */
+const DATE_FORMAT_IDS = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 45, 46, 47, 50, 51, 52, 53, 54, 55, 56, 57, 58])
+
+/** A custom format code shows a date when it has d/m/y/h/s outside quotes and [colour] blocks and no digit placeholders. */
+export function isDateFormat(code: string): boolean {
+  const bare = code.replace(/"[^"]*"|\[[^\]]*\]|\\./g, '')
+  return /[dmyhs]/i.test(bare) && !/[0#?]/.test(bare)
+}
+
+/** For each cell style index (the s="n" attribute), whether it shows a date. */
+export function dateStyles(stylesXml: string): boolean[] {
+  const custom = new Map<number, string>()
+  for (const m of stylesXml.matchAll(/<numFmt\b[^>]*\bnumFmtId="(\d+)"[^>]*\bformatCode="([^"]*)"/g)) custom.set(Number(m[1]), decodeXml(m[2]))
+  const xfs = /<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/.exec(stylesXml)?.[1] ?? ''
+  return [...xfs.matchAll(/<xf\b([^>]*)/g)].map((m) => {
+    const id = Number(/\bnumFmtId="(\d+)"/.exec(m[1])?.[1] ?? 0)
+    return DATE_FORMAT_IDS.has(id) || (custom.has(id) && isDateFormat(custom.get(id)!))
+  })
+}
+
+/** The first worksheet of an .xlsx as a table of text. Cells formatted as dates come back as YYYY-MM-DD. */
 export async function readXlsx(buf: ArrayBuffer): Promise<string[][]> {
-  const meta = await unzip(buf, (n) => n === 'xl/workbook.xml' || n === 'xl/_rels/workbook.xml.rels' || n === 'xl/sharedStrings.xml')
+  const meta = await unzip(buf, (n) => n === 'xl/workbook.xml' || n === 'xl/_rels/workbook.xml.rels' || n === 'xl/sharedStrings.xml' || n === 'xl/styles.xml')
   const workbook = meta.get('xl/workbook.xml')
   if (!workbook) throw new Error('This is not an Excel workbook.')
   const firstSheet = /<sheet\b[^>]*\br:id="([^"]+)"/.exec(workbook)?.[1]
@@ -196,6 +233,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<string[][]> {
   const sheetXml = (await unzip(buf, (n) => n === sheetPath)).get(sheetPath)
   if (!sheetXml) throw new Error('The workbook has no worksheet.')
 
+  const isDate = dateStyles(meta.get('xl/styles.xml') ?? '')
   const shared = [...(meta.get('xl/sharedStrings.xml') ?? '').matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g)].map((m) => textOf(m[1]))
   const table: string[][] = []
   for (const rowMatch of sheetXml.matchAll(/<row\b([^>]*)>([\s\S]*?)<\/row>/g)) {
@@ -213,6 +251,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<string[][]> {
       else if (type === 'inlineStr') text = textOf(body)
       else if (type === 'b') text = v === '1' ? 'TRUE' : 'FALSE'
       else if (type === 'e') text = ''
+      else if (v !== undefined && type === 'n' && isDate[Number(/\bs="(\d+)"/.exec(attrs)?.[1] ?? -1)]) text = excelSerialDate(Number(v)) ?? v
       else if (v !== undefined) text = type === 'n' ? numberText(decodeXml(v)) : decodeXml(v)
       cells[col] = text
     }
@@ -221,14 +260,14 @@ export async function readXlsx(buf: ArrayBuffer): Promise<string[][]> {
   return Array.from(table, (x) => x ?? [])
 }
 
-/** Reads a chosen file into import rows, or says plainly why it cannot. */
-export async function readSheet(file: File): Promise<ReturnType<typeof tableToRows>> {
+/** Reads a chosen file into import rows, or says plainly why it cannot. `withCost`: owner/developer. */
+export async function readSheet(file: File, withCost: boolean): Promise<ReturnType<typeof tableToRows>> {
   const fail = (error: string) => ({ rows: [], missing: [], ignored: [], error })
   if (file.size > MAX_FILE_BYTES) return fail(`The file is ${(file.size / 1024 / 1024).toFixed(1)} MB; the limit is 5 MB. Split it or save it as CSV.`)
   const lower = file.name.toLowerCase()
   try {
-    if (lower.endsWith('.csv') || lower.endsWith('.txt')) return tableToRows(parseCsv(await file.text()))
-    if (lower.endsWith('.xlsx')) return tableToRows(await readXlsx(await file.arrayBuffer()))
+    if (lower.endsWith('.csv') || lower.endsWith('.txt')) return tableToRows(parseCsv(await file.text()), withCost)
+    if (lower.endsWith('.xlsx')) return tableToRows(await readXlsx(await file.arrayBuffer()), withCost)
   } catch (err) {
     return fail(err instanceof Error ? err.message : 'The file could not be read.')
   }
@@ -236,12 +275,17 @@ export async function readSheet(file: File): Promise<ReturnType<typeof tableToRo
   return fail('Choose a .csv or .xlsx file.')
 }
 
-/** The template the page offers for download. */
-export const TEMPLATE_CSV =
-  'name,category,size,colour,mrp,price,qty,barcode,sku,supplier,notes\r\n' +
-  'Cotton Romper,Rompers,0-3 M,White,499,449,6,,,Little Steps Traders,\r\n' +
-  'Cotton Romper,Rompers,3-6 M,White,499,449,4,,,Little Steps Traders,\r\n' +
-  'Feeding Bottle 250 ml,Feeding,,,350,,12,8901234567890,,,Top shelf\r\n'
+/** The template the page offers for download; the cost column only for owner/developer. */
+export function templateCsv(withCost: boolean): string {
+  const lines = [
+    ['name', 'parent category', 'category', 'size', 'colour', 'mrp', 'price', 'cost', 'qty', 'date', 'sku', 'barcode', 'supplier', 'notes'],
+    ['Cotton Romper', 'Baby Clothing', 'Rompers', '0-3 M', 'White', '499', '449', '250', '6', '08/01/2021', 'BB/R-01', '', 'Little Steps Traders', ''],
+    ['Cotton Romper', 'Baby Clothing', 'Rompers', '3-6 M', 'White', '499', '449', '250', '4', '08/01/2021', 'BB/R-02', '', 'Little Steps Traders', ''],
+    ['Feeding Bottle 250 ml', 'Daily Essentials', 'Feeding', '', '', '350', '', '', '12', '', 'BB/F-10', '8901234567890', '', 'Top shelf'],
+  ]
+  const costAt = lines[0].indexOf('cost')
+  return lines.map((l) => (withCost ? l : l.filter((_, i) => i !== costAt)).join(',')).join('\r\n') + '\r\n'
+}
 
 // ---------- API ----------
 
@@ -258,6 +302,12 @@ export type PreviewRow = {
   barcode: string | null
   sku: string | null
   supplier: string | null
+  /** Owner/developer only; absent for other roles. */
+  costPrice?: number | null
+  currentCostPrice?: number | null
+  setCost: boolean
+  stockedSince: string | null
+  setDate: boolean
   kind: RowKind
   matchedBy: 'barcode' | 'sku' | 'name' | null
   productId: number | null
@@ -305,10 +355,12 @@ export type StockImport = {
 
 export const stockImportsQueryKey = ['admin', 'stock-imports'] as const
 
-export const previewImport = (input: { locationId: number; mode: ImportMode; rows: ImportRow[] }) =>
+export type ImportOptions = { locationId: number; mode: ImportMode; updateCost: boolean; defaultParentId: number | null }
+
+export const previewImport = (input: ImportOptions & { rows: ImportRow[] }) =>
   request<Preview>('POST', '/stock-imports/preview', input)
 
-export const commitImport = (input: { importId: string; fileName: string; locationId: number; mode: ImportMode; rows: ImportRow[] }) =>
+export const commitImport = (input: ImportOptions & { importId: string; fileName: string; rows: ImportRow[] }) =>
   request<{ import: StockImport; replayed: boolean; summary: string }>('POST', '/stock-imports', input)
 
 export const fetchImports = (page: number) =>

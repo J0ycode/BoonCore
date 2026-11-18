@@ -10,5 +10,9 @@ export function parseRupees(text: string): number | null {
   return Math.round(Number(clean) * 100)
 }
 
+/** A calendar day (YYYY-MM-DD, or a date-only ISO timestamp) as "8 Jan 2021"; read in UTC so the day never shifts. */
+const day = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'UTC' })
+export const formatDate = (iso: string) => day.format(new Date(iso.length === 10 ? `${iso}T00:00:00Z` : iso))
+
 const dateTime = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
 export const formatDateTime = (iso: string) => dateTime.format(new Date(iso))

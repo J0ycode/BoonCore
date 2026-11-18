@@ -102,6 +102,10 @@ model ProductVariant {
   /// Inactive variants are hidden from the shop and cannot be bought.
   isActive      Boolean              @default(true)
   barcode       String?              @unique
+  /// Purchase price in paise. Owner/developer only: stripped from every API response for other roles (lib/costPrice.ts).
+  costPrice     Int?
+  /// The date this size was first stocked, from the import sheet. Informational only; stock movements are never back-dated.
+  stockedSince  DateTime?            @db.Date
   cartItems     CartItem[]
   orderItems    OrderItem[]
   inventory     InventoryLevel[]

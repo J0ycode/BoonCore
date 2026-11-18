@@ -35,6 +35,8 @@ export const variantInput = z
     mrp: paise,
     price: paise,
     barcode: optionalText(48).refine((b) => !b || !barcodeProblem(b), { message: "Barcode is not a valid EAN-13 or Code 128 code" }),
+    /** Purchase price; owner/developer only (routes drop it for other roles). Omitted = unchanged, null = cleared. */
+    costPrice: paise.nullish(),
     isActive: z.boolean().default(true),
     sortOrder: z.number().int().min(0).max(10_000).default(0),
   })

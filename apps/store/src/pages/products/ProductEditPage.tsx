@@ -4,12 +4,14 @@ import { useNavigate, useParams } from 'react-router'
 import { Badge, Banner, Button, ButtonLink, Card, controlClass, ErrorState, LoadingState, Page, PageLayout, SaveBar, breakpoints, useIsBelow } from '@boon/ui'
 import { DiscountBadge } from '../../components/DiscountBadge.tsx'
 import { LabelPreview } from '../../components/LabelPreview.tsx'
-import { formatPaise, parseRupees } from '../../lib/format.ts'
+import { fetchMe, meQueryKey } from '../../lib/api.ts'
+import { formatDate, formatPaise, parseRupees } from '../../lib/format.ts'
 import { inventoryQueryKey } from '../../lib/inventory.ts'
 import { fetchLabelLayout, labelLayoutQueryKey, regenerateBarcode, type LabelLayout } from '../../lib/labels.ts'
 import {
   AGE_BANDS,
   GENDERS,
+  canSeeCost,
   categoriesQueryKey,
   createProduct,
   fetchCategories,
@@ -40,6 +42,8 @@ type VariantRow = {
   mrp: string
   price: string
   barcode: string
+  /** Purchase price in rupees (owner/developer only). */
+  cost: string
   isActive: boolean
   stock: number
 }
@@ -67,6 +71,7 @@ const blankVariant = (): VariantRow => ({
   mrp: '',
   price: '',
   barcode: '',
+  cost: '',
   isActive: true,
   stock: 0,
 })
@@ -105,6 +110,7 @@ function toForm(product?: Product): FormState {
       mrp: rupees(v.mrp),
       price: rupees(v.price),
       barcode: v.barcode ?? '',
+      cost: v.costPrice != null ? rupees(v.costPrice) : '',
       isActive: v.isActive,
       stock: v.inventory.filter((l) => l.location.code !== 'WEB').reduce((sum, l) => sum + l.quantity, 0),
     })),
@@ -112,7 +118,8 @@ function toForm(product?: Product): FormState {
 }
 
 /** Builds the API body, or returns the first problem a person can fix in the form. */
-function toInput(form: FormState): ProductInput | string {
+/** `withCost`: owner/developer, who see and may change purchase prices; others never send them. */
+function toInput(form: FormState, withCost: boolean): ProductInput | string {
   if (form.name.trim().length < 2) return 'Enter a product name.'
   if (form.variants.length === 0) return 'Add at least one size.'
   const reserve = form.reserveNotApplicable ? 0 : Number(form.reserve)
@@ -125,7 +132,10 @@ function toInput(form: FormState): ProductInput | string {
     if (!v.sku.trim() || !v.label.trim()) return `${row}: enter a SKU and a size label.`
     if (mrp === null || price === null) return `${row}: enter MRP and price in rupees, e.g. 799 or 799.50.`
     if (price > mrp) return `${row}: price cannot be above MRP.`
+    const cost = v.cost.trim() ? parseRupees(v.cost) : null
+    if (withCost && v.cost.trim() && cost === null) return `${row}: enter the purchase price in rupees, or leave it empty.`
     variants.push({
+      ...(withCost ? { costPrice: cost } : {}),
       id: v.id,
       sku: v.sku.trim(),
       label: v.label.trim(),
@@ -184,6 +194,9 @@ function ProductForm({ product }: { product?: Product }) {
   const [initial, setInitial] = useState(() => toForm(product))
   const [form, setForm] = useState(initial)
   const [formError, setFormError] = useState<string | null>(null)
+  const me = useQuery({ queryKey: meQueryKey, queryFn: fetchMe })
+  const withCost = canSeeCost(me.data?.role)
+  const stockedSince = product?.variants.map((v) => v.stockedSince).filter((d): d is string => Boolean(d)).sort()[0]
   const categories = useQuery({ queryKey: categoriesQueryKey, queryFn: fetchCategories, staleTime: 60_000 })
   const [sending, setSending] = useState(false)
 
@@ -205,7 +218,7 @@ function ProductForm({ product }: { product?: Product }) {
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
-    const input = toInput(form)
+    const input = toInput(form, withCost)
     if (typeof input === 'string') {
       setFormError(input)
       return
@@ -239,6 +252,7 @@ function ProductForm({ product }: { product?: Product }) {
             <Badge tone={product.isActive ? 'success' : 'neutral'}>{product.isActive ? 'Active' : 'Archived'}</Badge>
             <Badge tone={product.websiteStatus === 'LIVE' ? 'success' : 'neutral'}>{WEBSITE_STATUS_LABEL[product.websiteStatus]}</Badge>
             {product.supplier && <Badge tone="neutral">Supplier: {product.supplier.name}</Badge>}
+            {stockedSince && <Badge tone="neutral">In stock since {formatDate(stockedSince)}</Badge>}
           </>
         )
       }
@@ -281,6 +295,7 @@ function ProductForm({ product }: { product?: Product }) {
               >
                 {regenerate.isError && <div className="px-4 pt-3"><Banner title="Could not change the barcode">{regenerate.error.message}</Banner></div>}
                 <VariantsTable
+                  withCost={withCost}
                   rows={form.variants}
                   onChange={setVariant}
                   regenerating={regenerate.isPending ? regenerate.variables : undefined}
@@ -456,7 +471,9 @@ function VariantsTable({
   onRemove,
   onRegenerate,
   regenerating,
+  withCost,
 }: {
+  withCost: boolean
   rows: VariantRow[]
   onChange: (rowKey: string, changes: Partial<VariantRow>) => void
   onRegenerate: (row: VariantRow) => void
@@ -468,7 +485,7 @@ function VariantsTable({
   if (rows.length === 0) return <p className="px-4 py-6 text-sm text-ink/60">No sizes. Add at least one before saving.</p>
   const fields = (v: VariantRow, i: number) => {
     const n = `Size ${i + 1}`
-    const text = (key: 'sku' | 'label' | 'mrp' | 'price' | 'barcode') => ({
+    const text = (key: 'sku' | 'label' | 'mrp' | 'price' | 'barcode' | 'cost') => ({
       value: v[key],
       onChange: (e: ChangeEvent<HTMLInputElement>) => onChange(v.rowKey, { [key]: e.target.value }),
       className: cellInput,
@@ -487,6 +504,7 @@ function VariantsTable({
       ),
       mrp: <input aria-label={`${n} MRP in rupees`} inputMode="decimal" {...text('mrp')} />,
       price: <input aria-label={`${n} price in rupees`} inputMode="decimal" {...text('price')} />,
+      cost: <input aria-label={`${n} purchase price in rupees`} inputMode="decimal" placeholder="—" {...text('cost')} />,
       discount: <DiscountBadge mrp={parseRupees(v.mrp)} price={parseRupees(v.price)} />,
       barcode: (
         <>
@@ -531,6 +549,7 @@ function VariantsTable({
                 {cell('Size', f.label)}
                 {cell('MRP (₹)', f.mrp)}
                 {cell('Price (₹)', f.price)}
+                {withCost && cell('Purchase price (₹)', f.cost)}
                 {cell('Age', f.age)}
                 {cell('Discount', <span aria-live="polite">{f.discount}</span>)}
               </div>
@@ -553,6 +572,7 @@ function VariantsTable({
             <th scope="col" className="px-3 py-2">Age</th>
             <th scope="col" className="px-3 py-2">MRP (₹)</th>
             <th scope="col" className="px-3 py-2">Price (₹)</th>
+            {withCost && <th scope="col" className="px-3 py-2">Cost (₹)</th>}
             <th scope="col" className="px-3 py-2">Discount</th>
             <th scope="col" className="px-3 py-2">Barcode</th>
             <th scope="col" className="px-3 py-2">Active</th>
@@ -570,6 +590,7 @@ function VariantsTable({
                 <td className="px-3 py-2">{f.age}</td>
                 <td className="px-3 py-2">{f.mrp}</td>
                 <td className="px-3 py-2">{f.price}</td>
+                {withCost && <td className="px-3 py-2">{f.cost}</td>}
                 <td className="px-3 py-2" aria-live="polite">{f.discount}</td>
                 <td className="px-3 py-2">{f.barcode}</td>
                 <td className="px-3 py-2 text-center">{f.active}</td>

@@ -241,8 +241,8 @@ function StockValueSection() {
   const exportCsv = () =>
     stock.data &&
     downloadCsv(`stock-value-${istDay()}.csv`, [
-      ['Location', 'Code', 'Units', 'Value at price (INR)', 'Value at MRP (INR)'],
-      ...stock.data.map((l) => [l.name, l.code, l.units, csvRupees(l.value), csvRupees(l.mrpValue)]),
+      ['Location', 'Code', 'Units', 'Value at price (INR)', 'Value at MRP (INR)', 'Value at cost (INR)', 'Units with a cost'],
+      ...stock.data.map((l) => [l.name, l.code, l.units, csvRupees(l.value), csvRupees(l.mrpValue), csvRupees(l.costValue), l.costedUnits]),
     ])
   return (
     <Card title="Stock value by location" actions={<Button onClick={exportCsv} disabled={!stock.data?.length}>Export CSV</Button>} flush>
@@ -257,10 +257,21 @@ function StockValueSection() {
               { id: 'units', header: 'Units', numeric: true, cell: (l) => l.units },
               { id: 'value', header: 'At sale price', numeric: true, cell: (l) => formatPaise(l.value) },
               { id: 'mrp', header: 'At MRP', numeric: true, cell: (l) => formatPaise(l.mrpValue) },
+              {
+                id: 'cost',
+                header: 'At cost',
+                numeric: true,
+                cell: (l) => (
+                  <>
+                    {formatPaise(l.costValue)}
+                    {l.costedUnits < l.units && <span className="block text-xs text-ink/60">{l.costedUnits} of {l.units} units have a cost</span>}
+                  </>
+                ),
+              },
             ]}
             card={{
               primary: (l) => l.name,
-              secondary: (l) => `${l.units} units · ${formatPaise(l.mrpValue)} at MRP`,
+              secondary: (l) => `${l.units} units · ${formatPaise(l.mrpValue)} at MRP · ${formatPaise(l.costValue)} at cost${l.costedUnits < l.units ? ` (${l.costedUnits} units costed)` : ''}`,
               trailing: (l) => <span className="font-medium">{formatPaise(l.value)}</span>,
             }}
           />

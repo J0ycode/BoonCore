@@ -3,8 +3,10 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { Badge, Button, ButtonLink, CameraScanButton, Card, EmptyState, ErrorState, Page, ResponsiveTable, Toolbar, useDebounced } from '@boon/ui'
 import { DiscountBadge } from '../../components/DiscountBadge.tsx'
+import { fetchMe, meQueryKey } from '../../lib/api.ts'
 import { formatPaise } from '../../lib/format.ts'
 import {
+  canSeeCost,
   categoriesQueryKey,
   fetchCategories,
   fetchProducts,
@@ -37,6 +39,8 @@ export function ProductsPage() {
   const products = useQuery({ queryKey: [...productsQueryKey, filters], queryFn: () => fetchProducts(filters), placeholderData: keepPreviousData })
   const categories = useQuery({ queryKey: categoriesQueryKey, queryFn: fetchCategories, staleTime: 60_000 })
   const suppliers = useQuery({ queryKey: suppliersQueryKey, queryFn: fetchProductSuppliers, staleTime: 60_000 })
+  const me = useQuery({ queryKey: meQueryKey, queryFn: fetchMe })
+  const withCost = canSeeCost(me.data?.role)
   const [selected, setSelected] = useState<number[]>([])
   const [sending, setSending] = useState<SendItem[] | null>(null)
 
@@ -176,6 +180,16 @@ export function ProductsPage() {
                   </>
                 ),
               },
+              ...(withCost
+                ? [
+                    {
+                      id: 'cost',
+                      header: 'Cost',
+                      numeric: true,
+                      cell: (p: ProductListItem) => (p.costPrice != null ? formatPaise(p.costPrice) : '—'),
+                    },
+                  ]
+                : []),
               {
                 id: 'stock',
                 header: 'Stock by location',
