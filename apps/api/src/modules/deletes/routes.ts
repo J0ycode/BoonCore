@@ -7,6 +7,7 @@ import { idParam } from "../../lib/validators.js";
 import { HttpError } from "../../middleware/error.js";
 import { orderNoParam } from "../admin-orders/schema.js";
 import { archiveProduct, deleteLocation, deleteProduct, deleteTransfer, locationDeletePreview, productDeletePreview } from "./catalog.js";
+import { billDeletePreview, deleteBill } from "./bills.js";
 import { auditDelete, authorise } from "./common.js";
 import { bulkDeleteCustomers, customerDeletePreview, deleteCustomer, deleteCustomerNote } from "./customers.js";
 import { bulkDeleteOrders, deleteOrder, orderDeletePreview } from "./orders.js";
@@ -103,6 +104,19 @@ deletesRouter.post("/products/:id/archive", ...owner, async (req, res) => {
   const { id } = idParam.parse(req.params);
   const { input, actor } = await authorise(req, deleteBody);
   await archiveProduct(id, input.reason, actor);
+  res.status(204).end();
+});
+
+// ---- Purchase bills (store app); verified bills added stock and stay
+
+deletesRouter.get("/purchase-bills/:id/delete-preview", ...owner, async (req, res) => {
+  res.json(await billDeletePreview(idParam.parse(req.params).id));
+});
+
+deletesRouter.delete("/purchase-bills/:id", ...owner, async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const { input, actor } = await authorise(req, deleteBody);
+  await deleteBill(id, input.reason, actor);
   res.status(204).end();
 });
 

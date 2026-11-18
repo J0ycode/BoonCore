@@ -257,6 +257,31 @@ describe("del- delete actions", () => {
     expect(await prisma.product.count({ where: { id: fresh.id } })).toBe(0);
   });
 
+  it("deletes a draft or discarded purchase bill and keeps verified ones", async () => {
+    const uploader = await prisma.user.findFirstOrThrow({ where: { role: "OWNER" } });
+    const make = (status: "DRAFT" | "DISCARDED" | "VERIFIED", billNumber: string) =>
+      prisma.purchaseBill.create({
+        data: { status, billNumber: status === "DISCARDED" ? null : billNumber, files: [], uploadedById: uploader.id, items: { create: [{ line: 1, description: "del line", qty: 1 }] } },
+      });
+    const draft = await make("DRAFT", "del-bill-1");
+    const discarded = await make("DISCARDED", "del-bill-2");
+    const verified = await make("VERIFIED", "del-bill-3");
+    await prisma.purchaseBill.update({ where: { id: verified.id }, data: { duplicateOfId: draft.id } });
+
+    const preview = await owner.get(`/api/admin/purchase-bills/${draft.id}/delete-preview`).expect(200);
+    expect(preview.body).toMatchObject({ blocked: null, lines: 1, pages: 0 });
+    expect((await del(owner, `/api/admin/purchase-bills/${draft.id}`, { password: "wrong-password" })).status).toBeGreaterThanOrEqual(400);
+    await del(owner, `/api/admin/purchase-bills/${draft.id}`).expect(204);
+    await del(owner, `/api/admin/purchase-bills/${discarded.id}`).expect(204);
+    expect(await prisma.purchaseBill.count({ where: { id: { in: [draft.id, discarded.id] } } })).toBe(0);
+    expect(await prisma.purchaseBillItem.count({ where: { billId: { in: [draft.id, discarded.id] } } })).toBe(0);
+    expect((await prisma.purchaseBill.findUniqueOrThrow({ where: { id: verified.id } })).duplicateOfId).toBeNull();
+
+    expect((await owner.get(`/api/admin/purchase-bills/${verified.id}/delete-preview`).expect(200)).body.blocked).toMatch(/verified/);
+    expect((await del(owner, `/api/admin/purchase-bills/${verified.id}`)).status).toBe(409);
+    await prisma.purchaseBill.delete({ where: { id: verified.id } });
+  });
+
   it("deletes a product whose only stock history is imported opening stock", async () => {
     const category = await prisma.category.findFirstOrThrow();
     const location = await prisma.location.findFirstOrThrow();

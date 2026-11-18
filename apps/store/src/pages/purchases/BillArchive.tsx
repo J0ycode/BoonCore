@@ -7,6 +7,7 @@ import {
   Button,
   Card,
   Checkbox,
+  DeleteButton,
   Dialog,
   EmptyState,
   ErrorState,
@@ -72,6 +73,7 @@ import {
   type BillListItem,
   type BillStatus,
 } from '../../lib/purchases.ts'
+import { BillDeleteDialog, useCanDelete } from '../../components/StoreDeleteDialogs.tsx'
 import { errorMessage } from '../inventory/shared.tsx'
 
 const PAGE_SIZE = 24
@@ -597,6 +599,10 @@ export function BillArchive() {
   const [folderDialog, setFolderDialog] = useState<FolderDialogState>(null)
   const [moreOpen, setMoreOpen] = useState(false)
   const [search, setSearch] = useState(f.q ?? '')
+  const canDelete = useCanDelete()
+  const [deleting, setDeleting] = useState<{ id: number; title: string } | null>(null)
+  const [deletedNotice, setDeletedNotice] = useState<string | null>(null)
+  const queryClientForDelete = useQueryClient()
   const settled = useDebounced(search.trim(), 400)
 
   // Typing in the search box updates the URL (replacing, not stacking history) once the typing pauses.
@@ -700,6 +706,12 @@ export function BillArchive() {
           rowKey={(b) => b.id}
           columns={columns}
           stale={bills.isPlaceholderData}
+          rowActions={
+            canDelete
+              ? (b) => (b.status === 'VERIFIED' ? null : <DeleteButton name={billTitle(b)} onClick={() => setDeleting({ id: b.id, title: billTitle(b) })} />)
+              : undefined
+          }
+          rowActionsLabel="Delete"
           card={{
             primary: (b) => (
               <span className="flex items-center gap-3">
@@ -718,6 +730,22 @@ export function BillArchive() {
           }}
         />
       )}
+      {deletedNotice && <Banner tone="success">{deletedNotice}</Banner>}
+      <BillDeleteDialog
+        bill={deleting}
+        onClose={() => setDeleting(null)}
+        onDeleted={() => {
+          setDeletedNotice(`${deleting?.title ?? 'Bill'} deleted.`)
+          setSelected((s) => {
+            const next = new Set(s)
+            if (deleting) next.delete(deleting.id)
+            return next
+          })
+          setDeleting(null)
+          void queryClientForDelete.invalidateQueries({ queryKey: purchasesQueryKey })
+          void queryClientForDelete.invalidateQueries({ queryKey: archiveQueryKey })
+        }}
+      />
       {bills.data && bills.data.total > 0 && <Pagination page={f.page} total={bills.data.total} pageSize={bills.data.pageSize} noun="bills" onPage={(page) => go({ ...f, page })} />}
     </>
   )

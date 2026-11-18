@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useNavigate, useParams } from 'react-router'
 import { Banner, Button, ButtonLink, Card, Dialog, ErrorState, Field, FieldGroup, Input, LoadingState, Page, Select, Spinner, Textarea, ResponsiveTable, StickyActionBar } from '@boon/ui'
 import { formatDateTime, formatPaise, parseRupees } from '../../lib/format.ts'
 import {
@@ -23,6 +23,7 @@ import {
   type DraftItem,
   type SupplierInput,
 } from '../../lib/purchases.ts'
+import { BillDeleteDialog, useCanDelete } from '../../components/StoreDeleteDialogs.tsx'
 import { errorMessage, useLocations } from '../inventory/shared.tsx'
 import { BillFiling } from './BillFiling.tsx'
 import { BillItemsEditor } from './BillItemsEditor.tsx'
@@ -323,6 +324,10 @@ export function PurchaseBillPage() {
     refetchInterval: (query) => (query.state.data && query.state.data.status === 'DRAFT' && isReading(query.state.data.extractStatus) ? 2000 : false),
   })
   const b = bill.data
+  const canDelete = useCanDelete()
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
 
   return (
     <Page
@@ -331,7 +336,19 @@ export function PurchaseBillPage() {
       titleMeta={b ? <BillStatusBadge bill={b} /> : undefined}
       backTo="/purchase-bills"
       backLabel="Purchase bills"
+      actions={b && canDelete && b.status !== 'VERIFIED' ? [{ label: 'Delete bill', icon: 'trash', critical: true, onSelect: () => setDeleteOpen(true) }] : []}
     >
+      {b && (
+        <BillDeleteDialog
+          bill={deleteOpen ? { id: b.id, title: b.supplier?.name ?? `Bill #${b.id}` } : null}
+          onClose={() => setDeleteOpen(false)}
+          onDeleted={() => {
+            setDeleteOpen(false)
+            void queryClient.invalidateQueries({ queryKey: purchasesQueryKey })
+            navigate('/purchase-bills', { replace: true })
+          }}
+        />
+      )}
       {bill.isPending ? (
         <LoadingState label="Loading bill…" />
       ) : bill.isError || !b ? (

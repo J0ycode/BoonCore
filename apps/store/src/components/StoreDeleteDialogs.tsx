@@ -109,7 +109,53 @@ export function ProductDeleteDialog({ product, onClose, onDone }: {
   )
 }
 
-type LocationPreview ={ id: number; active: boolean; blocked: string | null; canDeactivate: boolean }
+type BillPreview = { id: number; status: string; blocked: string | null; lines: number; pages: number; folders: number }
+
+/** Deletes a draft or discarded purchase bill for good; a verified one (its stock was added) is explained and kept. */
+export function BillDeleteDialog({ bill, onClose, onDeleted }: {
+  bill: { id: number; title: string } | null
+  onClose: () => void
+  onDeleted: () => void
+}) {
+  const preview = useQuery({
+    queryKey: ['admin', 'purchase-bills', 'delete-preview', bill?.id],
+    queryFn: () => request<BillPreview>('GET', `/purchase-bills/${bill!.id}/delete-preview`),
+    enabled: bill !== null,
+    staleTime: 0,
+    gcTime: 0,
+  })
+  if (bill === null) return null
+  const title = `Delete ${bill.title}`
+  if (!preview.data) {
+    return (
+      <Dialog open title={title} onClose={onClose}>
+        {preview.isError ? <ErrorState onRetry={() => preview.refetch()} /> : <LoadingState label="Checking the bill…" />}
+      </Dialog>
+    )
+  }
+  const p = preview.data
+  return (
+    <DeleteDialog
+      open
+      onClose={onClose}
+      title={title}
+      blocked={p.blocked}
+      consequences={
+        <p>
+          The bill, its {plural(p.lines, 'line')} and {plural(p.pages, 'stored page')} are removed for good
+          {p.folders > 0 ? `, and it leaves ${plural(p.folders, 'folder')}` : ''}. No stock changes.
+        </p>
+      }
+      actionLabel="Delete bill"
+      onConfirm={async (v) => {
+        await request<void>('DELETE', `/purchase-bills/${bill.id}`, credentials(v))
+        onDeleted()
+      }}
+    />
+  )
+}
+
+type LocationPreview = { id: number; active: boolean; blocked: string | null; canDeactivate: boolean }
 
 /** Hard delete only for unused locations; otherwise explains why and offers Deactivate. */
 export function LocationDeleteDialog({ location, onClose, onDone }: {
