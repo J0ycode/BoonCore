@@ -20,6 +20,9 @@ export const googleStartLimiter = new RateLimiter(30, 15 * 60_000);
 const OAUTH_COOKIE = "bb_oauth_state";
 const oauthCookie = { httpOnly: true, sameSite: "lax" as const, secure: isProduction, path: "/api/auth/google" };
 
+/** Records a website sign-in, which makes the customer a website customer in the admin (see customers/scope.ts). */
+const markWebsiteLogin = (id: number) => prisma.customer.update({ where: { id }, data: { websiteLoginAt: new Date() } });
+
 export const authRouter = Router();
 
 authRouter.post("/request-otp", limitByIp(otpIpLimiter), async (req, res) => {
@@ -34,6 +37,7 @@ authRouter.post("/verify-otp", limitByIp(verifyIpLimiter), async (req, res) => {
   const { phone, otp } = verifyOtpBody.parse(req.body);
   // Signed in without a phone (Google or email-code account): a proven phone is added to that account.
   const { tokenVersion, ...customer } = await verifyOtp(phone, otp, await optionalCustomerId(req, res));
+  await markWebsiteLogin(customer.id);
   setSession(res, "customer", customer.id, tokenVersion);
   res.json({ customer });
 });
@@ -78,6 +82,7 @@ authRouter.post("/email/verify", limitByIp(verifyIpLimiter), async (req, res) =>
   const { email, code, name } = verifyEmailOtpBody.parse(req.body);
   const { customer: found } = await verifyEmailOtp(email, code, await optionalCustomerId(req, res), name);
   const { tokenVersion, ...customer } = found;
+  await markWebsiteLogin(customer.id);
   setSession(res, "customer", customer.id, tokenVersion);
   res.json({ customer });
 });
@@ -104,6 +109,7 @@ authRouter.get("/google/callback", limitByIp(googleStartLimiter), async (req, re
     if (!tokens.id_token) throw new HttpError(401, "Google sign-in could not be verified");
     const claims = await verifyIdToken(tokens.id_token, pending.nonce);
     const { customer } = await customerForGoogle(claims, pending.linkCustomerId);
+    await markWebsiteLogin(customer.id);
     setSession(res, "customer", customer.id, customer.tokenVersion);
     res.redirect(302, returnTo);
   } catch (err) {

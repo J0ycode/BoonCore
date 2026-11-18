@@ -3,7 +3,7 @@ import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../../app.js";
 import { prisma } from "../../lib/prisma.js";
-import { cleanupTestCustomers, testPhone } from "../../test/helpers.js";
+import { cleanupTestCustomers, loginCustomer, testPhone } from "../../test/helpers.js";
 import { loginIpLimiter } from "../admin/routes.js";
 import { WALK_IN_PHONE } from "../pos/service.js";
 
@@ -122,6 +122,16 @@ describe("customers scoped by channel", () => {
     expect(listed(both.body)).toEqual([ids.both]);
     const web = await agent.get("/api/admin/ops/customers").query({ q: "cus-", audience: "website", pageSize: 100 }).expect(200);
     expect(listed(web.body).sort()).toEqual([ids.web, ids.account, ids.both].sort());
+  });
+
+  it("a website sign-in alone makes a website customer", async () => {
+    const phone = testPhone(GROUP, 90);
+    await loginCustomer(app, phone, "cus-signin");
+    const customer = await prisma.customer.findUniqueOrThrow({ where: { phone } });
+    expect(customer.websiteLoginAt).toBeInstanceOf(Date);
+    const agent = await login(owner);
+    const res = await agent.get("/api/admin/customers").query({ q: "cus-signin" }).expect(200);
+    expect(listed(res.body)).toEqual([customer.id]);
   });
 
   it("never lists the walk-in customer", async () => {

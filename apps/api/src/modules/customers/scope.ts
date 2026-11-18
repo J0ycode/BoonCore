@@ -20,14 +20,15 @@ export function scopedOrders(scope: CustomerScope): Prisma.OrderWhereInput {
 }
 
 /**
- * Website customer: at least one ONLINE order, or a website account. The Customer model has no "last login" or
- * "signed up on" field, so a website account is anything only the website creates: a Google login (googleSub), an
- * email proven by Google or an email code (emailVerifiedAt), a cart, wishlist, saved address or review. The till
- * creates customers with a phone and name only, so a POS-only customer has none of these.
+ * Website customer: at least one ONLINE order, or a website account: a website sign-in (websiteLoginAt, recorded
+ * since 2026-11-19), a Google login (googleSub), an email proven by Google or an email code (emailVerifiedAt), a cart,
+ * wishlist, saved address or review. The till creates customers with a phone and name only, so a POS-only customer
+ * has none of these.
  */
 export const websiteCustomer: Prisma.CustomerWhereInput = {
   OR: [
     { orders: { some: { channel: "ONLINE" } } },
+    { websiteLoginAt: { not: null } },
     { googleSub: { not: null } },
     { emailVerifiedAt: { not: null } },
     { cart: { isNot: null } },
