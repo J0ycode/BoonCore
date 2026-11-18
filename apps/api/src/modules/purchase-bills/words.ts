@@ -78,13 +78,42 @@ export function groupLines(words: Word[]): Line[] {
       lines.push({ page: w.page, y0: w.y0, y1: w.y1, words: [w] });
     }
   }
-  return lines.map((l) => {
+  return lines.flatMap(splitStacked).map((l) => {
     const ws = l.words.sort((a, b) => a.x0 - b.x0);
     // The line's span (ascender to descender), capped at twice the typical word height so leftover slope cannot merge columns.
     const hs = ws.map(height).sort((a, b) => a - b);
     const lineHeight = Math.min(l.y1 - l.y0, 2 * hs[Math.floor(hs.length / 2)]);
     return { ...l, words: ws, text: ws.map((w) => w.text).join(" "), cells: cellsOf(ws, lineHeight) };
   });
+}
+
+const vOverlap = (a: Word, b: Word) => Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+
+/**
+ * On a rotated photo of a tight table the line's growing span can swallow the next row, so each column holds two
+ * values stacked one above the other. When a line has a word sitting below another word in the same column, it is
+ * re-split left to right: each word follows the track whose last word it overlaps vertically by half a height, so
+ * neighbours on one row stay together despite the slope while the stacked row starts its own track.
+ */
+function splitStacked(line: { page: number; y0: number; y1: number; words: Word[] }) {
+  const ws = line.words;
+  const half = (a: Word, b: Word) => 0.5 * Math.min(height(a), height(b));
+  const stacked = ws.some((a) => ws.some((b) => a !== b && Math.min(a.x1, b.x1) > Math.max(a.x0, b.x0) && vOverlap(a, b) < half(a, b)));
+  if (!stacked) return [line];
+  const tracks: Word[][] = [];
+  for (const w of [...ws].sort((a, b) => a.x0 - b.x0)) {
+    let best: Word[] | undefined;
+    for (const t of tracks) {
+      const o = vOverlap(t[t.length - 1], w);
+      if (o >= half(t[t.length - 1], w) && (!best || o > vOverlap(best[best.length - 1], w))) best = t;
+    }
+    if (best) best.push(w);
+    else tracks.push([w]);
+  }
+  const mid = (t: Word[]) => t.reduce((s, w) => s + w.y0 + w.y1, 0) / t.length;
+  return tracks
+    .sort((a, b) => mid(a) - mid(b))
+    .map((t) => ({ page: line.page, y0: Math.min(...t.map((w) => w.y0)), y1: Math.max(...t.map((w) => w.y1)), words: t }));
 }
 
 /**

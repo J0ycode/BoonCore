@@ -317,6 +317,8 @@ const HEADER_WORDS: [RegExp, Field][] = [
   [/\bm ?r ?p\b/, "mrp"],
   [/(^|\b)(disc|discount|dis|disc %|cd)\b/, "discount"],
   [/(taxable|taxable value|taxable amt|taxable amount|net value)/, "taxable"],
+  // "Unit Price (₹)" often comes out of OCR as "Unit Price (%)": a price word outranks a stray percent sign.
+  [/\b(unit price|price)\b/, "rate"],
   [/(gst ?%|gst rate|tax ?%|igst ?%|rate of tax|^gst$|^tax$|gst %|%)/, "taxPct"],
   [/(rate|price|unit price|cost|rate unit)/, "rate"],
   [/(amount|amt|total|value|net amt)/, "amount"],
@@ -342,6 +344,7 @@ const FUZZY_LABELS: [string, Field][] = [
   ["rate", "rate"],
   ["mrp", "mrp"],
   ["hsn", "hsn"],
+  ["hsn code", "hsn"],
   ["amount", "amount"],
   ["disc", "discount"],
   ["gst%", "taxPct"],
@@ -366,12 +369,32 @@ function editDistance(a: string, b: string): number {
   return d[b.length];
 }
 
+/**
+ * OCR glues neighbouring labels when the column rule between them is lost ("Discount (%)GST%"). A label that
+ * ends in ")" or "%" directly followed by another label for a different field is split in two, the width shared
+ * by character count.
+ */
+function splitGlued(cell: Cell): Cell[] {
+  for (const m of cell.text.matchAll(/[)%](?=[A-Za-z])/g)) {
+    const k = (m.index ?? 0) + 1;
+    const [left, right] = [cell.text.slice(0, k), cell.text.slice(k)];
+    const [lf, rf] = [fieldOfLabel(left), fieldOfLabel(right)];
+    if (!lf || !rf || lf === rf) continue;
+    const x = cell.x0 + ((cell.x1 - cell.x0) * k) / cell.text.length;
+    return [
+      { ...cell, text: left, x1: x },
+      { ...cell, text: right, x0: x },
+    ];
+  }
+  return [cell];
+}
+
 /** The header row: the line whose cells name at least three distinct columns, including an amount or qty. */
 function findHeader(lines: Line[], template?: SupplierTemplate | null): { index: number; columns: Column[] } | null {
   for (let i = 0; i < lines.length; i++) {
     // Unknown labels stay as "other" columns: their cells must not spill into a neighbour, and verifying the bill
     // teaches the dealer's template what they hold ("Sale Rt" → rate).
-    const cols: Column[] = lines[i].cells.map((c) => ({ label: c.text, x0: c.x0, x1: c.x1, field: fieldOfLabel(c.text, template) ?? "other" }));
+    const cols: Column[] = lines[i].cells.flatMap(splitGlued).map((c) => ({ label: c.text, x0: c.x0, x1: c.x1, field: fieldOfLabel(c.text, template) ?? "other" }));
     const fields = new Set(cols.map((c) => c.field).filter((f) => f !== "other"));
     if (fields.size >= 3 && (fields.has("qty") || fields.has("amount")) && (fields.has("description") || fields.has("rate"))) {
       return { index: i, columns: cols };
@@ -431,23 +454,31 @@ export function rowAddsUp(qty: number, rate: number, amount: number, discountPct
  * Finds qty, rate and amount among a row's numbers by arithmetic alone: the amount is one of the last two numbers,
  * qty a whole number before it, and qty x rate (± discount / tax) must equal the amount.
  */
-export function solveRow(nums: { v: number; i: number }[]): { qty: number; rate: number; amount: number; used: number[] } | null {
+export function solveRow(nums: { v: number; i: number; code?: boolean }[]): { qty: number; rate: number; amount: number; used: number[] } | null {
+  const found = solveRowSkipping(nums, -1);
+  // A bare 3-8 digit qty is often a clipped HSN code ("209" of 6209 x 3.00 ≈ 630). Prefer a solution that does not
+  // use that number at all (3 x 200 + 5% GST); without one it stays the qty (120 pcs x 10.00).
+  if (found && nums[found.used[0]].code) return solveRowSkipping(nums, found.used[0]) ?? found;
+  return found;
+}
+
+function solveRowSkipping(nums: { v: number; i: number }[], skip: number): { qty: number; rate: number; amount: number; used: number[] } | null {
   const n = nums.length;
   const taxes = [0, ...TAX_RATES];
   // Plain qty x rate first, so a discount or tax rate is only assumed when nothing simpler fits.
   for (const plain of [true, false]) {
     for (const ai of [n - 1, n - 2]) {
       const a = nums[ai];
-      if (!a || ai < 1) continue;
+      if (!a || ai < 1 || ai === skip) continue;
       const amount = Math.round(a.v * 100);
       for (let qi = 0; qi < ai; qi++) {
         const q = nums[qi].v;
-        if (!Number.isInteger(q) || q <= 0 || q > 100_000) continue;
+        if (qi === skip || !Number.isInteger(q) || q <= 0 || q > 100_000) continue;
         for (let ri = 0; ri < ai; ri++) {
-          if (ri === qi) continue;
+          if (ri === qi || ri === skip) continue;
           const rate = Math.round(nums[ri].v * 100);
           if (rate <= 0) continue;
-          const discs = plain ? [0] : [0, ...nums.filter((x, k) => k !== qi && k !== ri && k !== ai && x.v > 0 && x.v < 60).map((x) => x.v)];
+          const discs = plain ? [0] : [0, ...nums.filter((x, k) => k !== qi && k !== ri && k !== ai && k !== skip && x.v > 0 && x.v < 60).map((x) => x.v)];
           const fits = plain ? rowAddsUp(q, rate, amount) : discs.some((d) => taxes.some((t) => rowAddsUp(q, rate, amount, d, t)));
           if (fits) return { qty: q, rate, amount, used: [qi, ri, ai] };
         }
@@ -475,13 +506,13 @@ function emptyItem(description: string): ParsedItem {
 }
 
 /** Number tokens in the row with their positions, skipping a leading serial number and HSN-like codes. */
-function numbersIn(texts: string[]): { v: number; i: number }[] {
-  const out: { v: number; i: number }[] = [];
+function numbersIn(texts: string[]): { v: number; i: number; code: boolean }[] {
+  const out: { v: number; i: number; code: boolean }[] = [];
   texts.forEach((t, i) => {
     if (i === 0 && texts.length > 3 && /^\d{1,3}[.)]?$/.test(t)) return;
     if (/^\d{6,8}$/.test(t)) return;
     const v = parseNumber(t);
-    if (v !== null) out.push({ v, i });
+    if (v !== null) out.push({ v, i, code: /^\d{3,8}$/.test(t) });
   });
   return out;
 }
@@ -633,9 +664,11 @@ function itemsByArithmetic(lines: Line[]): ParsedItem[] {
     const firstUsed = Math.min(...solved.used.map((k) => nums[k].i));
     const start = /^\d{1,3}[.)]?$/.test(tokens[0] ?? "") ? 1 : 0;
     const descTokens = tokens.slice(start, firstUsed);
-    const hsnAt = descTokens.findLastIndex((t) => /^\d{4,8}$/.test(t));
-    const hsn = hsnAt >= 0 && hsnAt >= descTokens.length - 2 ? descTokens[hsnAt] : null;
-    const desc = (hsn ? descTokens.slice(0, hsnAt) : descTokens).join(" ");
+    // A clipped 3-digit code ("209" of 6209) is still a code, not part of the name, but too short to keep as HSN.
+    const hsnAt = descTokens.findLastIndex((t) => /^\d{3,8}$/.test(t));
+    const code = hsnAt >= 0 && hsnAt >= descTokens.length - 2 ? descTokens[hsnAt] : null;
+    const hsn = code && code.length >= 4 ? code : null;
+    const desc = (code ? descTokens.slice(0, hsnAt) : descTokens).join(" ");
     if (!/[A-Za-z]{3}/.test(desc)) continue;
     const item = emptyItem(desc);
     item.hsn = hsn;

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { findGstins, gstinValid, parseBill, parseDate, parseMoney, solveRow } from "./parse.js";
-import { groupLines, wordsFromText } from "./words.js";
+import { groupLines, wordsFromText, type Word } from "./words.js";
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
 const parseFixture = (name: string) => parseBill(groupLines(wordsFromText(fixture(name))));
@@ -96,5 +96,35 @@ describe("bill parser on GST invoice fixtures", () => {
     expect(bill.checks.sumMatches).toBe(true);
     // Arithmetic-only rows are flagged for review.
     expect(bill.items[0].confidence.qty).toBeLessThan(75);
+  });
+});
+
+describe("tight tables on photographed bills", () => {
+  it("keeps two stacked rows apart on a sloped photo", () => {
+    // Rows 18 apart with 20-high words, sloping 3 units per word: the growing line span used to swallow row 2.
+    const row = (texts: string[], top: number): Word[] =>
+      texts.map((text, k) => ({ text, x0: k * 60, x1: k * 60 + 40, y0: top + 3 * k, y1: top + 3 * k + 20, conf: 90, page: 1 }));
+    const a = ["1", "Tee", "6204", "2", "M", "400.00", "0.00", "840.00"];
+    const b = ["2", "Kurti", "6109", "1", "L", "750.00", "0.00", "787.50"];
+    const lines = groupLines([...row(a, 0), ...row(b, 18)]);
+    expect(lines.map((l) => l.text)).toEqual([a.join(" "), b.join(" ")]);
+  });
+
+  it("reads a header with OCR junk on its labels and keeps every row", () => {
+    const bill = parseFixture("ocr-junk-header-tight-table.txt");
+    expect(bill.layout).toBe("header");
+    expect(bill.items.map((i) => [i.description, i.hsn, i.qty, i.rate, i.taxPct, i.amount, i.rowCheck])).toEqual([
+      ["Women's T-Shirt", "6204", 2, 40_000, 5, 84_000, true],
+      ["Kurti Cotton", "6109", 1, 75_000, 5, 78_750, true],
+      ["Kids Shorts", null, 3, 20_000, 5, 63_000, true],
+    ]);
+    expect(bill.total).toBe(225_750);
+    expect(bill.checks.sumMatches).toBe(true);
+  });
+
+  it("does not take a clipped HSN code as the qty when a smaller qty solves the row", () => {
+    const bill = parseBill(groupLines(wordsFromText("3   Kids Shorts   209   3   6Y   200.00   0.00   630.00")));
+    expect(bill.layout).toBe("arithmetic");
+    expect(bill.items.map((i) => [i.description, i.qty, i.rate, i.amount])).toEqual([["Kids Shorts", 3, 20_000, 63_000]]);
   });
 });

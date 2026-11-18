@@ -1,0 +1,9 @@
+                         TAX INVOICE
+ANJALI GARMENTS
+GSTIN: 32AABCS1234F1Z0                        Invoice No: AG/88      Date: 14/11/2026
+Ss.   Description       IHSN Code   (Qty   Size   Unit Price (%)   Discount (%)GST%   [Total Amount (®)
+No.
+1     Women's T-Shirt   6204        2      M      400.00           0.00         5      840.00
+2     Kurti Cotton      6109        1      L      750.00           0.00         5      787.50
+3     Kids Shorts       209         3      6Y     200.00           0.00         5      630.00
+                                                                           Total       2,257.50
