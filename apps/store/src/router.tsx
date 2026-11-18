@@ -33,6 +33,7 @@ export const router = createBrowserRouter([
           { path: 'locations', element: <P.locations /> },
           { path: 'products', element: <P.products /> },
           { path: 'products/new', element: <P.productEdit /> },
+          { path: 'products/import', element: <P.importStock /> },
           { path: 'products/:id', element: <P.productEdit /> },
           { path: 'labels', element: <P.labels /> },
           // Pack and ship website orders: store staff, owner, developer (shop STAFF never; the API refuses them too).

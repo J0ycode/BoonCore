@@ -238,6 +238,7 @@ function ProductForm({ product }: { product?: Product }) {
           <>
             <Badge tone={product.isActive ? 'success' : 'neutral'}>{product.isActive ? 'Active' : 'Archived'}</Badge>
             <Badge tone={product.websiteStatus === 'LIVE' ? 'success' : 'neutral'}>{WEBSITE_STATUS_LABEL[product.websiteStatus]}</Badge>
+            {product.supplier && <Badge tone="neutral">Supplier: {product.supplier.name}</Badge>}
           </>
         )
       }

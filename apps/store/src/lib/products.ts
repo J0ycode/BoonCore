@@ -34,6 +34,8 @@ export type ProductListItem = {
   price: number
   mrp: number
   category: { id: number; name: string }
+  /** Usual dealer (name only), e.g. from the stock import. */
+  supplier: { id: number; name: string } | null
   variantCount: number
   /** Pooled website stock over all sizes: every active location minus the reserve per size. */
   totalStock: number
@@ -71,6 +73,7 @@ export type Product = {
   mrp: number
   categoryId: number
   category: { id: number; name: string; parentId: number | null }
+  supplier: { id: number; name: string } | null
   variants: ProductVariant[]
   updatedAt: string
 }
@@ -102,7 +105,7 @@ export type ProductInput = {
   variants: VariantInput[]
 }
 
-export type ProductListParams = { q?: string; page?: number; pageSize?: number; categoryId?: number; active?: boolean }
+export type ProductListParams = { q?: string; page?: number; pageSize?: number; categoryId?: number; supplierId?: number; active?: boolean }
 
 export type SendToWebsiteInput = { productIds: number[]; note?: string }
 
@@ -139,6 +142,11 @@ export type StockSummary = {
 }
 export const stockSummaryQueryKey = (id: number) => ['store', 'products', id, 'stock-summary'] as const
 export const fetchStockSummary = (id: number) => request<StockSummary>('GET', `/store-products/${id}/stock-summary`)
+
+export const suppliersQueryKey = ['store', 'products', 'suppliers'] as const
+/** Suppliers named on products (names only), for the list filter. */
+export const fetchProductSuppliers = async () =>
+  (await request<{ suppliers: { id: number; name: string }[] }>('GET', '/store-products/suppliers')).suppliers
 
 export const fetchCategories = async () =>
   (await request<{ categories: CategoryNode[] }>('GET', '/store-products/categories')).categories

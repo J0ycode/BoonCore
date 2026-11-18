@@ -34,7 +34,7 @@ function firstFreeSlug(base: string, taken: string[]): string {
   for (let n = 2; ; n++) if (!used.has(`${base}-${n}`)) return `${base}-${n}`;
 }
 
-async function uniqueProductSlug(tx: Tx, name: string, exceptId?: number) {
+export async function uniqueProductSlug(tx: Tx, name: string, exceptId?: number) {
   const base = slugify(name);
   const rows = await tx.product.findMany({
     where: { slug: { startsWith: base }, ...(exceptId ? { id: { not: exceptId } } : {}) },
@@ -43,7 +43,7 @@ async function uniqueProductSlug(tx: Tx, name: string, exceptId?: number) {
   return firstFreeSlug(base, rows.map((r) => r.slug));
 }
 
-async function uniqueCategorySlug(tx: Tx, name: string) {
+export async function uniqueCategorySlug(tx: Tx, name: string) {
   const base = slugify(name);
   const rows = await tx.category.findMany({ where: { slug: { startsWith: base } }, select: { slug: true } });
   return firstFreeSlug(base, rows.map((r) => r.slug));
@@ -107,6 +107,7 @@ async function withConflicts<T>(run: () => Promise<T>): Promise<T> {
 
 const detailInclude = {
   category: { select: { id: true, name: true, parentId: true } },
+  supplier: { select: { id: true, name: true } },
   collections: { select: { id: true, name: true }, orderBy: { sortOrder: "asc" } },
   images: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] },
   variants: {
@@ -136,6 +137,7 @@ export async function listProducts(query: {
   active?: boolean;
   lowStock?: boolean;
   websiteStatus?: "NOT_LISTED" | "DRAFT" | "LIVE";
+  supplierId?: number;
 }) {
   const where: Prisma.ProductWhereInput = {};
   if (query.websiteStatus) where.websiteStatus = query.websiteStatus;
@@ -148,6 +150,7 @@ export async function listProducts(query: {
   }
   if (query.categoryId) where.category = { OR: [{ id: query.categoryId }, { parentId: query.categoryId }] };
   if (query.active !== undefined) where.isActive = query.active;
+  if (query.supplierId) where.supplierId = query.supplierId;
   // Website stock is the pooled number cached on ProductVariant.stock.
   if (query.lowStock) where.variants = { some: { isActive: true, stock: { lte: WEBSITE_LOW_STOCK } } };
 
@@ -160,6 +163,7 @@ export async function listProducts(query: {
       take: query.pageSize,
       include: {
         category: { select: { id: true, name: true } },
+        supplier: { select: { id: true, name: true } },
         images: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }], take: 1, select: { url: true, alt: true, variants: true } },
         variants: {
           select: { id: true, stock: true, isActive: true },
@@ -178,6 +182,7 @@ export async function listProducts(query: {
     price: p.price,
     mrp: p.mrp,
     category: p.category,
+    supplier: p.supplier,
     thumbnail: images[0] ?? null,
     variantCount: variants.length,
     // ProductVariant.stock is the pooled website quantity.

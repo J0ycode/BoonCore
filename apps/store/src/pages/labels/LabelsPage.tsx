@@ -9,6 +9,7 @@ import { fetchLocations, locationsQueryKey, type Location } from '../../lib/inve
 import {
   expandQuantities,
   fetchBillLabelLines,
+  fetchImportLabelLines,
   fetchLabelItems,
   fetchLabelLayout,
   labelLayoutQueryKey,
@@ -31,16 +32,18 @@ const canEditLayout = (user: StaffUser) => user.role === 'OWNER' || user.role ==
 const PREVIEW_SHEETS = 3
 const cellInput = 'w-20 rounded-md border border-line-strong bg-white px-2 py-1 text-sm tabular-nums'
 
-/** ?variants=1,2 (from a product) or ?bill=7 (from a verified purchase bill) prefill the sizes to print. */
+/** ?variants=1,2 (from a product), ?bill=7 (from a verified purchase bill) or ?import=3 (from a stock import) prefill the sizes to print. */
 function usePrefill(locationId: number | undefined) {
   const [params] = useSearchParams()
   const variantIds = (params.get('variants') ?? '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0)
   const billId = Number(params.get('bill')) || 0
+  const importId = Number(params.get('import')) || 0
   return useQuery({
-    queryKey: ['admin', 'labels', 'prefill', variantIds.join(','), billId, locationId],
+    queryKey: ['admin', 'labels', 'prefill', variantIds.join(','), billId, importId, locationId],
     enabled: locationId !== undefined,
     queryFn: async (): Promise<Line[]> => {
       if (billId) return (await fetchBillLabelLines(billId)).items.map(({ quantity, ...item }) => ({ item, quantity }))
+      if (importId) return (await fetchImportLabelLines(importId)).items.map(({ quantity, ...item }) => ({ item, quantity }))
       if (!variantIds.length) return []
       return (await fetchLabelItems(variantIds, locationId)).items.map((item) => ({ item, quantity: Math.max(1, item.stock) }))
     },

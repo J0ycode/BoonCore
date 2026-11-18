@@ -126,6 +126,17 @@ describe("pos", () => {
     expect(found.body.items[0]).toMatchObject({ variantId: v.a, quantity: 5 });
   });
 
+  it("adds a size at once by its SKU: any case, and with spaces or dashes ignored", async () => {
+    for (const q of ["pos-test-b", "POS-TEST-B", "POS TEST B", "postestb"]) {
+      const found = await agent.get("/api/admin/pos/products").query({ locationId: shopId, q }).expect(200);
+      expect(found.body.exactVariantId, q).toBe(v.b);
+      expect(found.body.items[0].variantId).toBe(v.b);
+    }
+    // A partial SKU is a search, not an exact hit.
+    const partial = await agent.get("/api/admin/pos/products").query({ locationId: shopId, q: "pos-test" }).expect(200);
+    expect(partial.body.exactVariantId).toBeNull();
+  });
+
   it("sells from the shop stock only, with a split payment and cash change", async () => {
     const res = await sale({
       lines: [

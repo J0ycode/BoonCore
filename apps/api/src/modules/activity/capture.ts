@@ -56,6 +56,7 @@ export const TEMPLATES: Record<string, Template> = {
   "POST /api/admin/store-products": { category: "products", summary: "{actor} created product {id} in the store system" },
   "PUT /api/admin/store-products/:id": { category: "products", summary: "{actor} edited sizes and prices of product {id}" },
   "POST /api/admin/store-products/send-to-website": { category: "products", summary: "{actor} sent products to the website" },
+  "POST /api/admin/stock-imports": { category: "stock", summary: "{actor} {detail}", failure: "{actor} could not import a stock sheet" },
   "PUT /api/admin/products/:id": { category: "products", summary: "{actor} edited website content of product {id}" },
   "PATCH /api/admin/products/:id/status": { category: "products", summary: "{actor} changed website status of product {id}" },
   "POST /api/admin/products/from-store/:id/accept": {
@@ -163,7 +164,7 @@ export const TEMPLATES: Record<string, Template> = {
 };
 
 /** Mutations that are logged elsewhere (webhook), are not state changes (quote, tracking), or are telemetry. */
-const SKIP_ROUTES = new Set(["/api/payments/cashfree/webhook", "/api/checkout/quote", "/api/track"]);
+const SKIP_ROUTES = new Set(["/api/payments/cashfree/webhook", "/api/checkout/quote", "/api/track", "/api/admin/stock-imports/preview"]);
 const SKIP_PREFIXES = ["/api/rum", "/api/payments"];
 const LOW_PRIORITY = /^\/api\/(cart|wishlist)/;
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);

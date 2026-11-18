@@ -43,6 +43,7 @@ import { posStockRouter, storeStockRouter } from "./modules/stock-requests/route
 import { labelsRouter } from "./modules/labels/routes.js";
 import { systemRouter } from "./modules/jobs/routes.js";
 import { storesRouter } from "./modules/stores/routes.js";
+import { stockImportsRouter } from "./modules/stock-imports/routes.js";
 import { storeProductsRouter } from "./modules/store-products/routes.js";
 
 export function createApp() {
@@ -62,6 +63,17 @@ export function createApp() {
   app.use("/api/payments", paymentsRouter);
   // Web-vitals beacons may arrive as text/plain; the router parses its own 2 KB body.
   app.use("/api/rum", rumRouter);
+  // Store "Import stock": up to 5,000 parsed sheet rows, more than the API-wide 1 MB. Mounted here so the larger
+  // body limit applies only after sign-in and the role check.
+  app.use(
+    "/api/admin/stock-imports",
+    cookieParser(),
+    requireStaff,
+    requireRole(...access.catalog),
+    invalidateOnWrite,
+    express.json({ limit: "8mb" }),
+    stockImportsRouter,
+  );
   app.use(express.json({ limit: "1mb" }));
   app.use(cookieParser());
 

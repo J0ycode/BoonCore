@@ -12,6 +12,7 @@ const nav: (ShellNavItem & { manage: boolean })[] = [
   { to: '/', label: 'Stock', icon: 'stock', end: true, manage: false },
   { to: '/low-stock', label: 'Low stock', icon: 'lowStock', manage: false },
   { to: '/products', label: 'Products', icon: 'products', manage: true },
+  { to: '/products/import', label: 'Import stock', icon: 'download', manage: true },
   { to: '/labels', label: 'Print labels', icon: 'receipt', manage: true },
   { to: '/movements', label: 'History', icon: 'history', manage: true },
   { to: '/locations', label: 'Locations', icon: 'location', manage: true },

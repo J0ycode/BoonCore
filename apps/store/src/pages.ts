@@ -4,6 +4,7 @@ import { lazyPage } from '@boon/ui'
 export const pages = {
   attendance: lazyPage(() => import('./pages/attendance/AttendancePage.tsx'), 'AttendancePage'),
   changePassword: lazyPage(() => import('./pages/account/ChangePasswordPage.tsx'), 'ChangePasswordPage'),
+  importStock: lazyPage(() => import('./pages/products/ImportStockPage.tsx'), 'ImportStockPage'),
   inventory: lazyPage(() => import('./pages/inventory/InventoryPage.tsx'), 'InventoryPage'),
   labelPrint: lazyPage(() => import('./pages/labels/LabelPrintPage.tsx'), 'LabelPrintPage'),
   labels: lazyPage(() => import('./pages/labels/LabelsPage.tsx'), 'LabelsPage'),
@@ -28,6 +29,7 @@ export const preloads: Record<string, () => unknown> = {
   '/': pages.inventory.preload,
   '/low-stock': pages.lowStock.preload,
   '/products': pages.products.preload,
+  '/products/import': pages.importStock.preload,
   '/labels': pages.labels.preload,
   '/transfers': pages.transfers.preload,
   '/transfers/return-request': pages.returnRequest.preload,

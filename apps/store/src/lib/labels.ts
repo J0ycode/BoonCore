@@ -48,6 +48,8 @@ export const searchLabelItems = (q: string, locationId?: number) =>
   request<{ items: LabelItem[]; exactVariantId: number | null }>('GET', `/labels/search?q=${encodeURIComponent(q)}${locationParam(locationId)}`)
 export const fetchLabelItems = (variantIds: number[], locationId?: number) =>
   request<{ items: LabelItem[] }>('GET', `/labels/items?variantIds=${variantIds.join(',')}${locationParam(locationId)}`)
+/** Sizes and new pieces from a stock import (store "Import stock"). */
+export const fetchImportLabelLines = (importId: number) => request<{ items: (LabelItem & { quantity: number })[] }>('GET', `/labels/stock-imports/${importId}`)
 export const fetchBillLabelLines = (billId: number) => request<{ items: (LabelItem & { quantity: number })[] }>('GET', `/labels/purchase-bills/${billId}`)
 export const regenerateBarcode = (variantId: number) => request<{ variantId: number; barcode: string }>('POST', `/labels/variants/${variantId}/barcode`)
 

@@ -64,6 +64,9 @@ model Product {
   mrp                Int
   categoryId         Int
   category           Category             @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  /// Usual dealer, a name only (no bill data). Set by the stock import only while empty, so it never overwrites one.
+  supplierId         Int?
+  supplier           Supplier?            @relation(fields: [supplierId], references: [id], onDelete: SetNull)
   variants           ProductVariant[]
   images             ProductImage[]
   collections        Collection[]
@@ -74,6 +77,7 @@ model Product {
   updatedAt          DateTime             @updatedAt
 
   @@index([categoryId])
+  @@index([supplierId])
   @@index([price])
   @@index([websiteStatus, isActive])
   /// Trigram indexes for shop search (migration 20261114160000_search).
@@ -242,6 +246,7 @@ model User {
   shopAccessRevoked     ShopAccessRequest[] @relation("ShopAccessRevokedBy")
   refundTasksCreated    RefundTask[]        @relation("RefundTaskCreatedBy")
   refundTasksDone       RefundTask[]        @relation("RefundTaskDoneBy")
+  stockImports          StockImport[]
   /// argon2 hash of the 4-6 digit attendance kiosk PIN. Set by a DEVELOPER on the Roles page; never returned.
   attendancePinHash     String?
 }
@@ -516,6 +521,7 @@ model Location {
   requestsIn     StockRequest[]      @relation("StockRequestTo")
   orderPicks     OrderPick[]
   accessRequests ShopAccessRequest[]
+  stockImports   StockImport[]
 }
 
 /// quantity >= 0 is enforced by the DB check constraint InventoryLevel_quantity_nonnegative.
@@ -1501,6 +1507,7 @@ model Supplier {
   updatedAt DateTime          @updatedAt
   bills     PurchaseBill[]
   itemMaps  SupplierItemMap[]
+  products  Product[]
 
   /// Trigram index for fuzzy dealer matching (migration 20261115170000_purchase_bills).
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
@@ -1712,4 +1719,34 @@ model OAuthLogin {
   createdAt      DateTime @default(now())
 
   @@index([expiresAt])
+}
+
+/// One "Import stock" run from the store app (opening stock / stock count from a sheet). `key` is the client's import
+/// id: a retry or double click with the same key resumes or returns this run instead of adding the stock twice.
+model StockImport {
+  id          Int       @id @default(autoincrement())
+  key         String    @unique
+  fileName    String
+  locationId  Int
+  location    Location  @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  /// SET = sheet qty is the count (level set to it), ADD = sheet qty added to the current level.
+  mode        String
+  /// RUNNING until the last batch commits, then DONE.
+  status      String    @default("RUNNING")
+  userId      Int?
+  user        User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  rowCount    Int
+  newProducts Int       @default(0)
+  newSizes    Int       @default(0)
+  matched     Int       @default(0)
+  pieces      Int       @default(0)
+  skipped     Int       @default(0)
+  /// Batches of the row groups committed so far; each batch commits with its own increment.
+  batchesDone Int       @default(0)
+  /// Per-row outcome: [{ row, name, size, outcome, productId, variantId, sku, barcode, ... }].
+  results     Json      @default("[]")
+  createdAt   DateTime  @default(now())
+  finishedAt  DateTime?
+
+  @@index([createdAt])
 }

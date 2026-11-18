@@ -8,7 +8,9 @@ import {
   categoriesQueryKey,
   fetchCategories,
   fetchProducts,
+  fetchProductSuppliers,
   productsQueryKey,
+  suppliersQueryKey,
   WEBSITE_STATUS_LABEL,
   type ProductListItem,
 } from '../../lib/products.ts'
@@ -27,12 +29,14 @@ export function ProductsPage() {
   const [params, setParams] = useSearchParams()
   const q = params.get('q') ?? ''
   const categoryId = Number(params.get('categoryId')) || undefined
+  const supplierId = Number(params.get('supplierId')) || undefined
   const archived = params.get('archived') === 'true'
   const page = Math.max(1, Number(params.get('page')) || 1)
 
-  const filters = { q: q || undefined, categoryId, active: !archived, page, pageSize: PAGE_SIZE }
+  const filters = { q: q || undefined, categoryId, supplierId, active: !archived, page, pageSize: PAGE_SIZE }
   const products = useQuery({ queryKey: [...productsQueryKey, filters], queryFn: () => fetchProducts(filters), placeholderData: keepPreviousData })
   const categories = useQuery({ queryKey: categoriesQueryKey, queryFn: fetchCategories, staleTime: 60_000 })
+  const suppliers = useQuery({ queryKey: suppliersQueryKey, queryFn: fetchProductSuppliers, staleTime: 60_000 })
   const [selected, setSelected] = useState<number[]>([])
   const [sending, setSending] = useState<SendItem[] | null>(null)
 
@@ -48,7 +52,7 @@ export function ProductsPage() {
   }, [settled, q, setParams])
 
   const data = products.data
-  const filtered = Boolean(q || categoryId)
+  const filtered = Boolean(q || categoryId || supplierId)
   const toggle = (id: number, on: boolean) => setSelected((s) => (on ? [...s, id] : s.filter((x) => x !== id)))
   const sendSelected = () =>
     setSending(
@@ -62,6 +66,7 @@ export function ProductsPage() {
       title="Products"
       subtitle="Create products with their sizes and prices here, then send stock to the website."
       primaryAction={<ButtonLink to="/products/new" variant="primary" icon="plus">Add product</ButtonLink>}
+      secondaryActions={<ButtonLink to="/products/import" variant="secondary" icon="download">Import stock</ButtonLink>}
     >
       <Card flush>
         <div className="border-b border-line p-4">
@@ -70,8 +75,8 @@ export function ProductsPage() {
             onSearch={setDraft}
             searchLabel="Search products"
             searchPlaceholder="Name, SKU or barcode"
-            activeFilters={(categoryId ? 1 : 0) + (archived ? 1 : 0)}
-            onClearFilters={() => update({ categoryId: undefined, archived: undefined })}
+            activeFilters={(categoryId ? 1 : 0) + (supplierId ? 1 : 0) + (archived ? 1 : 0)}
+            onClearFilters={() => update({ categoryId: undefined, supplierId: undefined, archived: undefined })}
             filters={
               <>
                 <label className="grid gap-1 text-sm sm:flex sm:items-center">
@@ -88,6 +93,15 @@ export function ProductsPage() {
                     ))}
                   </select>
                 </label>
+                {(suppliers.data?.length ?? 0) > 0 && (
+                  <label className="grid gap-1 text-sm sm:flex sm:items-center">
+                    <span className="font-medium sm:sr-only">Supplier</span>
+                    <select className={fieldClass} value={supplierId ?? ''} onChange={(e) => update({ supplierId: e.target.value || undefined })}>
+                      <option value="">All suppliers</option>
+                      {suppliers.data?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                    </select>
+                  </label>
+                )}
                 <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-9">
                   <input type="checkbox" checked={archived} onChange={(e) => update({ archived: e.target.checked ? 'true' : undefined })} />
                   Show archived
@@ -140,7 +154,16 @@ export function ProductsPage() {
                   </>
                 ),
               },
-              { id: 'category', header: 'Category', cell: (p) => p.category.name },
+              {
+                id: 'category',
+                header: 'Category',
+                cell: (p) => (
+                  <>
+                    {p.category.name}
+                    {p.supplier && <span className="block text-xs text-ink/60">{p.supplier.name}</span>}
+                  </>
+                ),
+              },
               {
                 id: 'price',
                 header: 'Price',

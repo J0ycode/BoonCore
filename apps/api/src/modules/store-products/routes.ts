@@ -47,6 +47,12 @@ storeProductsRouter.get("/categories", async (_req, res) => {
   res.json({ categories: await categoryTree() });
 });
 
+/** Suppliers named on products, for the list filter. Names only: purchase bill data stays owner/developer. */
+storeProductsRouter.get("/suppliers", async (_req, res) => {
+  const suppliers = await prisma.supplier.findMany({ where: { products: { some: {} } }, select: { id: true, name: true }, orderBy: { name: "asc" } });
+  res.json({ suppliers });
+});
+
 storeProductsRouter.post("/send-to-website", async (req, res) => {
   const result = await submitToWebsite(submitBody.parse(req.body), req.staff!.id);
   for (const id of result.submitted) await audit(req, { action: "website.submit", targetType: "product", targetId: id });

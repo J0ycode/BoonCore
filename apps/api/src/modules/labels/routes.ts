@@ -4,7 +4,7 @@ import { audit } from "../../lib/audit.js";
 import { requireRole } from "../../lib/auth.js";
 import { idParam } from "../../lib/validators.js";
 import { itemsQuery, labelLayout, searchQuery } from "./schema.js";
-import { billLabelLines, getLabelLayout, labelItems, regenerateBarcode, saveLabelLayout, searchLabelItems } from "./service.js";
+import { billLabelLines, importLabelLines, getLabelLayout, labelItems, regenerateBarcode, saveLabelLayout, searchLabelItems } from "./service.js";
 
 /** Barcode labels, mounted at /api/admin/labels for the catalog roles (see app.ts). Layout changes are owner/developer only. */
 export const labelsRouter = Router();
@@ -34,6 +34,11 @@ labelsRouter.get("/search", async (req, res) => {
 labelsRouter.get("/purchase-bills/:id", requireRole(...access.full), async (req, res) => {
   const { id } = idParam.parse(req.params);
   res.json(await billLabelLines(id));
+});
+
+labelsRouter.get("/stock-imports/:id", async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  res.json(await importLabelLines(id));
 });
 
 labelsRouter.post("/variants/:id/barcode", async (req, res) => {

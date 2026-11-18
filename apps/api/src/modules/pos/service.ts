@@ -155,6 +155,33 @@ const toHit = (v: HitVariant) => ({
   quantity: v.inventory[0]?.quantity ?? 0,
 });
 
+/**
+ * The size a scan or typed code means: an exact barcode, else an exact SKU (any case), else the one SKU that equals
+ * the code once spaces and dashes are ignored ("bb-001" = "BB 001"). Two SKUs that look the same that way never match.
+ */
+async function exactVariant(locationId: number, q: string): Promise<HitVariant | null> {
+  const sellable = { isActive: true, product: { isActive: true } } as const;
+  const direct = await prisma.productVariant.findMany({
+    where: { ...sellable, OR: [{ barcode: q }, { sku: { equals: q, mode: "insensitive" } }] },
+    include: hitInclude(locationId),
+    orderBy: { id: "asc" },
+    take: 5,
+  });
+  const byBarcode = direct.find((v) => v.barcode === q);
+  if (byBarcode) return byBarcode;
+  const bySku = direct.filter((v) => v.sku.toLowerCase() === q.toLowerCase());
+  if (bySku.length === 1) return bySku[0];
+  if (bySku.length > 1) return bySku.find((v) => v.sku === q) ?? null;
+  const key = q.toUpperCase().replace(/[\s-]/g, "");
+  if (key.length < 3) return null;
+  const loose = await prisma.$queryRaw<{ id: number }[]>`
+    SELECT v.id FROM "ProductVariant" v JOIN "Product" p ON p.id = v."productId"
+    WHERE v."isActive" AND p."isActive" AND regexp_replace(upper(v.sku), '[\\s-]', '', 'g') = ${key}
+    LIMIT 2`;
+  if (loose.length !== 1) return null;
+  return prisma.productVariant.findUnique({ where: { id: loose[0].id }, include: hitInclude(locationId) });
+}
+
 export async function searchProducts(locationId: number, q: string) {
   await requireShop(prisma, locationId);
   const variants = await prisma.productVariant.findMany({
@@ -171,9 +198,10 @@ export async function searchProducts(locationId: number, q: string) {
     orderBy: [{ product: { name: "asc" } }, { sortOrder: "asc" }],
     take: 30,
   });
-  const items = variants.map(toHit);
-  const exact = items.find((i) => i.barcode === q || i.sku.toLowerCase() === q.toLowerCase());
-  return { items, exactVariantId: exact?.variantId ?? null };
+  const exact = await exactVariant(locationId, q);
+  // The exact size comes first even when the name/SKU search had more than a page of other hits.
+  const items = (exact ? [exact, ...variants.filter((v) => v.id !== exact.id)] : variants).slice(0, 30).map(toHit);
+  return { items, exactVariantId: exact?.id ?? null };
 }
 
 export async function listFavourites(locationId: number) {

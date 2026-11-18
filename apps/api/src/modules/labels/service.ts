@@ -83,6 +83,19 @@ export async function billLabelLines(billId: number) {
   return { items: items.map((i) => ({ ...i, quantity: qty.get(i.variantId) ?? 0 })) };
 }
 
+/** Sizes and the pieces a stock import put on the shelf (new pieces only), to print their labels. */
+export async function importLabelLines(importId: number) {
+  const run = await prisma.stockImport.findUnique({ where: { id: importId }, select: { results: true } });
+  if (!run) throw new HttpError(404, "Import not found");
+  const rows = Array.isArray(run.results) ? (run.results as { variantId?: unknown; labels?: unknown }[]) : [];
+  const qty = new Map<number, number>();
+  for (const r of rows) {
+    if (typeof r.variantId === "number" && typeof r.labels === "number" && r.labels > 0) qty.set(r.variantId, (qty.get(r.variantId) ?? 0) + r.labels);
+  }
+  const { items } = await labelItems([...qty.keys()]);
+  return { items: items.map((i) => ({ ...i, quantity: qty.get(i.variantId) ?? 0 })) };
+}
+
 /** Swaps a size's barcode for a fresh generated one. Refused once the size has been sold (receipts carry the old code). */
 export async function regenerateBarcode(variantId: number) {
   return prisma.$transaction(async (tx) => {

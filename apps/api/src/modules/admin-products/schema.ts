@@ -23,6 +23,7 @@ export const listQuery = z.object({
   active: queryBool.optional(),
   lowStock: queryBool.optional(),
   websiteStatus: z.enum(["NOT_LISTED", "DRAFT", "LIVE"]).optional(),
+  supplierId: z.coerce.number().int().positive().optional(),
 });
 
 export const variantInput = z
