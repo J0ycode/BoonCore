@@ -144,6 +144,14 @@ describe("label layout and print data", () => {
     expect(res.body).toEqual({ layout, isDefault: false });
   });
 
+  it("lets OWNER reset the layout to the defaults and refuses STORE_STAFF", async () => {
+    await agents.owner.put("/api/admin/labels/layout").send({ ...DEFAULT_LABEL_LAYOUT, marginTop: 15 }).expect(200);
+    expect((await agents.storeStaff.delete("/api/admin/labels/layout")).status).toBe(403);
+    const res = await agents.owner.delete("/api/admin/labels/layout").expect(200);
+    expect(res.body).toEqual({ layout: DEFAULT_LABEL_LAYOUT, isDefault: true });
+    expect((await agents.storeStaff.get("/api/admin/labels/layout").expect(200)).body).toEqual({ layout: DEFAULT_LABEL_LAYOUT, isDefault: true });
+  });
+
   it("refuses STAFF on every label route", async () => {
     for (const path of ["/api/admin/labels/layout", "/api/admin/labels/search?q=p8lb", "/api/admin/labels/items?variantIds=1", "/api/admin/labels/purchase-bills/1"]) {
       expect((await agents.staff.get(path)).status).toBe(403);

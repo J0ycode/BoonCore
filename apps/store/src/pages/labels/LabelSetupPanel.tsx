@@ -50,6 +50,8 @@ export function LabelSetupPanel({
   saveError,
   onSave,
   onReset,
+  resetting,
+  onResetDefault,
   onAlignmentTest,
 }: {
   draft: LabelLayout
@@ -61,6 +63,8 @@ export function LabelSetupPanel({
   saveError: string | null
   onSave: () => void
   onReset: () => void
+  resetting: boolean
+  onResetDefault: () => void
   onAlignmentTest: () => void
 }) {
   const problem = layoutProblem(draft)
@@ -116,6 +120,7 @@ export function LabelSetupPanel({
           <>
             <Button variant="primary" onClick={onSave} disabled={!dirty || Boolean(problem)} loading={saving} loadingLabel="Saving…">Save setup</Button>
             <Button variant="plain" onClick={onReset} disabled={!dirty}>Undo changes</Button>
+            <Button variant="plain" onClick={onResetDefault} disabled={isDefault && !dirty} loading={resetting} loadingLabel="Resetting…">Reset to default</Button>
           </>
         )}
       </div>

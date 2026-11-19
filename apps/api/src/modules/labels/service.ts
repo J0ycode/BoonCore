@@ -23,6 +23,12 @@ export async function saveLabelLayout(layout: LabelLayout) {
   return { layout, isDefault: false };
 }
 
+/** Drops the saved layout so every till and print goes back to the 65-up defaults. */
+export async function resetLabelLayout() {
+  await prisma.setting.deleteMany({ where: { key: LABEL_LAYOUT_KEY } });
+  return { layout: DEFAULT_LABEL_LAYOUT, isDefault: true };
+}
+
 const labelSelect = (locationId?: number) =>
   ({
     id: true,

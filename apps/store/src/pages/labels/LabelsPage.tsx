@@ -18,6 +18,7 @@ import {
   layoutProblem,
   paginate,
   PRINT_JOB_KEY,
+  resetLabelLayout,
   saveLabelLayout,
   searchLabelItems,
   type LabelItem,
@@ -112,6 +113,13 @@ function LabelsWorkspace({
   const save = useMutation({
     mutationFn: () => saveLabelLayout(draft),
     onSuccess: (result) => queryClient.setQueryData(labelLayoutQueryKey, result),
+  })
+  const resetDefault = useMutation({
+    mutationFn: resetLabelLayout,
+    onSuccess: (result) => {
+      queryClient.setQueryData(labelLayoutQueryKey, result)
+      setDraft(result.layout)
+    },
   })
 
   const results = useQuery({
@@ -323,9 +331,13 @@ function LabelsWorkspace({
           isDefault={saved.isDefault}
           dirty={layoutDirty}
           saving={save.isPending}
-          saveError={save.error ? save.error.message : null}
+          saveError={save.error ? save.error.message : resetDefault.error ? resetDefault.error.message : null}
           onSave={() => save.mutate()}
           onReset={() => setDraft(saved.layout)}
+          resetting={resetDefault.isPending}
+          onResetDefault={() => {
+            if (window.confirm('Reset the label setup to the default 65-up A4 sheet (38.1 × 21.2 mm)? Your saved measurements will be removed.')) resetDefault.mutate()
+          }}
           onAlignmentTest={() => openPrint('alignment')}
         />
       </div>

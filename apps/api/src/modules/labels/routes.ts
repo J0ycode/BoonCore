@@ -4,7 +4,7 @@ import { audit } from "../../lib/audit.js";
 import { requireRole } from "../../lib/auth.js";
 import { idParam } from "../../lib/validators.js";
 import { itemsQuery, labelLayout, searchQuery } from "./schema.js";
-import { billLabelLines, importLabelLines, getLabelLayout, labelItems, regenerateBarcode, saveLabelLayout, searchLabelItems } from "./service.js";
+import { billLabelLines, importLabelLines, getLabelLayout, labelItems, regenerateBarcode, resetLabelLayout, saveLabelLayout, searchLabelItems } from "./service.js";
 
 /** Barcode labels, mounted at /api/admin/labels for the catalog roles (see app.ts). Layout changes are owner/developer only. */
 export const labelsRouter = Router();
@@ -16,6 +16,12 @@ labelsRouter.get("/layout", async (_req, res) => {
 labelsRouter.put("/layout", requireRole(...access.full), async (req, res) => {
   const result = await saveLabelLayout(labelLayout.parse(req.body));
   await audit(req, { action: "labels.layout", targetType: "setting", targetId: "labelLayout", fields: Object.keys(result.layout) });
+  res.json(result);
+});
+
+labelsRouter.delete("/layout", requireRole(...access.full), async (req, res) => {
+  const result = await resetLabelLayout();
+  await audit(req, { action: "labels.layout.reset", targetType: "setting", targetId: "labelLayout" });
   res.json(result);
 });
 

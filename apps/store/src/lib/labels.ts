@@ -42,6 +42,7 @@ export const PT_TO_MM = 25.4 / 72
 export const labelLayoutQueryKey = ['admin', 'labels', 'layout'] as const
 export const fetchLabelLayout = () => request<{ layout: LabelLayout; isDefault: boolean }>('GET', '/labels/layout')
 export const saveLabelLayout = (layout: LabelLayout) => request<{ layout: LabelLayout; isDefault: boolean }>('PUT', '/labels/layout', layout)
+export const resetLabelLayout = () => request<{ layout: LabelLayout; isDefault: boolean }>('DELETE', '/labels/layout')
 
 const locationParam = (locationId?: number) => (locationId ? `&locationId=${locationId}` : '')
 export const searchLabelItems = (q: string, locationId?: number) =>
