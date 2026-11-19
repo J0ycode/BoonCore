@@ -16,6 +16,7 @@ const SHEET_FIELDS: { key: NumberKey; label: string; unit: string; step: number 
   { key: 'padding', label: 'Inner padding', unit: 'mm', step: 0.1 },
   { key: 'barHeight', label: 'Bar height', unit: 'mm', step: 0.5 },
   { key: 'dpi', label: 'Printer resolution', unit: 'dpi', step: 1 },
+  { key: 'inkSpread', label: 'Ink spread (inkjet)', unit: 'mm', step: 0.01 },
 ]
 
 const FONT_FIELDS: { key: NumberKey; label: string }[] = [
@@ -110,7 +111,7 @@ export function LabelSetupPanel({
         </fieldset>
       </fieldset>
       <p className="mt-3 text-xs text-ink/60">
-        {draft.columns * draft.rows} labels per A4 sheet. Bars are snapped to whole printer dots at {draft.dpi} dpi.
+        {draft.columns * draft.rows} labels per A4 sheet. Bars are snapped to whole printer dots at {draft.dpi} dpi{draft.inkSpread > 0 ? ` and drawn ${draft.inkSpread} mm thinner for ink spread` : ''}.
       </p>
       {problem && <div className="mt-3"><Banner tone="warning" title="Does not fit">{problem}</Banner></div>}
       {saveError && <div className="mt-3"><Banner title="Could not save the setup">{saveError}</Banner></div>}

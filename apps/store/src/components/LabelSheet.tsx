@@ -15,13 +15,15 @@ function Barcode({ code, layout, sheetX, y, height, digitsMm }: { code: string; 
   const dot = 25.4 / layout.dpi
   const centred = (layout.labelWidth - modules.length * mw) / 2
   const x0 = Math.round((sheetX + centred) / dot) * dot - sheetX
+  // Inkjet ink spreads into the spaces, so bars are drawn narrower; never below half a module.
+  const shrink = Math.min(layout.inkSpread ?? 0, mw / 2)
   const guardExtra = symbology === 'EAN13' && layout.showDigits ? digitsMm * 0.5 : 0
   const textY = y + height + digitsMm * 0.95
   return (
     <g>
       <g shapeRendering="crispEdges" fill="#000">
         {barRuns(modules).map(([start, width]) => (
-          <rect key={start} x={x0 + start * mw} y={y} width={width * mw} height={height + (symbology === 'EAN13' && isEanGuardModule(start) ? guardExtra : 0)} />
+          <rect key={start} x={x0 + start * mw + shrink / 2} y={y} width={width * mw - shrink} height={height + (symbology === 'EAN13' && isEanGuardModule(start) ? guardExtra : 0)} />
         ))}
       </g>
       {layout.showDigits && (

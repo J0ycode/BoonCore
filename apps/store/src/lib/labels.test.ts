@@ -4,7 +4,7 @@ import { expandQuantities, labelsPerSheet, layoutProblem, paginate, slotPosition
 /** The API defaults (65-up A4). */
 const layout: LabelLayout = {
   columns: 5, rows: 13, labelWidth: 38.1, labelHeight: 21.2, marginTop: 10.7, marginLeft: 4.65, columnGap: 2.5, rowGap: 0,
-  padding: 1, dpi: 203, barHeight: 7, brandFontPt: 6, digitsFontPt: 5.5, nameFontPt: 5, mrpFontPt: 6.5,
+  padding: 1, dpi: 203, barHeight: 7, inkSpread: 0, brandFontPt: 6, digitsFontPt: 5.5, nameFontPt: 5, mrpFontPt: 6.5,
   showBrand: true, showBarcode: true, showDigits: true, showName: true, showMrp: true, showTaxNote: false,
 }
 

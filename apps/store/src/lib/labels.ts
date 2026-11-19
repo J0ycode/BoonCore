@@ -13,6 +13,7 @@ export type LabelLayout = {
   padding: number
   dpi: number
   barHeight: number
+  inkSpread: number
   brandFontPt: number
   digitsFontPt: number
   nameFontPt: number
