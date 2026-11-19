@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { Badge, Banner, Button, ButtonLink, Card, controlClass, ErrorState, LoadingState, Page, PageLayout, SaveBar, breakpoints, useIsBelow } from '@boon/ui'
+import { Badge, Banner, Button, ButtonLink, CameraScanButton, Card, controlClass, ErrorState, LoadingState, Page, PageLayout, SaveBar, breakpoints, useIsBelow } from '@boon/ui'
 import { DiscountBadge } from '../../components/DiscountBadge.tsx'
 import { LabelPreview } from '../../components/LabelPreview.tsx'
 import { fetchMe, meQueryKey } from '../../lib/api.ts'
@@ -525,7 +525,9 @@ function VariantsTable({
       discount: <DiscountBadge mrp={parseRupees(v.mrp)} price={parseRupees(v.price)} />,
       barcode: (
         <>
-          <input aria-label={`${n} barcode`} placeholder="Automatic" {...text('barcode')} />
+          <input aria-label={`${n} barcode`} placeholder="Automatic or scan" {...text('barcode')} />
+          {/* Supplier barcode already on the pack: scan it with the camera and keep it as ours. A USB scanner types into the box above. */}
+          <CameraScanButton size="sm" className="mt-1" label="Scan barcode" onScan={(code) => onChange(v.rowKey, { barcode: code.trim() })} />
           {v.id !== undefined && (
             <Button variant="plain" size="sm" className="mt-1" loading={regenerating === v.id} loadingLabel="Changing…" onClick={() => onRegenerate(v)}>
               New barcode

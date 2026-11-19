@@ -75,7 +75,7 @@ export function ReturnPanel({
     onPicks([...picks.filter((p) => p.orderItemId !== id), ...(qty > 0 ? [{ orderItemId: id, qty, condition: 'RESTOCK' as const }] : [])])
 
   return (
-    <section aria-labelledby="return-heading" className="rounded-xl border-2 border-tangerine bg-tangerine-50 p-3">
+    <section aria-labelledby="return-heading" className="shrink-0 rounded-xl border-2 border-tangerine bg-tangerine-50 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="return-heading" className="text-base font-semibold">
           Return / exchange{receipt ? ` · ${receipt.orderNo}` : ''}
@@ -132,7 +132,7 @@ export function ReturnPanel({
               {limited ? `Return or exchange by ${dayLabel(receipt.returnBy)}.` : `Staff could return this until ${dayLabel(receipt.returnBy)}; you have no limit.`}
             </p>
           )}
-          {!blocked && <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
+          {!blocked && <ul className="max-h-[min(36vh,18rem)] divide-y divide-line overflow-y-auto overscroll-contain rounded-lg border border-line bg-surface">
             {receipt.items.map((item) => {
               const left = remainingQty(item)
               const pick = pickFor(item.id)

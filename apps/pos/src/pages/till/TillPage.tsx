@@ -93,6 +93,7 @@ export function TillPage() {
   const counter = useCounterName()
   const [params, setParams] = useSearchParams()
   const scanRef = useRef<HTMLInputElement>(null)
+  const billRef = useRef<HTMLDivElement>(null)
   const phoneRef = useRef<HTMLInputElement>(null)
   const discountRef = useRef<HTMLInputElement>(null)
 
@@ -210,6 +211,8 @@ export function TillPage() {
     if (done) setDone(null)
     setLines((ls) => addHit(ls, hit).lines)
     setSelectedId(hit.variantId)
+    // In return mode the return panel sits above the bill; bring the new items into view.
+    if (returnMode) requestAnimationFrame(() => billRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
     setTerm('')
     setNotice(hit.quantity <= 0 ? `${hit.productName} (${hit.label}) shows no stock at this shop.` : null)
     focusScan()
@@ -451,7 +454,7 @@ export function TillPage() {
       />
 
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_minmax(300px,360px)] lg:grid-cols-[minmax(0,1fr)_minmax(360px,400px)] xl:grid-cols-[minmax(0,1fr)_460px]">
-        <div className="flex min-h-0 flex-col gap-3">
+        <div className="flex min-h-0 flex-col gap-3 md:overflow-y-auto md:pr-1">
           {showDayBanner && (
             <section aria-label="Opening float" className="rounded-lg border border-warning/30 bg-warning-bg px-3 py-2.5">
               <OpeningFloat
@@ -491,14 +494,16 @@ export function TillPage() {
           )}
           {!returnMode && lines.length < 4 && <QuickItems shopId={shop.id} onAdd={addItem} />}
           {returnMode && <p className="text-sm font-semibold">New items (exchange)</p>}
-          <BillGrid
-            lines={lines}
-            selected={selectedIndex}
-            onSelect={(i) => setSelectedId(lines[i]?.variantId ?? null)}
-            onQty={setQty}
-            onRemove={removeLine}
-            onEdit={(i) => openLineEdit('qty', i)}
-          />
+          <div ref={billRef} className={`flex flex-1 scroll-mt-2 flex-col ${returnMode ? 'min-h-72' : 'min-h-0'}`}>
+            <BillGrid
+              lines={lines}
+              selected={selectedIndex}
+              onSelect={(i) => setSelectedId(lines[i]?.variantId ?? null)}
+              onQty={setQty}
+              onRemove={removeLine}
+              onEdit={(i) => openLineEdit('qty', i)}
+            />
+          </div>
           {!returnMode && lines.length >= 4 && (
             <details className="rounded-xl border border-line bg-surface p-2">
               <summary className="min-h-11 cursor-pointer px-2 py-2 text-sm font-semibold">Quick items</summary>
