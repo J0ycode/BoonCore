@@ -47,6 +47,8 @@ export const router = createBrowserRouter([
           { path: 'purchase-bills', element: <P.purchaseBills /> },
           { path: 'purchase-bills/suppliers', element: <P.suppliers /> },
           { path: 'purchase-bills/:id', element: <P.purchaseBill /> },
+          // Adding products from a dealer bill reads the bill, so it is owner/developer like the bills themselves.
+          { path: 'products/add', element: <P.addProducts /> },
         ],
       },
       { path: 'attendance', element: <P.attendance /> },

@@ -189,7 +189,8 @@ export async function extractBill(billId: number) {
       discountPct: it.discountPct,
       taxPct: it.taxPct,
       amount: it.amount,
-      variantId: pick?.variantId ?? null,
+      // Never matched here: a matched line that is not received is posted when the bill is closed, so the product is
+      // only tied on "Add products" (which offers itemSuggestions) by the person counting the stock.
       cellConfidence: { ...it.confidence, ...(it.qty === null || !Number.isInteger(it.qty) ? { qty: 0 } : {}) },
     });
   }

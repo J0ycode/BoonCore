@@ -79,12 +79,14 @@ export async function searchLabelItems(q: string, locationId?: number) {
 export async function billLabelLines(billId: number) {
   const bill = await prisma.purchaseBill.findUnique({
     where: { id: billId },
-    select: { id: true, status: true, items: { where: { variantId: { not: null }, qty: { gt: 0 } }, select: { variantId: true, qty: true }, orderBy: { line: "asc" } } },
+    select: { id: true, status: true, items: { where: { variantId: { not: null }, qty: { gt: 0 } }, select: { variantId: true, qty: true, received: true }, orderBy: { line: "asc" } } },
   });
   if (!bill) throw new HttpError(404, "Purchase bill not found");
-  if (bill.status !== "VERIFIED") throw new HttpError(409, "Only a verified purchase bill can print labels");
+  if (bill.status === "DISCARDED") throw new HttpError(409, "A discarded purchase bill has no labels to print");
+  // An open bill prints what was already added to stock from it; a verified one prints every line.
+  const lines = bill.status === "VERIFIED" ? bill.items : bill.items.filter((i) => i.received);
   const qty = new Map<number, number>();
-  for (const i of bill.items) qty.set(i.variantId!, (qty.get(i.variantId!) ?? 0) + i.qty);
+  for (const i of lines) qty.set(i.variantId!, (qty.get(i.variantId!) ?? 0) + i.qty);
   const { items } = await labelItems([...qty.keys()]);
   return { items: items.map((i) => ({ ...i, quantity: qty.get(i.variantId) ?? 0 })) };
 }

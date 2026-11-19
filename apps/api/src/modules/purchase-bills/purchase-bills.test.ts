@@ -23,6 +23,9 @@ const GSTIN = "32AABCS1234F1Z0";
 type Agent = ReturnType<typeof request.agent>;
 const agents = {} as Record<keyof typeof users, Agent>;
 let mainId = 0;
+let categoryId = 0;
+/** The dealer's second bill: read, still open, used by the "Add products" tests. */
+let openBill = 0;
 const v = { jabla: 0, romper: 0, swaddle: 0 };
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
@@ -51,10 +54,10 @@ async function upload(agent: Agent, file: Buffer, name: string) {
 async function cleanup() {
   const bills = await prisma.purchaseBill.findMany({ where: { uploadedBy: { username: { startsWith: "p7pb-" } } }, select: { files: true, thumb: true } });
   await removeBillFiles(bills.flatMap((b) => [...filesOf(b.files), ...(b.thumb ? [{ key: b.thumb }] : [])]));
-  await prisma.stockMovement.deleteMany({ where: { variant: { product: { slug: SLUG } } } });
+  await prisma.stockMovement.deleteMany({ where: { variant: { product: { slug: { startsWith: "p7pb" } } } } });
   await prisma.purchaseBill.deleteMany({ where: { uploadedBy: { username: { startsWith: "p7pb-" } } } });
   await prisma.supplier.deleteMany({ where: { OR: [{ gstin: GSTIN }, { name: { startsWith: "p7pb" } }] } });
-  await prisma.product.deleteMany({ where: { slug: SLUG } });
+  await prisma.product.deleteMany({ where: { slug: { startsWith: "p7pb" } } });
   await prisma.user.deleteMany({ where: { username: { startsWith: "p7pb-" } } });
 }
 
@@ -68,7 +71,8 @@ beforeAll(async () => {
     agents[key] = request.agent(app);
     await agents[key].post("/api/admin/auth/login").send({ username: users[key], password }).expect(200);
   }
-  const category = await prisma.category.findFirstOrThrow();
+  const category = await prisma.category.findFirstOrThrow({ where: { parentId: null } });
+  categoryId = category.id;
   const product = await prisma.product.create({
     data: {
       name: "p7pb Cotton Jabla Set",
@@ -112,6 +116,8 @@ describe("purchase bills: access", () => {
       expect((await a.post("/api/admin/purchase-bills/1/verify")).status).toBe(403);
       expect((await a.put("/api/admin/purchase-bills/1").send({ items: [] })).status).toBe(403);
       expect((await a.post("/api/admin/purchase-bills/manual")).status).toBe(403);
+      expect((await a.post("/api/admin/purchase-bills/1/receive").send({ productId: 1, sizes: [{ variantId: 1, qty: 1 }] })).status).toBe(403);
+      expect((await a.post("/api/admin/purchase-bills/1/items/1/undo")).status).toBe(403);
     }
   });
 
@@ -208,14 +214,14 @@ describe("purchase bills: PDF extraction, verify and learning", () => {
     await agents.owner.post(`/api/admin/purchase-bills/${second}/discard`).send({ reason: "Duplicate upload" }).expect(200);
   });
 
-  it("refuses to verify until every line is matched", async () => {
+  it("refuses to close a bill nothing was added from", async () => {
     const res = await agents.owner.post(`/api/admin/purchase-bills/${first}/verify`);
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/Match every line/);
+    expect(res.body.error).toMatch(/Add at least one product/);
     expect(await prisma.purchaseBill.findUniqueOrThrow({ where: { id: first } })).toMatchObject({ status: "DRAFT" });
   });
 
-  it("verifies once: stock rises exactly once, chosen MRP/price update, and the dealer's mapping is learnt", async () => {
+  it("closes an older draft once: its matched lines post stock exactly once, chosen MRP/price update, the mapping is learnt", async () => {
     const { body } = await agents.owner.get(`/api/admin/purchase-bills/${first}`).expect(200);
     const match = [v.jabla, v.romper, v.swaddle];
     const items = body.bill.items.map((i: Record<string, unknown>, k: number) => ({
@@ -262,14 +268,19 @@ describe("purchase bills: PDF extraction, verify and learning", () => {
     expect(supplier.itemMaps.map((m) => m.variantId).sort()).toEqual([...match].sort());
   });
 
-  it("maps the next bill from the same dealer automatically", async () => {
+  it("suggests the dealer's learnt products on the next bill without tying the lines to them", async () => {
     const next = fixture("tally-tax-invoice.txt").replace("GBT/1045/26-27", "GBT/1102/26-27");
     const res = await upload(agents.owner, await pdfOf(next), "GBT-1102.pdf");
-    const { body } = await agents.owner.get(`/api/admin/purchase-bills/${res.body.bill.id}`).expect(200);
+    openBill = res.body.bill.id;
+    const { body } = await agents.owner.get(`/api/admin/purchase-bills/${openBill}`).expect(200);
     expect(body.bill.billNumber).toBe("GBT/1102/26-27");
     expect(body.bill.supplier.gstin).toBe(GSTIN);
-    expect(body.bill.items.map((i: { variantId: number }) => i.variantId)).toEqual([v.jabla, v.romper, v.swaddle]);
-    expect(body.bill.extracted.itemSuggestions["1"][0]).toMatchObject({ variantId: v.jabla, via: "supplier" });
+    expect(body.bill.items.map((i: { variantId: number; received: boolean }) => [i.variantId, i.received])).toEqual([[null, false], [null, false], [null, false]]);
+    expect(["1", "2", "3"].map((l) => body.bill.extracted.itemSuggestions[l][0])).toMatchObject([
+      { variantId: v.jabla, via: "supplier" },
+      { variantId: v.romper, via: "supplier" },
+      { variantId: v.swaddle, via: "supplier" },
+    ]);
     expect(await prisma.supplier.count({ where: { gstin: GSTIN } })).toBe(1);
   });
 
@@ -277,6 +288,106 @@ describe("purchase bills: PDF extraction, verify and learning", () => {
     const all = await agents.owner.get("/api/admin/purchase-bills?status=VERIFIED&q=GBT/1045").expect(200);
     expect(all.body.items.map((b: { id: number }) => b.id)).toEqual([first]);
     expect(all.body.items[0]).toMatchObject({ supplier: { name: "SRI GANESH BABY TRADERS" }, total: 526_900, itemCount: 3 });
+  });
+});
+
+describe("purchase bills: add products from an open bill", () => {
+  const receive = (id: number, body: object) => agents.owner.post(`/api/admin/purchase-bills/${id}/receive`).send(body);
+  const billMoves = (refId: number) => prisma.stockMovement.aggregate({ where: { refType: "PURCHASE_BILL", refId }, _sum: { delta: true }, _count: true });
+
+  it("refuses a bill without a location and a closed bill", async () => {
+    const draft = (await agents.owner.post("/api/admin/purchase-bills/manual").expect(201)).body.bill.id;
+    await agents.owner.put(`/api/admin/purchase-bills/${draft}`).send({ locationId: null }).expect(200);
+    const noPlace = await receive(draft, { productId: 1, sizes: [{ variantId: v.jabla, qty: 1 }] });
+    expect(noPlace.status).toBe(400);
+    expect(noPlace.body.error).toMatch(/store room or shop/);
+    const closed = await prisma.purchaseBill.findFirstOrThrow({ where: { status: "VERIFIED", uploadedBy: { username: users.owner } } });
+    const late = await receive(closed.id, { productId: 1, sizes: [{ variantId: v.jabla, qty: 1 }] });
+    expect(late.status).toBe(409);
+    expect(late.body.error).toMatch(/already verified/);
+  });
+
+  it("creates a new product from a bill: stock goes in once, labels print, and closing does not post it again", async () => {
+    const id = (await agents.owner.post("/api/admin/purchase-bills/manual").expect(201)).body.bill.id;
+    await agents.owner
+      .put(`/api/admin/purchase-bills/${id}`)
+      .send({ newSupplier: { name: "p7pb Add Traders" }, billNumber: "p7pb-add-1", billDate: "2026-11-18", locationId: mainId })
+      .expect(200);
+    const res = await receive(id, {
+      product: {
+        name: "p7pb Added Romper",
+        categoryId,
+        variants: [
+          { sku: "p7pb-add-s1", label: "0-3M", mrp: 50_000, price: 45_000, costPrice: 20_000 },
+          { sku: "p7pb-add-s2", label: "3-6M", mrp: 52_000, price: 47_000, costPrice: 21_000 },
+        ],
+      },
+      newSizes: [
+        { sku: "p7pb-add-s1", qty: 4, unitCost: 20_000 },
+        { sku: "p7pb-add-s2", qty: 2, unitCost: 21_000 },
+      ],
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.result).toMatchObject({ created: true, units: 6 });
+    const product = await prisma.product.findUniqueOrThrow({ where: { id: res.body.result.productId }, include: { variants: { orderBy: { sku: "asc" } }, supplier: true } });
+    expect(product.supplier?.name).toBe("p7pb Add Traders");
+    expect(product.variants.every((x) => x.barcode)).toBe(true);
+    const [s1, s2] = product.variants.map((x) => x.id);
+    expect([await levelOf(s1, mainId), await levelOf(s2, mainId)]).toEqual([4, 2]);
+    expect(res.body.bill.items.map((i: Record<string, unknown>) => [i.variantId, i.qty, i.unitCost, i.mrp, i.received])).toEqual([
+      [s1, 4, 20_000, 50_000, true],
+      [s2, 2, 21_000, 52_000, true],
+    ]);
+    expect(await prisma.auditLog.count({ where: { action: "purchase.bill_received", targetId: String(id) } })).toBe(1);
+
+    const labels = await agents.owner.get(`/api/admin/labels/purchase-bills/${id}`).expect(200);
+    expect(labels.body.items.map((i: { variantId: number; quantity: number }) => [i.variantId, i.quantity])).toEqual([[s1, 4], [s2, 2]]);
+    expect((await agents.owner.post(`/api/admin/purchase-bills/${id}/discard`).send({ reason: "mistake" })).status).toBe(409);
+
+    await agents.owner.post(`/api/admin/purchase-bills/${id}/verify`).expect(200);
+    expect([await levelOf(s1, mainId), await levelOf(s2, mainId)]).toEqual([4, 2]);
+    expect(await billMoves(id)).toMatchObject({ _count: 2, _sum: { delta: 6 } });
+    expect((await agents.owner.post(`/api/admin/purchase-bills/${id}/items/${res.body.bill.items[0].id}/undo`)).status).toBe(409);
+  });
+
+  it("restocks an existing product against a read line, adds a size, and undo takes both back out", async () => {
+    const product = await prisma.product.findUniqueOrThrow({ where: { slug: SLUG } });
+    const before = await levelOf(v.jabla, mainId);
+    const res = await receive(openBill, {
+      productId: product.id,
+      sizes: [
+        { variantId: v.jabla, qty: 5, unitCost: 15_500, mrp: 41_000, sellingPrice: 36_000, updateMrp: true, updatePrice: true, billLine: 1 },
+        { newSize: { sku: "p7pb-new-size", label: "6-12M", mrp: 50_000, price: 45_000 }, qty: 3 },
+      ],
+    });
+    expect(res.status).toBe(201);
+    type Line = { id: number; line: number; description: string; variantId: number | null; qty: number; unitCost: number; received: boolean };
+    const items = res.body.bill.items as Line[];
+    const read = items.find((i) => i.line === 1)!;
+    expect(read).toMatchObject({ variantId: v.jabla, qty: 5, unitCost: 15_500, received: true });
+    expect(read.description).not.toMatch(/p7pb/);
+    const added = items.find((i) => i.line === 4)!;
+    expect(added).toMatchObject({ qty: 3, received: true, description: "p7pb Cotton Jabla Set 6-12M" });
+    expect(items.filter((i) => i.line === 2 || i.line === 3).every((i) => !i.received && !i.variantId)).toBe(true);
+    expect(await levelOf(v.jabla, mainId)).toBe(before + 5);
+    expect(await levelOf(added.variantId!, mainId)).toBe(3);
+    expect(await prisma.productVariant.findUniqueOrThrow({ where: { id: v.jabla }, select: { mrp: true, price: true } })).toEqual({ mrp: 41_000, price: 36_000 });
+    expect((await agents.owner.post(`/api/admin/purchase-bills/${openBill}/extract`)).status).toBe(409);
+
+    const again = await receive(openBill, { productId: product.id, sizes: [{ variantId: v.jabla, qty: 1, billLine: 1 }] });
+    expect(again.status).toBe(409);
+    expect((await agents.owner.put(`/api/admin/purchase-bills/${openBill}`).send({ locationId: null })).status).toBe(409);
+
+    await agents.owner.post(`/api/admin/purchase-bills/${openBill}/items/${read.id}/undo`).expect(200);
+    const undone = await agents.owner.post(`/api/admin/purchase-bills/${openBill}/items/${added.id}/undo`).expect(200);
+    expect(await levelOf(v.jabla, mainId)).toBe(before);
+    expect(await levelOf(added.variantId!, mainId)).toBe(0);
+    expect(await billMoves(openBill)).toMatchObject({ _count: 4, _sum: { delta: 0 } });
+    const lines = undone.body.bill.items as Line[];
+    expect(lines.map((i) => [i.line, i.variantId, i.received])).toEqual([[1, null, false], [2, null, false], [3, null, false]]);
+    expect(await prisma.productVariant.count({ where: { id: added.variantId! } })).toBe(1);
+    expect((await agents.owner.post(`/api/admin/purchase-bills/${openBill}/items/${read.id}/undo`)).status).toBe(409);
+    expect(await prisma.auditLog.count({ where: { action: "purchase.bill_receive_undone", targetId: String(openBill) } })).toBe(2);
   });
 });
 
@@ -289,7 +400,7 @@ describe("purchase bills: suppliers", () => {
       .expect(200);
     expect((await agents.owner.post("/api/admin/purchase-bills/suppliers").send({ name: "p7pb Other", gstin: "29ABCDE9876P1ZF" })).status).toBe(409);
     expect((await agents.owner.post("/api/admin/purchase-bills/suppliers").send({ name: "p7pb Bad", gstin: "1234" })).status).toBe(400);
-    const list = await agents.owner.get("/api/admin/purchase-bills/suppliers?q=p7pb").expect(200);
+    const list = await agents.owner.get("/api/admin/purchase-bills/suppliers?q=p7pb Kidz").expect(200);
     expect(list.body.items).toEqual([expect.objectContaining({ name: "p7pb Kidz World Agencies", gstin: "29ABCDE9876P1ZF", bills: 0 })]);
   });
 });

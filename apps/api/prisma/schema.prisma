@@ -1650,6 +1650,8 @@ model PurchaseBillItem {
   updatePrice    Boolean         @default(false)
   /// Per-cell OCR confidence 0-100, e.g. { "qty": 54 }. Cells below 70 are highlighted in review.
   cellConfidence Json?
+  /// Stock for this line is on the shelf: posted by "Add products" on the open bill, or when the bill was closed.
+  received       Boolean         @default(false)
 
   @@index([billId, line])
   @@index([description(ops: raw("gin_trgm_ops"))], type: Gin, map: "PurchaseBillItem_description_trgm_idx")

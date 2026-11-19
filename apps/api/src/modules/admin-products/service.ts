@@ -92,7 +92,7 @@ function variantData(v: ProductInput["variants"][number]) {
 }
 
 /** Unique-constraint violations (SKU, barcode) become a readable 409 instead of a 500. */
-async function withConflicts<T>(run: () => Promise<T>): Promise<T> {
+export async function withConflicts<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (err) {
@@ -224,33 +224,42 @@ export async function listProducts(query: {
   return { items, total, page: query.page, pageSize: query.pageSize };
 }
 
+/** Creates the product inside the caller's transaction (also used by "Add products" on a purchase bill). Returns its id. */
+export async function createProductTx(tx: Tx, input: ProductInput): Promise<number> {
+  const categoryId = await resolveCategory(tx, input);
+  const collections = await checkCollections(tx, input.collectionIds ?? []);
+  const product = await tx.product.create({
+    data: {
+      name: input.name,
+      slug: await uniqueProductSlug(tx, input.name),
+      description: input.description ?? "",
+      gender: input.gender,
+      isActive: input.isActive,
+      ...(input.websiteReserve !== undefined ? { websiteReserve: input.websiteReserve } : {}),
+      categoryId,
+      ...headlinePrice(input.variants),
+      collections: { connect: collections },
+      variants: {
+        create: await Promise.all(
+          input.variants.map(async (v) => ({ ...variantData(v), barcode: v.barcode || (await nextBarcode(tx)), stock: 0 })),
+        ),
+      },
+    },
+    select: { id: true },
+  });
+  return product.id;
+}
+
+/** Adds one size to an existing product inside the caller's transaction. Empty barcode = the next in-store EAN-13. */
+export async function createVariantTx(tx: Tx, productId: number, v: ProductInput["variants"][number]) {
+  return tx.productVariant.create({
+    data: { ...variantData(v), barcode: v.barcode || (await nextBarcode(tx)), stock: 0, productId },
+    select: { id: true },
+  });
+}
+
 export async function createProduct(input: ProductInput) {
-  const id = await withConflicts(() =>
-    prisma.$transaction(async (tx) => {
-      const categoryId = await resolveCategory(tx, input);
-      const collections = await checkCollections(tx, input.collectionIds ?? []);
-      const product = await tx.product.create({
-        data: {
-          name: input.name,
-          slug: await uniqueProductSlug(tx, input.name),
-          description: input.description ?? "",
-          gender: input.gender,
-          isActive: input.isActive,
-          ...(input.websiteReserve !== undefined ? { websiteReserve: input.websiteReserve } : {}),
-          categoryId,
-          ...headlinePrice(input.variants),
-          collections: { connect: collections },
-          variants: {
-            create: await Promise.all(
-              input.variants.map(async (v) => ({ ...variantData(v), barcode: v.barcode || (await nextBarcode(tx)), stock: 0 })),
-            ),
-          },
-        },
-        select: { id: true },
-      });
-      return product.id;
-    }),
-  );
+  const id = await withConflicts(() => prisma.$transaction((tx) => createProductTx(tx, input)));
   return getProduct(id);
 }
 

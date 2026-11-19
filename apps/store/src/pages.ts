@@ -16,6 +16,7 @@ export const pages = {
   notifications: lazyPage(() => import('./pages/requests/NotificationsPage.tsx'), 'StoreNotificationsPage'),
   productEdit: lazyPage(() => import('./pages/products/ProductEditPage.tsx'), 'ProductEditPage'),
   products: lazyPage(() => import('./pages/products/ProductsPage.tsx'), 'ProductsPage'),
+  addProducts: lazyPage(() => import('./pages/products/AddProductsPage.tsx'), 'AddProductsPage'),
   purchaseBill: lazyPage(() => import('./pages/purchases/PurchaseBillPage.tsx'), 'PurchaseBillPage'),
   purchaseBills: lazyPage(() => import('./pages/purchases/PurchaseBillsPage.tsx'), 'PurchaseBillsPage'),
   returnRequest: lazyPage(() => import('./pages/requests/ReturnRequestPage.tsx'), 'ReturnRequestPage'),

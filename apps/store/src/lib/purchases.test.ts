@@ -1,41 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { StaffUser } from './api.ts'
-import {
-  canManagePurchases,
-  draftItems,
-  expectedAmount,
-  isLowConfidence,
-  lineAddsUp,
-  newDraftItem,
-  toItemInput,
-  totalsCheck,
-  uploadProblems,
-  verifyProblems,
-  type BillItem,
-} from './purchases.ts'
+import { canAddFrom, canManagePurchases, closeProblems, suggestSku, uploadProblems } from './purchases.ts'
 
 const user = (role: StaffUser['role']): StaffUser => ({ id: 1, name: 'x', username: 'x', role, canSendOtp: false, allowedLocationIds: null })
-
-const item = (over: Partial<BillItem> = {}): BillItem => ({
-  id: 1,
-  line: 1,
-  description: 'Cotton Jabla Set',
-  hsn: '61112000',
-  qty: 12,
-  unit: 'PCS',
-  unitCost: 15_000,
-  mrp: 35_000,
-  sellingPrice: 30_000,
-  discountPct: null,
-  taxPct: null,
-  amount: 180_000,
-  variantId: 7,
-  updateMrp: false,
-  updatePrice: false,
-  cellConfidence: { qty: 54, amount: 96 },
-  variant: { id: 7, sku: 'J-1', label: '0-3M', mrp: 35_000, price: 30_000, product: { id: 3, name: 'Jabla' } },
-  ...over,
-})
 
 describe('purchase bill helpers', () => {
   it('shows bills to owner and developer only', () => {
@@ -49,46 +16,32 @@ describe('purchase bill helpers', () => {
     expect(uploadProblems([{ name: 'big.pdf', size: 16 * 1024 * 1024, type: 'application/pdf' }])).toEqual(['big.pdf is larger than 15 MB.'])
   })
 
-  it('flags low-confidence cells only', () => {
-    expect(isLowConfidence(item(), 'qty')).toBe(true)
-    expect(isLowConfidence(item(), 'amount')).toBe(false)
-    expect(isLowConfidence(item({ cellConfidence: null }), 'qty')).toBe(false)
-  })
-
-  it('checks lines and totals with GST and discounts', () => {
-    expect(lineAddsUp({ qty: 20, unitCost: 52_000, discountPct: 0, taxPct: 12, amount: 1_164_800 })).toBe(true)
-    expect(lineAddsUp({ qty: 6, unitCost: 24_000, discountPct: 5, taxPct: null, amount: 136_800 })).toBe(true)
-    expect(lineAddsUp({ qty: 6, unitCost: 24_000, discountPct: null, taxPct: null, amount: 100_000 })).toBe(false)
-    expect(lineAddsUp({ qty: 6, unitCost: null, discountPct: null, taxPct: null, amount: 100_000 })).toBeNull()
-    expect(expectedAmount({ qty: 12, unitCost: 19_000, discountPct: 10, taxPct: 18 })).toBe(242_136)
-    expect(totalsCheck([{ amount: 180_000, qty: 12 }, { amount: 136_800, qty: 6 }], 316_850)).toEqual({ sum: 316_800, units: 18, diff: 50, ok: true })
-    expect(totalsCheck([{ amount: 180_000, qty: 12 }], 200_000).ok).toBe(false)
-    expect(totalsCheck([], null).ok).toBeNull()
-  })
-
-  it('round-trips draft rows and numbers new rows after the highest line', () => {
-    const rows = draftItems({ items: [item(), item({ id: 2, line: 4, variant: null, variantId: null })] })
-    expect(rows.map((r) => [r.key, r.variantName])).toEqual([['line-1', 'Jabla · 0-3M'], ['line-4', null]])
-    expect(newDraftItem(rows)).toMatchObject({ line: 5, key: 'line-5', qty: 1, variantId: null })
-    const sent = toItemInput(rows[0])
-    expect(sent).not.toHaveProperty('key')
-    expect(sent).not.toHaveProperty('variantName')
-    expect(sent).toMatchObject({ line: 1, qty: 12, cellConfidence: { qty: 54, amount: 96 } })
-  })
-
-  it('lists what blocks verifying', () => {
-    const ok = { supplierId: 1, billNumber: 'GBT/1', billDate: '2026-11-12', locationId: 1, items: [{ line: 1, variantId: 7, qty: 2, mrp: 100, sellingPrice: 90, updateMrp: true, updatePrice: true }] }
-    expect(verifyProblems(ok)).toEqual([])
-    expect(verifyProblems({ ...ok, supplierId: null, newSupplierName: 'New Dealer' })).toEqual([])
-    expect(
-      verifyProblems({ supplierId: null, billNumber: ' ', billDate: '', locationId: null, items: [{ line: 3, variantId: null, qty: 1, mrp: 100, sellingPrice: 150, updateMrp: true, updatePrice: true }] }),
-    ).toEqual([
+  it('lists what blocks closing a bill', () => {
+    const ok = { supplierId: 1, billNumber: 'GBT/1', billDate: '2026-11-12', locationId: 1, items: [{ received: true, variantId: 7 }, { received: false, variantId: null }] }
+    expect(closeProblems(ok)).toEqual([])
+    expect(closeProblems({ ...ok, supplierId: null, newSupplierName: 'New Dealer' })).toEqual([])
+    expect(closeProblems({ ...ok, items: [{ received: false, variantId: 7 }] })).toEqual([])
+    expect(closeProblems({ supplierId: null, billNumber: ' ', billDate: '', locationId: null, items: [{ received: false, variantId: null }] })).toEqual([
       'Pick the supplier.',
       'Enter the bill number.',
       'Enter the purchase date.',
       'Pick where the stock goes.',
-      'Match line 3 to a product.',
-      'Line 3: selling price cannot be above MRP.',
+      'Add at least one product from this bill.',
     ])
+  })
+
+  it('offers only read drafts with a location for adding products', () => {
+    const loc = { id: 1, name: 'Store room', code: 'MAIN' }
+    expect(canAddFrom({ status: 'DRAFT', extractStatus: 'DONE', location: loc })).toBe(true)
+    expect(canAddFrom({ status: 'DRAFT', extractStatus: 'FAILED', location: loc })).toBe(true)
+    expect(canAddFrom({ status: 'DRAFT', extractStatus: 'RUNNING', location: loc })).toBe(false)
+    expect(canAddFrom({ status: 'DRAFT', extractStatus: 'DONE', location: null })).toBe(false)
+    expect(canAddFrom({ status: 'VERIFIED', extractStatus: 'DONE', location: loc })).toBe(false)
+  })
+
+  it('suggests a SKU from the name and size', () => {
+    expect(suggestSku('Cotton Jabla Set', '0-3M')).toBe('COTJABSET-03M')
+    expect(suggestSku('  ', 'Free size')).toBe('ITEM-FREESIZE')
+    expect(suggestSku('Swaddle', '')).toBe('SWA')
   })
 })

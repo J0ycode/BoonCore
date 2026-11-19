@@ -33,7 +33,7 @@ const canEditLayout = (user: StaffUser) => user.role === 'OWNER' || user.role ==
 const PREVIEW_SHEETS = 3
 const cellInput = 'w-20 rounded-md border border-line-strong bg-surface px-2 py-1 text-sm tabular-nums'
 
-/** ?variants=1,2 (from a product), ?bill=7 (from a verified purchase bill) or ?import=3 (from a stock import) prefill the sizes to print. */
+/** ?variants=1,2 (from a product), ?bill=7 (a purchase bill: what is in stock from it) or ?import=3 (from a stock import) prefill the sizes to print. */
 function usePrefill(locationId: number | undefined) {
   const [params] = useSearchParams()
   const variantIds = (params.get('variants') ?? '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0)

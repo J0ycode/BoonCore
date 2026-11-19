@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { productBody, variantInput } from "../admin-products/schema.js";
 
 const paise = z.number().int().min(0).max(1_000_000_000);
 const optionalText = (max: number) =>
@@ -10,6 +11,7 @@ const optionalText = (max: number) =>
     .nullish();
 
 export const idParam = z.object({ id: z.coerce.number().int().positive() });
+export const itemParam = z.object({ id: z.coerce.number().int().positive(), itemId: z.coerce.number().int().positive() });
 export const fileParam = z.object({ id: z.coerce.number().int().positive(), index: z.coerce.number().int().min(0).max(20) });
 
 /** A multi-value query param: `?a=1,2` or `?a=1&a=2`. Empty means not filtered. */
@@ -134,10 +136,64 @@ export const billBody = z
     subtotal: paise.nullish(),
     tax: paise.nullish(),
     total: paise.nullish(),
-    items: z.array(billItemInput).max(300),
+    /** Omitted by the bill page (lines are added from "Add products"). When sent, replaces the lines not yet received. */
+    items: z.array(billItemInput).max(300).optional(),
   })
   .refine((b) => !(b.supplierId && b.newSupplier), { message: "Pick a supplier or add a new one, not both", path: ["supplierId"] })
-  .refine((b) => new Set(b.items.map((i) => i.line)).size === b.items.length, { message: "Line numbers must be unique", path: ["items"] });
+  .refine((b) => !b.items || new Set(b.items.map((i) => i.line)).size === b.items.length, { message: "Line numbers must be unique", path: ["items"] });
+
+const receivedQty = z.number().int().min(1).max(100_000);
+/** The bill's read line this entry fills in, so the dealer's wording and template learning stay linked. */
+const billLine = z.number().int().min(1).max(10_000).nullish();
+
+/** A size of the product being created, by its SKU in `product.variants`. MRP and price come from that size. */
+const newProductSize = z.object({ sku: z.string().trim().min(1).max(64), qty: receivedQty, unitCost: paise.nullish(), billLine });
+
+/** A size of an existing product (`variantId`) or one added now (`newSize`), with an optional MRP / price update. */
+const existingProductSize = z
+  .object({
+    variantId: z.number().int().positive().optional(),
+    newSize: variantInput.optional(),
+    qty: receivedQty,
+    unitCost: paise.nullish(),
+    mrp: paise.nullish(),
+    sellingPrice: paise.nullish(),
+    updateMrp: z.boolean().default(false),
+    updatePrice: z.boolean().default(false),
+    billLine,
+  })
+  .refine((s) => (s.variantId === undefined) !== (s.newSize === undefined), { message: "Pick a size or add a new one", path: ["variantId"] });
+
+/** "Add products" on an open bill: create a product (`product`) or restock one (`productId`), receiving each size now. */
+export const receiveBody = z
+  .object({
+    product: productBody.optional(),
+    productId: z.number().int().positive().optional(),
+    newSizes: z.array(newProductSize).max(100).default([]),
+    sizes: z.array(existingProductSize).max(100).default([]),
+  })
+  .refine((b) => (b.product === undefined) !== (b.productId === undefined), { message: "Create a product or pick an existing one", path: ["productId"] })
+  .refine((b) => (b.product ? b.newSizes.length > 0 && b.sizes.length === 0 : b.sizes.length > 0 && b.newSizes.length === 0), {
+    message: "Enter the quantity received for at least one size",
+    path: ["sizes"],
+  })
+  .refine(
+    (b) => {
+      const lines = [...b.newSizes, ...b.sizes].flatMap((s) => (s.billLine ? [s.billLine] : []));
+      return new Set(lines).size === lines.length;
+    },
+    { message: "Each line of the bill can be used once", path: ["sizes"] },
+  )
+  .refine((b) => new Set(b.newSizes.map((s) => s.sku.toUpperCase())).size === b.newSizes.length, { message: "Each size can be received once", path: ["newSizes"] })
+  .refine(
+    (b) => {
+      const ids = b.sizes.flatMap((s) => (s.variantId ? [s.variantId] : []));
+      return new Set(ids).size === ids.length;
+    },
+    { message: "Each size can be received once", path: ["sizes"] },
+  );
+
+export type ReceiveInput = z.infer<typeof receiveBody>;
 
 export const discardBody = z.object({ reason: z.string().trim().min(3).max(300) });
 

@@ -168,7 +168,7 @@ describe("label layout and print data", () => {
     expect(found.body.exactVariantId).toBe(v.id);
   });
 
-  it("only prefills from a verified purchase bill, and only for OWNER/DEVELOPER", async () => {
+  it("prefills from a purchase bill only for OWNER/DEVELOPER", async () => {
     expect((await agents.storeStaff.get("/api/admin/labels/purchase-bills/1")).status).toBe(403);
     expect((await agents.owner.get("/api/admin/labels/purchase-bills/999999999")).status).toBe(404);
   });

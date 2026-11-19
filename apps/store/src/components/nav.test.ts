@@ -24,6 +24,13 @@ describe('store menu', () => {
     expect(paths(storeTabs(sections))).toEqual(['/', '/low-stock', '/attendance'])
   })
 
+  it('offers Add products from a bill next to Purchase bills, to owners only', () => {
+    const more = (canPurchase: boolean) => paths(storeSections({ canManage: true, canPurchase }).find((s) => s.id === 'more')?.items ?? [])
+    expect(more(true)).toEqual(expect.arrayContaining(['/purchase-bills', '/products/add']))
+    expect(more(true).indexOf('/products/add')).toBe(more(true).indexOf('/purchase-bills') + 1)
+    expect(more(false)).not.toContain('/products/add')
+  })
+
   it('wires waiting-work badges to the badge endpoint keys', () => {
     const items = storeSections({ canManage: true, canPurchase: true }).flatMap((s) => s.items)
     const keys = Object.fromEntries(items.filter((i) => i.badgeKey).map((i) => [i.to, i.badgeKey]))

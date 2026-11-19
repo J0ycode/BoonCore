@@ -1,4 +1,5 @@
 import { ApiError, request, type StaffUser } from './api.ts'
+import type { ProductInput } from './products.ts'
 
 /** Purchase bills are owner/developer only; the API enforces the same rule (403 for STORE_STAFF and STAFF). */
 export const canManagePurchases = (user: StaffUser) => user.role === 'OWNER' || user.role === 'DEVELOPER'
@@ -60,6 +61,8 @@ export type BillItem = {
   updateMrp: boolean
   updatePrice: boolean
   cellConfidence: Partial<Record<CellField, number>> | null
+  /** In stock already: added from "Add products", or when the bill was closed. */
+  received: boolean
   variant: { id: number; sku: string; label: string; mrp: number; price: number; product: { id: number; name: string } } | null
 }
 
@@ -117,7 +120,6 @@ export type Bill = {
   folders: { id: number; name: string }[]
 }
 
-export type BillItemInput = Omit<BillItem, 'id' | 'variant'>
 export type BillInput = {
   supplierId: number | null
   newSupplier?: SupplierInput
@@ -127,7 +129,6 @@ export type BillInput = {
   subtotal: number | null
   tax: number | null
   total: number | null
-  items: BillItemInput[]
 }
 
 type Page<T> = { items: T[]; total: number; page: number; pageSize: number }
@@ -225,13 +226,6 @@ export const isReading = (s: ExtractStatus) => s === 'PENDING' || s === 'RUNNING
 
 export const STATUS_LABEL: Record<BillStatus, string> = { DRAFT: 'Draft', VERIFIED: 'Stock added', DISCARDED: 'Discarded' }
 
-/** Cells read with less confidence than this are highlighted for the owner to check (matches the API). */
-export const LOW_CONFIDENCE = 70
-export const isLowConfidence = (item: Pick<BillItem, 'cellConfidence'>, field: CellField) => {
-  const c = item.cellConfidence?.[field]
-  return c !== undefined && c < LOW_CONFIDENCE
-}
-
 export const ACCEPTED_BILL_TYPES = 'image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf'
 export const MAX_BILL_MB = 15
 export const MAX_BILL_FILES = 8
@@ -249,109 +243,54 @@ export function uploadProblems(files: { name: string; size: number; type: string
   return out
 }
 
-/** The editable copy of a draft line; amounts are paise. `key` is stable for React across edits and new rows. */
-export type DraftItem = BillItemInput & { key: string; variantName: string | null }
-
-export function draftItems(bill: Pick<Bill, 'items'>): DraftItem[] {
-  return bill.items.map((i) => ({
-    key: `line-${i.line}`,
-    line: i.line,
-    description: i.description,
-    hsn: i.hsn,
-    qty: i.qty,
-    unit: i.unit,
-    unitCost: i.unitCost,
-    mrp: i.mrp,
-    sellingPrice: i.sellingPrice,
-    discountPct: i.discountPct,
-    taxPct: i.taxPct,
-    amount: i.amount,
-    variantId: i.variantId,
-    updateMrp: i.updateMrp,
-    updatePrice: i.updatePrice,
-    cellConfidence: i.cellConfidence,
-    variantName: i.variant ? `${i.variant.product.name} · ${i.variant.label}` : null,
-  }))
-}
-
-/** A blank row with the next free line number. */
-export function newDraftItem(items: Pick<DraftItem, 'line'>[]): DraftItem {
-  const line = items.reduce((m, i) => Math.max(m, i.line), 0) + 1
-  return {
-    key: `line-${line}`,
-    line,
-    description: '',
-    hsn: null,
-    qty: 1,
-    unit: null,
-    unitCost: null,
-    mrp: null,
-    sellingPrice: null,
-    discountPct: null,
-    taxPct: null,
-    amount: null,
-    variantId: null,
-    updateMrp: false,
-    updatePrice: false,
-    cellConfidence: null,
-    variantName: null,
-  }
-}
-
-export function toItemInput(item: DraftItem): BillItemInput {
-  const { key, variantName, ...rest } = item
-  void key
-  void variantName
-  return rest
-}
-
-/** What a line should cost: qty x rate less discount, plus tax. Null without a rate. */
-export function expectedAmount(i: Pick<DraftItem, 'qty' | 'unitCost' | 'discountPct' | 'taxPct'>): number | null {
-  if (i.unitCost === null) return null
-  return Math.round(i.qty * i.unitCost * (1 - (i.discountPct ?? 0) / 100) * (1 + (i.taxPct ?? 0) / 100))
-}
-
-/** Whether a line's amount agrees with qty x rate (with or without tax), within 1.5% or ₹1. Null when not comparable. */
-export function lineAddsUp(i: Pick<DraftItem, 'qty' | 'unitCost' | 'discountPct' | 'taxPct' | 'amount'>): boolean | null {
-  if (i.unitCost === null || i.amount === null) return null
-  const base = i.qty * i.unitCost * (1 - (i.discountPct ?? 0) / 100)
-  const close = (x: number) => Math.abs(x - (i.amount as number)) <= Math.max(100, (i.amount as number) * 0.015)
-  return close(base) || close(base * (1 + (i.taxPct ?? 0) / 100))
-}
-
-/** Sum of line amounts against the bill total (1% or ₹2 tolerance for round-off). */
-export function totalsCheck(items: Pick<DraftItem, 'amount' | 'qty'>[], total: number | null) {
-  const sum = items.reduce((a, i) => a + (i.amount ?? 0), 0)
-  const units = items.reduce((a, i) => a + i.qty, 0)
-  const diff = total === null ? null : total - sum
-  const ok = diff === null ? null : Math.abs(diff) <= Math.max(200, (total ?? 0) * 0.01)
-  return { sum, units, diff, ok }
-}
-
-/** Why the draft cannot be verified yet; empty when it can. */
-export function verifyProblems(d: {
+/** Why the bill cannot be closed yet; empty when it can. Lines already in stock or matched count as added. */
+export function closeProblems(d: {
   supplierId: number | null
   newSupplierName?: string
   billNumber: string
   billDate: string
   locationId: number | null
-  items: Pick<DraftItem, 'line' | 'variantId' | 'qty' | 'mrp' | 'sellingPrice' | 'updateMrp' | 'updatePrice'>[]
+  items: Pick<BillItem, 'received' | 'variantId'>[]
 }): string[] {
   const out: string[] = []
   if (!d.supplierId && !d.newSupplierName?.trim()) out.push('Pick the supplier.')
   if (!d.billNumber.trim()) out.push('Enter the bill number.')
   if (!d.billDate) out.push('Enter the purchase date.')
   if (!d.locationId) out.push('Pick where the stock goes.')
-  if (d.items.length === 0) out.push('Add at least one item.')
-  const unmatched = d.items.filter((i) => !i.variantId).map((i) => i.line)
-  if (unmatched.length) out.push(`Match line ${unmatched.join(', ')} to a product.`)
-  for (const i of d.items) {
-    if (i.qty < 1) out.push(`Line ${i.line}: quantity must be at least 1.`)
-    if (i.updatePrice && i.sellingPrice === null) out.push(`Line ${i.line}: enter the selling price to update it.`)
-    if (i.updateMrp && i.mrp === null) out.push(`Line ${i.line}: enter the MRP to update it.`)
-    if (i.updateMrp && i.updatePrice && i.mrp !== null && i.sellingPrice !== null && i.sellingPrice > i.mrp) {
-      out.push(`Line ${i.line}: selling price cannot be above MRP.`)
-    }
-  }
+  if (!d.items.some((i) => i.received || i.variantId)) out.push('Add at least one product from this bill.')
   return out
+}
+
+/** Open bills that products can be added from: drafts that are read and say where the stock goes. */
+export const canAddFrom = (b: Pick<BillListItem, 'status' | 'extractStatus' | 'location'>) =>
+  b.status === 'DRAFT' && !isReading(b.extractStatus) && b.location !== null
+
+export type ReceiveSize = { qty: number; unitCost: number | null; billLine: number | null }
+/** "Add products": a new product with the received quantity per SKU, or an existing one per size (or a size added now). */
+export type ReceiveInput =
+  | { product: ProductInput; newSizes: (ReceiveSize & { sku: string })[] }
+  | {
+      productId: number
+      sizes: (ReceiveSize & {
+        variantId?: number
+        newSize?: ProductInput['variants'][number]
+        mrp: number | null
+        sellingPrice: number | null
+        updateMrp: boolean
+        updatePrice: boolean
+      })[]
+    }
+export type ReceiveResult = { productId: number; created: boolean; itemIds: number[]; units: number }
+
+export const receiveOnBill = (id: number, input: ReceiveInput) =>
+  request<{ result: ReceiveResult; bill: Bill }>('POST', `/purchase-bills/${id}/receive`, input)
+export const undoReceived = (id: number, itemId: number) =>
+  request<{ result: { itemId: number; productId: number | null; keptAsReadLine: boolean }; bill: Bill }>('POST', `/purchase-bills/${id}/items/${itemId}/undo`)
+
+/** A SKU to offer when the box is left empty: the first letters of the name's words and the size, e.g. COTJABSET-03M. */
+export function suggestSku(name: string, label: string): string {
+  const words = name.toUpperCase().match(/[A-Z0-9]+/g) ?? []
+  const base = words.slice(0, 3).map((w) => w.slice(0, 3)).join('')
+  const size = (label.toUpperCase().match(/[A-Z0-9]+/g) ?? []).join('').slice(0, 8)
+  return [base || 'ITEM', size].filter(Boolean).join('-').slice(0, 64)
 }
