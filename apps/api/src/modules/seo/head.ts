@@ -3,7 +3,7 @@ import { isProduction, publicShopUrl, shopIndexHtmlPath } from "../../lib/config
 
 export const SITE = "Boon Baby";
 export const DEFAULT_DESCRIPTION =
-  "Clothing, care and everyday essentials for babies and mums. Shop soft, safe baby clothing, accessories and maternity wear online at Boon Baby, India.";
+  "Your one-stop essential for your baby. Shop premium baby clothing, accessories, maternity wear and daily essentials at Boon Baby. Free delivery over ₹1,999.";
 
 export type PageMeta = {
   status: number;

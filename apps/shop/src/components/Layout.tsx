@@ -180,7 +180,7 @@ function Footer({ categories, chatUrl, social }: { categories: CategoryNode[]; c
       <div className="container-page grid gap-10 py-12 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr]">
         <div>
           <img src="/brand/wordmark.png" alt="Boon Baby" width={506} height={122} className="h-10 w-auto" />
-          <p className="mt-4 max-w-xs leading-relaxed">Clothing, care and everyday essentials for babies and mums.</p>
+          <p className="mt-4 max-w-xs leading-relaxed">Your one-stop essential for your baby.</p>
           {chatUrl && (
             <a
               href={chatUrl}

@@ -11,16 +11,14 @@ export function defaultPages() {
     {
       slug: "about-us",
       title: "About us",
-      seoDescription: "Boon Baby makes soft, safe clothing and everyday essentials for babies and mums across India.",
-      body: `Boon Baby is a home-grown store for babies, toddlers and mums.
+      seoDescription: "Boon Baby: your one-stop essential for your baby. Premium baby clothing, accessories, maternity wear and daily essentials.",
+      body: `At Boon Baby, we believe the first years deserve the softest start. **Your one-stop essential for your baby.**
 
-## What we stand for
+We're a home for everything little: premium baby clothing that feels gentle on delicate skin, accessories that make everyday moments a little more special, and maternity wear designed for comfort through every stage of the journey. From newborn must-haves to daily essentials, each piece in our collection is hand-picked for quality, comfort and charm.
 
-- **Gentle on skin.** We choose breathable cotton and soft fabrics that are kind to a baby's skin.
-- **Made for real days.** Easy snaps, roomy fits and wash-after-wash durability.
-- **Honest prices.** Every price is in rupees and includes GST.
+We know parenting is full of big decisions, so shopping for your little one should feel easy and joyful. Walk into any of our stores and our team will help you find the perfect fit, or shop online from home and enjoy free delivery on orders above ${free}.
 
-We sell online and in our stores, so you can shop whichever way suits your family.`,
+Boon Baby: made for tiny hands, little feet and the big love that surrounds them.`,
     },
     {
       slug: "contact",
