@@ -60,6 +60,92 @@ function NumberCell({ value, onChange, label, low, integer, max }: { value: numb
 
 type PickedVariant = { variantId: number; name: string; mrp: number; price: number }
 
+/** SKU for a product created straight from a bill line: short, upper case and unique enough to never clash in practice. */
+const autoSku = (line: number) => `PB-${Date.now().toString(36).toUpperCase()}-${line}`
+
+/**
+ * Finish a bill line on the row itself: take the best suggestion in one tap, or create the product from what the line
+ * already says (name, MRP, selling price) with a category and an optional supplier barcode. "Match" stays for searching.
+ */
+function InlineProduct({
+  item,
+  suggestion,
+  categoryId,
+  disabled,
+  onPicked,
+  onMatch,
+}: {
+  item: DraftItem
+  suggestion: ItemSuggestion | undefined
+  categoryId: string
+  disabled?: boolean
+  onPicked: (p: PickedVariant) => void
+  onMatch: () => void
+}) {
+  const queryClient = useQueryClient()
+  const categories = useQuery({ queryKey: categoriesQueryKey, queryFn: fetchCategories, staleTime: 300_000 })
+  const [category, setCategory] = useState('')
+  const [barcode, setBarcode] = useState('')
+  const chosen = category || categoryId
+  const name = item.description.trim()
+  const mrp = item.mrp
+  const price = item.sellingPrice ?? item.mrp
+  const create = useMutation({
+    mutationFn: () =>
+      createProduct({
+        name,
+        description: '',
+        gender: 'UNISEX',
+        isActive: true,
+        websiteReserve: DEFAULT_RESERVE,
+        categoryId: Number(chosen),
+        variants: [{ sku: autoSku(item.line), label: 'Free size', ageBand: null, mrp: mrp ?? 0, price: price ?? 0, barcode: barcode.trim() || null, isActive: true, sortOrder: 0 }],
+      }),
+    onSuccess: (product) => {
+      void queryClient.invalidateQueries({ queryKey: productsQueryKey })
+      const v = product.variants[0]
+      onPicked({ variantId: v.id, name: `${product.name} · ${v.label}`, mrp: v.mrp, price: v.price })
+    },
+  })
+  const problem =
+    name.length < 2 ? 'Type the item name first.'
+      : !chosen ? 'Pick a category.'
+        : mrp === null || price === null ? 'Enter MRP and selling price.'
+          : price > mrp ? 'Selling price is above MRP.'
+            : null
+  return (
+    <div className="grid min-w-56 gap-1.5">
+      <Badge tone="warning">Not matched</Badge>
+      {suggestion && (
+        <Button size="sm" disabled={disabled} onClick={() => onPicked({ variantId: suggestion.variantId, name: `${suggestion.name} · ${suggestion.label}`, mrp: suggestion.mrp, price: suggestion.price })}>
+          Use {suggestion.name} · {suggestion.label}
+        </Button>
+      )}
+      <select aria-label={`Line ${item.line} category for new product`} className={cellInput} value={chosen} disabled={disabled} onChange={(e) => setCategory(e.target.value)}>
+        <option value="">Category…</option>
+        {categories.data?.map((c) => (
+          <optgroup key={c.id} label={c.name}>
+            <option value={c.id}>{c.name}</option>
+            {c.children.map((sub) => <option key={sub.id} value={sub.id}>{c.name} › {sub.name}</option>)}
+          </optgroup>
+        ))}
+      </select>
+      <div className="flex gap-1">
+        <input aria-label={`Line ${item.line} barcode for new product`} placeholder="Barcode (auto)" className={cellInput} value={barcode} disabled={disabled} onChange={(e) => setBarcode(e.target.value)} maxLength={64} />
+        <CameraScanButton size="sm" label="Scan" onScan={(code) => setBarcode(code.trim())} />
+      </div>
+      <div className="flex flex-wrap items-center gap-1">
+        <Button size="sm" variant="primary" disabled={disabled || Boolean(problem)} loading={create.isPending} loadingLabel="Creating…" onClick={() => create.mutate()}>
+          Create product
+        </Button>
+        <Button size="sm" variant="plain" disabled={disabled} onClick={onMatch}>Search</Button>
+      </div>
+      {problem && <span className="text-xs text-ink/60">{problem}</span>}
+      {create.isError && <span role="alert" className="text-xs text-critical">{errorMessage(create.error, 'Could not create the product.')}</span>}
+    </div>
+  )
+}
+
 /** New product from a bill line, through the store's own product master (/store-products): one size to start with. */
 function NewProductForm({ item, onCreated }: { item: DraftItem; onCreated: (p: PickedVariant) => void }) {
   const queryClient = useQueryClient()
@@ -234,6 +320,10 @@ export function BillItemsEditor({
   disabled?: boolean
 }) {
   const [matching, setMatching] = useState<string | null>(null)
+  const [newCategory, setNewCategory] = useState('')
+  const categories = useQuery({ queryKey: categoriesQueryKey, queryFn: fetchCategories, staleTime: 300_000 })
+  const pick = (item: DraftItem, p: PickedVariant) =>
+    set(item.key, { variantId: p.variantId, variantName: p.name, mrp: item.mrp ?? (p.mrp || null), sellingPrice: item.sellingPrice ?? (p.price || null) })
   const set = (key: string, patch: Partial<DraftItem>) => onChange(items.map((i) => (i.key === key ? { ...i, ...patch, cellConfidence: confirm(i, patch) } : i)))
   const low = (i: DraftItem, f: CellField) => isLowConfidence(i, f)
   const target = items.find((i) => i.key === matching)
@@ -267,8 +357,21 @@ export function BillItemsEditor({
     ),
     product: (
       <>
-        {i.variantId ? <span className="block max-w-48 text-sm">{i.variantName ?? `Variant #${i.variantId}`}</span> : <Badge tone="warning">Not matched</Badge>}
-        <Button size="sm" variant="plain" disabled={disabled} onClick={() => setMatching(i.key)}>{i.variantId ? 'Change' : 'Match'}</Button>
+        {i.variantId ? (
+          <>
+            <span className="block max-w-48 text-sm">{i.variantName ?? `Variant #${i.variantId}`}</span>
+            <Button size="sm" variant="plain" disabled={disabled} onClick={() => setMatching(i.key)}>Change</Button>
+          </>
+        ) : (
+          <InlineProduct
+            item={i}
+            suggestion={suggestions[String(i.line)]?.[0]}
+            categoryId={newCategory}
+            disabled={disabled}
+            onPicked={(p) => pick(i, p)}
+            onMatch={() => setMatching(i.key)}
+          />
+        )}
       </>
     ),
     remove: (
@@ -280,6 +383,20 @@ export function BillItemsEditor({
 
   return (
     <div className="grid gap-3">
+      {items.some((i) => !i.variantId) && (
+        <label className="flex max-w-md flex-wrap items-center gap-2 text-sm">
+          <span className="font-medium">Category for new products</span>
+          <select className={`${cellInput} w-auto flex-1`} value={newCategory} disabled={disabled} onChange={(e) => setNewCategory(e.target.value)}>
+            <option value="">Pick per line</option>
+            {categories.data?.map((c) => (
+              <optgroup key={c.id} label={c.name}>
+                <option value={c.id}>{c.name}</option>
+                {c.children.map((sub) => <option key={sub.id} value={sub.id}>{c.name} › {sub.name}</option>)}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+      )}
       {phone ? (
         <ol aria-label="Bill items" className="grid gap-3">
           {items.map((i) => {
@@ -367,7 +484,7 @@ export function BillItemsEditor({
           suggestions={suggestions[String(target.line)] ?? []}
           onClose={() => setMatching(null)}
           onPick={(p) => {
-            set(target.key, { variantId: p.variantId, variantName: p.name, mrp: target.mrp ?? (p.mrp || null), sellingPrice: target.sellingPrice ?? (p.price || null) })
+            pick(target, p)
             setMatching(null)
           }}
         />
