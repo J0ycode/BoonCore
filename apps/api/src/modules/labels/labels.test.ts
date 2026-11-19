@@ -139,6 +139,8 @@ describe("label layout and print data", () => {
     expect((await agents.staff.put("/api/admin/labels/layout").send(layout)).status).toBe(403);
     expect((await agents.owner.put("/api/admin/labels/layout").send({ ...layout, columns: 6 })).status).toBe(400);
     expect((await agents.owner.put("/api/admin/labels/layout").send({ ...layout, extra: 1 })).status).toBe(400);
+    // Every line needs its own position.
+    expect((await agents.owner.put("/api/admin/labels/layout").send({ ...layout, lineOrder: ["brand", "brand", "barcode", "name", "mrp"] })).status).toBe(400);
     await agents.owner.put("/api/admin/labels/layout").send(layout).expect(200);
     const res = await agents.storeStaff.get("/api/admin/labels/layout").expect(200);
     expect(res.body).toEqual({ layout, isDefault: false });

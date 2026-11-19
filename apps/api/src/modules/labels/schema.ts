@@ -7,6 +7,9 @@ const A4 = { width: 210, height: 297 };
 const mm = (max: number) => z.number().min(0).max(max);
 const pt = z.number().min(3).max(24);
 
+/** The lines a label can carry, drawn top to bottom in the layout's `lineOrder`. */
+export const LABEL_LINES = ["brand", "sku", "barcode", "name", "mrp"] as const;
+
 /**
  * Every label sheet dimension, in millimetres (fonts in points). Defaults are a 65-up A4 sheet (5 x 13, 38.1 x 21.2 mm)
  * until the owner confirms the real measurements; they can be changed on the store "Label setup" panel.
@@ -30,12 +33,18 @@ export const labelLayout = z
     digitsFontPt: pt,
     nameFontPt: pt,
     mrpFontPt: pt,
+    skuFontPt: pt,
     showBrand: z.boolean(),
+    showSku: z.boolean(),
     showBarcode: z.boolean(),
     showDigits: z.boolean(),
     showName: z.boolean(),
     showMrp: z.boolean(),
     showTaxNote: z.boolean(),
+    lineOrder: z
+      .array(z.enum(LABEL_LINES))
+      .length(LABEL_LINES.length)
+      .refine((o) => new Set(o).size === LABEL_LINES.length, { message: "Each line needs its own position" }),
   })
   .strict()
   .refine((l) => l.marginLeft + l.columns * l.labelWidth + (l.columns - 1) * l.columnGap <= A4.width + 0.01, {
@@ -66,12 +75,15 @@ export const DEFAULT_LABEL_LAYOUT: LabelLayout = {
   digitsFontPt: 5.5,
   nameFontPt: 5,
   mrpFontPt: 6.5,
+  skuFontPt: 5.5,
   showBrand: false,
+  showSku: false,
   showBarcode: true,
   showDigits: true,
   showName: true,
   showMrp: true,
   showTaxNote: false,
+  lineOrder: ["brand", "sku", "barcode", "name", "mrp"],
 };
 
 const ids = z

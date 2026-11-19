@@ -1,6 +1,6 @@
 import { barRuns, encodeBarcode, isEanGuardModule, moduleWidthMm } from '../lib/barcodes.ts'
 import { formatPaise } from '../lib/format.ts'
-import { A4, charsPerLine, labelTitle, PT_TO_MM, slotPosition, labelsPerSheet, wrapText, type LabelItem, type LabelLayout, type PlacedLabel } from '../lib/labels.ts'
+import { A4, charsPerLine, labelTitle, PT_TO_MM, slotPosition, labelsPerSheet, wrapText, type LabelItem, type LabelLayout, type LabelLine, type PlacedLabel } from '../lib/labels.ts'
 
 const FONT = 'Arial, Helvetica, sans-serif'
 
@@ -43,43 +43,75 @@ function Barcode({ code, layout, sheetX, y, height, digitsMm }: { code: string; 
   )
 }
 
-/** One label, drawn top to bottom: BOON BABY, barcode with digits, name and size (2 lines max), MRP. */
+/** Squeezes text that would run past the label edge into the available width. */
+const fitWidth = (text: string, widthMm: number, fontPt: number) =>
+  text.length > charsPerLine(widthMm, fontPt) ? { textLength: widthMm, lengthAdjust: 'spacingAndGlyphs' as const } : {}
+
+/** One label: BOON BABY, SKU, barcode with digits, name and size (2 lines max) and MRP, top to bottom in `lineOrder`. */
 export function Label({ item, layout, sheetX }: { item: LabelItem; layout: LabelLayout; sheetX: number }) {
   const { padding: p, labelWidth: w, labelHeight: h } = layout
   const brandMm = layout.brandFontPt * PT_TO_MM
+  const skuMm = layout.skuFontPt * PT_TO_MM
   const digitsMm = layout.digitsFontPt * PT_TO_MM
   const nameMm = layout.nameFontPt * PT_TO_MM
   const mrpMm = layout.mrpFontPt * PT_TO_MM
   const nameLines = layout.showName ? wrapText(labelTitle(item), charsPerLine(w - 2 * p, layout.nameFontPt), 2) : []
   const mrpText = `MRP ${formatPaise(item.mrp)}${layout.showTaxNote ? ' (incl. of all taxes)' : ''}`
 
-  let y = p
-  const brandY = y + brandMm * 0.8
-  if (layout.showBrand) y += brandMm * 1.1
-  const below = nameLines.length * nameMm * 1.15 + (layout.showMrp ? mrpMm * 1.15 : 0)
+  const shown: Record<LabelLine, boolean> = {
+    brand: layout.showBrand,
+    sku: layout.showSku && Boolean(item.sku),
+    barcode: layout.showBarcode,
+    name: nameLines.length > 0,
+    mrp: layout.showMrp,
+  }
+  const lines = layout.lineOrder.filter((l) => shown[l])
+  // Text lines take what their font needs; the barcode gets the rest, up to the bar height set.
+  const textHeight: Record<Exclude<LabelLine, 'barcode'>, number> = {
+    brand: brandMm * 1.1,
+    sku: skuMm * 1.15,
+    name: nameLines.length * nameMm * 1.15,
+    mrp: mrpMm * 1.15,
+  }
+  const gap = brandMm * 0.1
   const digitsSpace = layout.showDigits ? digitsMm * 1.15 : 0
-  const barHeight = layout.showBarcode ? Math.max(2, Math.min(layout.barHeight, h - p - y - digitsSpace - below)) : 0
-  const barY = y + brandMm * 0.1
-  if (layout.showBarcode) y += barHeight + digitsSpace + brandMm * 0.1
-  const nameY = y + nameMm * 0.85
-  y += nameLines.length * nameMm * 1.15
-  const mrpY = y + mrpMm * 0.85
+  const others = lines.reduce((sum, l) => sum + (l === 'barcode' ? 0 : textHeight[l]), 0)
+  const barHeight = shown.barcode ? Math.max(2, Math.min(layout.barHeight, h - 2 * p - others - digitsSpace - gap)) : 0
+
+  let y = p
+  const parts = lines.map((line) => {
+    const top = y
+    if (line === 'barcode') {
+      y += gap + barHeight + digitsSpace
+      const barY = top + gap
+      return item.barcode ? (
+        <Barcode key={line} code={item.barcode} layout={layout} sheetX={sheetX} y={barY} height={barHeight} digitsMm={digitsMm} />
+      ) : (
+        <text key={line} x={w / 2} y={barY + barHeight / 2} fontSize={digitsMm} textAnchor="middle">No barcode</text>
+      )
+    }
+    y += textHeight[line]
+    if (line === 'brand') {
+      return <text key={line} x={w / 2} y={top + brandMm * 0.8} fontSize={brandMm} fontWeight={700} letterSpacing={brandMm * 0.12} textAnchor="middle">BOON BABY</text>
+    }
+    if (line === 'sku') {
+      return <text key={line} x={w / 2} y={top + skuMm * 0.85} fontSize={skuMm} fontWeight={600} textAnchor="middle" {...fitWidth(item.sku, w - 2 * p, layout.skuFontPt)}>{item.sku}</text>
+    }
+    if (line === 'name') {
+      return (
+        <g key={line}>
+          {nameLines.map((text, i) => (
+            <text key={i} x={w / 2} y={top + nameMm * 0.85 + i * nameMm * 1.15} fontSize={nameMm} textAnchor="middle">{text}</text>
+          ))}
+        </g>
+      )
+    }
+    return <text key={line} x={w / 2} y={top + mrpMm * 0.85} fontSize={mrpMm} fontWeight={700} textAnchor="middle">{mrpText}</text>
+  })
 
   return (
     <g fill="#000" fontFamily={FONT}>
-      {layout.showBrand && (
-        <text x={w / 2} y={brandY} fontSize={brandMm} fontWeight={700} letterSpacing={brandMm * 0.12} textAnchor="middle">BOON BABY</text>
-      )}
-      {layout.showBarcode &&
-        (item.barcode ? (
-          <Barcode code={item.barcode} layout={layout} sheetX={sheetX} y={barY} height={barHeight} digitsMm={digitsMm} />
-        ) : (
-          <text x={w / 2} y={barY + barHeight / 2} fontSize={digitsMm} textAnchor="middle">No barcode</text>
-        ))}
-      {nameLines.map((line, i) => (
-        <text key={i} x={w / 2} y={nameY + i * nameMm * 1.15} fontSize={nameMm} textAnchor="middle">{line}</text>
-      ))}
-      {layout.showMrp && <text x={w / 2} y={mrpY} fontSize={mrpMm} fontWeight={700} textAnchor="middle">{mrpText}</text>}
+      {parts}
     </g>
   )
 }

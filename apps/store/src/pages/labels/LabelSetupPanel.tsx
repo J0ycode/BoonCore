@@ -1,5 +1,5 @@
 import { Badge, Banner, Button, Card, Checkbox } from '@boon/ui'
-import { layoutProblem, type LabelLayout } from '../../lib/labels.ts'
+import { layoutProblem, type LabelLayout, type LabelLine } from '../../lib/labels.ts'
 
 type NumberKey = { [K in keyof LabelLayout]: LabelLayout[K] extends number ? K : never }[keyof LabelLayout]
 type FlagKey = { [K in keyof LabelLayout]: LabelLayout[K] extends boolean ? K : never }[keyof LabelLayout]
@@ -24,14 +24,19 @@ const FONT_FIELDS: { key: NumberKey; label: string }[] = [
   { key: 'digitsFontPt', label: 'Barcode digits' },
   { key: 'nameFontPt', label: 'Name and size' },
   { key: 'mrpFontPt', label: 'MRP' },
+  { key: 'skuFontPt', label: 'SKU' },
 ]
 
-const LINES: { key: FlagKey; label: string }[] = [
-  { key: 'showBrand', label: 'BOON BABY' },
-  { key: 'showBarcode', label: 'Barcode' },
-  { key: 'showDigits', label: 'Barcode digits' },
-  { key: 'showName', label: 'Name and size' },
-  { key: 'showMrp', label: 'MRP' },
+/** The lines a label can carry; each gets a position number in the layout's `lineOrder`. */
+const LINES: Record<LabelLine, { flag: FlagKey; label: string }> = {
+  brand: { flag: 'showBrand', label: 'BOON BABY' },
+  sku: { flag: 'showSku', label: 'SKU' },
+  barcode: { flag: 'showBarcode', label: 'Barcode' },
+  name: { flag: 'showName', label: 'Name and size' },
+  mrp: { flag: 'showMrp', label: 'MRP' },
+}
+const EXTRAS: { key: FlagKey; label: string }[] = [
+  { key: 'showDigits', label: 'Barcode digits under the bars' },
   { key: 'showTaxNote', label: '"incl. of all taxes" after MRP' },
 ]
 
@@ -69,6 +74,14 @@ export function LabelSetupPanel({
   onAlignmentTest: () => void
 }) {
   const problem = layoutProblem(draft)
+  // Picking a position swaps the line with the one that held it.
+  const moveLine = (line: LabelLine, to: number) => {
+    const order = [...draft.lineOrder]
+    const from = order.indexOf(line)
+    order[from] = order[to]
+    order[to] = line
+    onChange({ ...draft, lineOrder: order })
+  }
   const setNumber = (key: NumberKey, text: string) => onChange({ ...draft, [key]: text === '' ? 0 : Number(text) })
   return (
     <Card
@@ -104,7 +117,20 @@ export function LabelSetupPanel({
         <fieldset>
           <legend className="text-xs font-semibold">Lines on the label</legend>
           <div className="mt-1 space-y-1">
-            {LINES.map((l) => (
+            {draft.lineOrder.map((line, i) => (
+              <div key={line} className="flex items-center gap-2">
+                <select
+                  aria-label={`Position of ${LINES[line].label}`}
+                  className="rounded-md border border-line-strong bg-surface px-1 py-1 text-sm tabular-nums"
+                  value={i}
+                  onChange={(e) => moveLine(line, Number(e.target.value))}
+                >
+                  {draft.lineOrder.map((_, n) => <option key={n} value={n}>{n + 1}</option>)}
+                </select>
+                <Checkbox label={LINES[line].label} checked={draft[LINES[line].flag]} onChange={(e) => onChange({ ...draft, [LINES[line].flag]: e.target.checked })} />
+              </div>
+            ))}
+            {EXTRAS.map((l) => (
               <Checkbox key={l.key} label={l.label} checked={draft[l.key]} onChange={(e) => onChange({ ...draft, [l.key]: e.target.checked })} />
             ))}
           </div>

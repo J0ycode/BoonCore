@@ -1,6 +1,9 @@
 import { request } from './api.ts'
 
 /** Mirrors the API label layout (apps/api/src/modules/labels/schema.ts). Lengths in mm, fonts in pt. */
+/** Mirrors LABEL_LINES in the API: the lines a label can carry, drawn top to bottom in `lineOrder`. */
+export type LabelLine = 'brand' | 'sku' | 'barcode' | 'name' | 'mrp'
+
 export type LabelLayout = {
   columns: number
   rows: number
@@ -18,12 +21,15 @@ export type LabelLayout = {
   digitsFontPt: number
   nameFontPt: number
   mrpFontPt: number
+  skuFontPt: number
   showBrand: boolean
+  showSku: boolean
   showBarcode: boolean
   showDigits: boolean
   showName: boolean
   showMrp: boolean
   showTaxNote: boolean
+  lineOrder: LabelLine[]
 }
 
 export type LabelItem = {
