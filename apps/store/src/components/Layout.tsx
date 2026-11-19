@@ -12,6 +12,7 @@ const nav: (ShellNavItem & { manage: boolean })[] = [
   { to: '/', label: 'Stock', icon: 'stock', end: true, manage: false },
   { to: '/low-stock', label: 'Low stock', icon: 'lowStock', manage: false },
   { to: '/products', label: 'Products', icon: 'products', manage: true },
+  { to: '/products/add', label: 'Add product', icon: 'plus', manage: true },
   { to: '/products/import', label: 'Import stock', icon: 'download', manage: true },
   { to: '/labels', label: 'Print labels', icon: 'receipt', manage: true },
   { to: '/movements', label: 'History', icon: 'history', manage: true },
@@ -32,7 +33,6 @@ export function storeSections({ canManage, canPurchase }: { canManage: boolean; 
     ...(canManage ? [{ to: '/notifications', label: 'Notifications', icon: 'bell', badgeKey: 'notifications' } satisfies ShellNavItem] : []),
     // Dealer bills are owner/developer only (the API returns 403 to everyone else).
     ...(canPurchase ? [{ to: '/purchase-bills', label: 'Purchase bills', icon: 'receipt', badgeKey: 'purchaseBills' } satisfies ShellNavItem] : []),
-    ...(canPurchase ? [{ to: '/products/add', label: 'Add products from a bill', icon: 'plus' } satisfies ShellNavItem] : []),
     { to: '/attendance', label: 'Attendance', icon: 'check', badgeKey: 'attendance', badgeDot: true },
   ]
   return [

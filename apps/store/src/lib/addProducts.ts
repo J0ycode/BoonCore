@@ -1,15 +1,23 @@
+import { request } from './api.ts'
 import { parseRupees } from './format.ts'
-import type { AgeBand, Product } from './products.ts'
+import type { AgeBand, Product, ProductInput } from './products.ts'
 import { toInput, type FormState } from './productForm.ts'
-import { suggestSku, type BillItem, type ReceiveInput } from './purchases.ts'
 
-/** "Add products" on a purchase bill: the received quantities next to the product form, and the API body they become. */
+/** Add product (from Products): the received quantities next to the product form, and the API body they become. */
 
-const rupees = (paise: number | null) => (paise === null ? '' : String(paise / 100))
+const rupees = (paise: number) => String(paise / 100)
 
-/** What came in of one size on this bill, as typed. `billLine` ties it to a line read from the bill. */
-export type Receipt = { qty: string; cost: string; billLine: number | null }
-export const blankReceipt = (): Receipt => ({ qty: '', cost: '', billLine: null })
+/** A SKU to offer when the box is left empty: the first letters of the name's words and the size, e.g. COTJABSET-03M. */
+export function suggestSku(name: string, label: string): string {
+  const words = name.toUpperCase().match(/[A-Z0-9]+/g) ?? []
+  const base = words.slice(0, 3).map((w) => w.slice(0, 3)).join('')
+  const size = (label.toUpperCase().match(/[A-Z0-9]+/g) ?? []).join('').slice(0, 8)
+  return [base || 'ITEM', size].filter(Boolean).join('-').slice(0, 64)
+}
+
+/** What came in of one size, as typed. */
+export type Receipt = { qty: string; cost: string }
+export const blankReceipt = (): Receipt => ({ qty: '', cost: '' })
 
 /** A whole number of pieces (empty = 0), or null when it is not one. */
 export function parseQty(text: string): number | null {
@@ -18,14 +26,6 @@ export function parseQty(text: string): number | null {
   const n = Number(t)
   return Number.isInteger(n) && n >= 0 && n <= 100_000 ? n : null
 }
-
-/** The bill's figures for a read line, as form text. */
-export const lineFigures = (item: Pick<BillItem, 'qty' | 'unitCost' | 'mrp' | 'sellingPrice'>) => ({
-  qty: String(item.qty),
-  cost: rupees(item.unitCost),
-  mrp: rupees(item.mrp),
-  price: rupees(item.sellingPrice),
-})
 
 /** Gives each size without a SKU a suggested one, kept unique against `taken` and the other sizes. */
 export function fillSkus<T extends { sku: string; label: string }>(name: string, rows: T[], taken: string[] = []): T[] {
@@ -40,20 +40,60 @@ export function fillSkus<T extends { sku: string; label: string }>(name: string,
   })
 }
 
+type Target = { locationId: number; billId?: number }
+type ReceiveSize = { qty: number; unitCost: number | null }
+export type ReceiveInput = Target &
+  (
+    | { product: ProductInput; newSizes: (ReceiveSize & { sku: string })[] }
+    | {
+        productId: number
+        sizes: (ReceiveSize & {
+          variantId?: number
+          newSize?: ProductInput['variants'][number]
+          mrp: number | null
+          sellingPrice: number | null
+          updateMrp: boolean
+          updatePrice: boolean
+        })[]
+      }
+  )
+
+/** One size put in stock; `movementId` is what Undo takes. */
+export type ReceivedEntry = { movementId: number; variantId: number; label: string; qty: number }
+export type ReceiveResult = {
+  productId: number
+  created: boolean
+  location: { id: number; name: string }
+  billId: number | null
+  entries: ReceivedEntry[]
+  units: number
+}
+
+export const receiveStock = async (input: ReceiveInput) => (await request<{ result: ReceiveResult }>('POST', '/store-products/receive', input)).result
+export const undoReceipt = (movementId: number) =>
+  request<{ result: { movementId: number; productId: number; billLineRemoved: boolean } }>('POST', `/store-products/receive/${movementId}/undo`)
+
+/** Print labels for these sizes with these counts (the labels page reads ?variants= and ?qty=). */
+export const labelsLink = (entries: Pick<ReceivedEntry, 'variantId' | 'qty'>[]) => {
+  const qty = new Map<number, number>()
+  for (const e of entries) qty.set(e.variantId, (qty.get(e.variantId) ?? 0) + e.qty)
+  return `/labels?variants=${[...qty.keys()].join(',')}&qty=${[...qty.values()].join(',')}`
+}
+
 /** New product: the store product body (same checks as the product page) plus what came in per size. */
-export function newProductReceive(form: FormState, receipts: Record<string, Receipt>): ReceiveInput | string {
-  // A size's purchase price defaults to this bill's unit cost.
+export function newProductReceive(form: FormState, receipts: Record<string, Receipt>, withCost: boolean): Omit<Extract<ReceiveInput, { product: ProductInput }>, keyof Target> | string {
+  // A size's purchase price defaults to the unit cost typed for it.
   const variants = fillSkus(form.name, form.variants.map((v) => ({ ...v, cost: v.cost.trim() || (receipts[v.rowKey]?.cost.trim() ?? '') })))
-  const product = toInput({ ...form, variants }, true)
+  const product = toInput({ ...form, variants }, withCost)
   if (typeof product === 'string') return product
   const newSizes = []
   for (const [i, v] of variants.entries()) {
     const r = receipts[v.rowKey] ?? blankReceipt()
     const qty = parseQty(r.qty)
     if (qty === null) return `Size ${i + 1}: enter the quantity received as a whole number.`
-    const unitCost = r.cost.trim() ? parseRupees(r.cost) : null
-    if (r.cost.trim() && unitCost === null) return `Size ${i + 1}: enter the unit cost in rupees, or leave it empty.`
-    if (qty > 0) newSizes.push({ sku: v.sku.trim(), qty, unitCost, billLine: r.billLine })
+    const unitCost = withCost && r.cost.trim() ? parseRupees(r.cost) : null
+    if (withCost && r.cost.trim() && unitCost === null) return `Size ${i + 1}: enter the unit cost in rupees, or leave it empty.`
+    if (qty > 0) newSizes.push({ sku: v.sku.trim(), qty, unitCost })
   }
   if (!newSizes.length) return 'Enter the quantity received for at least one size.'
   return { product, newSizes }
@@ -70,7 +110,6 @@ export type RestockRow = {
   price: string
   updateMrp: boolean
   updatePrice: boolean
-  billLine: number | null
 }
 
 /** A size added to the existing product now. */
@@ -84,25 +123,30 @@ export type NewSizeRow = {
   price: string
   qty: string
   cost: string
-  billLine: number | null
 }
 
 export const restockRows = (product: Product): RestockRow[] =>
   product.variants
     .filter((v) => v.isActive)
-    .map((v) => ({ variantId: v.id, label: v.label, sku: v.sku, qty: '', cost: '', mrp: rupees(v.mrp), price: rupees(v.price), updateMrp: false, updatePrice: false, billLine: null }))
+    .map((v) => ({ variantId: v.id, label: v.label, sku: v.sku, qty: '', cost: '', mrp: rupees(v.mrp), price: rupees(v.price), updateMrp: false, updatePrice: false }))
 
-export const blankNewSize = (): NewSizeRow => ({ rowKey: crypto.randomUUID(), label: '', ageBand: '', sku: '', barcode: '', mrp: '', price: '', qty: '', cost: '', billLine: null })
+export const blankNewSize = (): NewSizeRow => ({ rowKey: crypto.randomUUID(), label: '', ageBand: '', sku: '', barcode: '', mrp: '', price: '', qty: '', cost: '' })
 
-/** Existing product: the sizes with a quantity, plus new sizes. */
-export function restockReceive(product: Product, rows: RestockRow[], added: NewSizeRow[]): ReceiveInput | string {
+/** Existing product: the sizes with a quantity, plus new sizes. Unit costs are sent only by those who may see costs. */
+export function restockReceive(
+  product: Product,
+  rows: RestockRow[],
+  added: NewSizeRow[],
+  withCost: boolean,
+): Omit<Extract<ReceiveInput, { productId: number }>, keyof Target> | string {
   const sizes: Extract<ReceiveInput, { productId: number }>['sizes'] = []
+  const costOf = (text: string) => (withCost && text.trim() ? parseRupees(text) : null)
+  const badCost = (text: string) => withCost && text.trim() !== '' && parseRupees(text) === null
   for (const r of rows) {
     const qty = parseQty(r.qty)
     if (qty === null) return `${r.label}: enter the quantity received as a whole number.`
     if (qty === 0) continue
-    const unitCost = r.cost.trim() ? parseRupees(r.cost) : null
-    if (r.cost.trim() && unitCost === null) return `${r.label}: enter the unit cost in rupees, or leave it empty.`
+    if (badCost(r.cost)) return `${r.label}: enter the unit cost in rupees, or leave it empty.`
     const mrp = r.mrp.trim() ? parseRupees(r.mrp) : null
     const price = r.price.trim() ? parseRupees(r.price) : null
     if (r.updateMrp && mrp === null) return `${r.label}: enter the new MRP in rupees.`
@@ -111,7 +155,7 @@ export function restockReceive(product: Product, rows: RestockRow[], added: NewS
     const finalMrp = r.updateMrp ? mrp : (current?.mrp ?? null)
     const finalPrice = r.updatePrice ? price : (current?.price ?? null)
     if (finalMrp !== null && finalPrice !== null && finalPrice > finalMrp) return `${r.label}: selling price cannot be above MRP.`
-    sizes.push({ variantId: r.variantId, qty, unitCost, mrp, sellingPrice: price, updateMrp: r.updateMrp, updatePrice: r.updatePrice, billLine: r.billLine })
+    sizes.push({ variantId: r.variantId, qty, unitCost: costOf(r.cost), mrp, sellingPrice: price, updateMrp: r.updateMrp, updatePrice: r.updatePrice })
   }
   const named = fillSkus(product.name, added, product.variants.map((v) => v.sku))
   for (const [i, n] of named.entries()) {
@@ -123,8 +167,8 @@ export function restockReceive(product: Product, rows: RestockRow[], added: NewS
     if (price > mrp) return `${row}: price cannot be above MRP.`
     const qty = parseQty(n.qty)
     if (!qty) return `${row}: enter the quantity received.`
-    const unitCost = n.cost.trim() ? parseRupees(n.cost) : null
-    if (n.cost.trim() && unitCost === null) return `${row}: enter the unit cost in rupees, or leave it empty.`
+    if (badCost(n.cost)) return `${row}: enter the unit cost in rupees, or leave it empty.`
+    const unitCost = costOf(n.cost)
     sizes.push({
       newSize: {
         sku: n.sku.trim(),
@@ -133,7 +177,7 @@ export function restockReceive(product: Product, rows: RestockRow[], added: NewS
         mrp,
         price,
         barcode: n.barcode.trim() || null,
-        costPrice: unitCost,
+        ...(withCost ? { costPrice: unitCost } : {}),
         isActive: true,
         sortOrder: product.variants.length + i,
       },
@@ -143,7 +187,6 @@ export function restockReceive(product: Product, rows: RestockRow[], added: NewS
       sellingPrice: null,
       updateMrp: false,
       updatePrice: false,
-      billLine: n.billLine,
     })
   }
   if (!sizes.length) return 'Enter the quantity received for at least one size.'

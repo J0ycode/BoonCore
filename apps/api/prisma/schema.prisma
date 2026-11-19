@@ -526,6 +526,7 @@ model Location {
   staff          StaffLocation[]
   attendance     Attendance[]
   purchaseBills  PurchaseBill[]
+  billItems      PurchaseBillItem[]
   requestsOut    StockRequest[]      @relation("StockRequestFrom")
   requestsIn     StockRequest[]      @relation("StockRequestTo")
   orderPicks     OrderPick[]
@@ -1650,10 +1651,16 @@ model PurchaseBillItem {
   updatePrice    Boolean         @default(false)
   /// Per-cell OCR confidence 0-100, e.g. { "qty": 54 }. Cells below 70 are highlighted in review.
   cellConfidence Json?
-  /// Stock for this line is on the shelf: posted by "Add products" on the open bill, or when the bill was closed.
+  /// Stock for this line is on the shelf: added from Products with this bill linked, or when an older bill was verified.
   received       Boolean         @default(false)
+  /// Where this line's stock went (chosen per entry on Add product; one bill can stock several locations).
+  locationId     Int?
+  location       Location?       @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  /// The RECEIVE movement that put this line in stock, so Undo can find the line again.
+  movementId     Int?            @unique
 
   @@index([billId, line])
+  @@index([locationId])
   @@index([description(ops: raw("gin_trgm_ops"))], type: Gin, map: "PurchaseBillItem_description_trgm_idx")
   @@index([variantId])
 }

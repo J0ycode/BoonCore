@@ -128,7 +128,7 @@ describe("a business day, role by role", () => {
     expect((await prisma.product.findUniqueOrThrow({ where: { id: productId } })).websiteStatus).toBe("NOT_LISTED");
   });
 
-  it("OWNER enters the dealer's bill by hand and verifies it; STAFF cannot open purchase bills", async () => {
+  it("OWNER files the dealer's bill and adds its stock from Products; STAFF cannot open purchase bills", async () => {
     expect((await as.staff.get("/api/admin/purchase-bills")).status).toBe(403);
     expect((await as.store.post("/api/admin/purchase-bills/manual")).status).toBe(403);
     const bill = (await as.owner.post("/api/admin/purchase-bills/manual").expect(201)).body.bill;
@@ -138,15 +138,21 @@ describe("a business day, role by role", () => {
         newSupplier: { name: supplierName, phone: "9847000001" },
         billNumber: "BDAY-INV-7",
         billDate: today,
-        locationId: mainId,
         total: 1_350_000,
-        items: [
-          { line: 1, description: "Muslin swaddle small", qty: 30, unitCost: 25_000, mrp: 59_900, sellingPrice: 50_000, amount: 750_000, variantId: size.a },
-          { line: 2, description: "Muslin swaddle large", qty: 20, unitCost: 30_000, mrp: 69_900, sellingPrice: 60_000, amount: 600_000, variantId: size.b },
-        ],
       })
       .expect(200);
-    await as.owner.post(`/api/admin/purchase-bills/${bill.id}/verify`).expect(200);
+    await as.owner
+      .post("/api/admin/store-products/receive")
+      .send({
+        locationId: mainId,
+        billId: bill.id,
+        productId,
+        sizes: [
+          { variantId: size.a, qty: 30, unitCost: 25_000 },
+          { variantId: size.b, qty: 20, unitCost: 30_000 },
+        ],
+      })
+      .expect(201);
     expect([await levelAt(size.a, mainId), await levelAt(size.b, mainId)]).toEqual([30, 20]);
   });
 

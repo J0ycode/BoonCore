@@ -1,5 +1,4 @@
 import { ApiError, request, type StaffUser } from './api.ts'
-import type { ProductInput } from './products.ts'
 
 /** Purchase bills are owner/developer only; the API enforces the same rule (403 for STORE_STAFF and STAFF). */
 export const canManagePurchases = (user: StaffUser) => user.role === 'OWNER' || user.role === 'DEVELOPER'
@@ -61,7 +60,7 @@ export type BillItem = {
   updateMrp: boolean
   updatePrice: boolean
   cellConfidence: Partial<Record<CellField, number>> | null
-  /** In stock already: added from "Add products", or when the bill was closed. */
+  /** In stock already: added from Add product with this bill linked, or when an older bill was verified. */
   received: boolean
   variant: { id: number; sku: string; label: string; mrp: number; price: number; product: { id: number; name: string } } | null
 }
@@ -125,7 +124,6 @@ export type BillInput = {
   newSupplier?: SupplierInput
   billNumber: string | null
   billDate: string | null
-  locationId: number | null
   subtotal: number | null
   tax: number | null
   total: number | null
@@ -153,9 +151,7 @@ export function uploadBill(files: File[]) {
 /** Starts an empty draft for a bill typed in by hand (no photo or PDF). */
 export const createManualBill = () => request<{ bill: { id: number } }>('POST', '/purchase-bills/manual')
 export const saveBill = async (id: number, input: BillInput) => (await request<{ bill: Bill }>('PUT', `/purchase-bills/${id}`, input)).bill
-export const verifyBill = async (id: number) => (await request<{ bill: Bill }>('POST', `/purchase-bills/${id}/verify`)).bill
 export const discardBill = async (id: number, reason: string) => (await request<{ bill: Bill }>('POST', `/purchase-bills/${id}/discard`, { reason })).bill
-export const rereadBill = (id: number) => request<{ ok: true }>('POST', `/purchase-bills/${id}/extract`)
 export const billFileUrl = (id: number, index: number) => `/api/admin/purchase-bills/${id}/files/${index}`
 /** First-page thumbnail (authed, privately cached). Only for bills with `hasThumb`. */
 export const billThumbUrl = (id: number) => `/api/admin/purchase-bills/${id}/thumb`
@@ -224,7 +220,7 @@ export const updateSupplier = (id: number, input: SupplierInput) => request<{ su
 /** True while the server is still reading the bill; the review screen polls until it is done. */
 export const isReading = (s: ExtractStatus) => s === 'PENDING' || s === 'RUNNING'
 
-export const STATUS_LABEL: Record<BillStatus, string> = { DRAFT: 'Draft', VERIFIED: 'Stock added', DISCARDED: 'Discarded' }
+export const STATUS_LABEL: Record<BillStatus, string> = { DRAFT: 'Saved', VERIFIED: 'Stock added', DISCARDED: 'Discarded' }
 
 export const ACCEPTED_BILL_TYPES = 'image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf'
 export const MAX_BILL_MB = 15
@@ -241,56 +237,4 @@ export function uploadProblems(files: { name: string; size: number; type: string
     else if (f.size > MAX_BILL_MB * 1024 * 1024) out.push(`${f.name} is larger than ${MAX_BILL_MB} MB.`)
   }
   return out
-}
-
-/** Why the bill cannot be closed yet; empty when it can. Lines already in stock or matched count as added. */
-export function closeProblems(d: {
-  supplierId: number | null
-  newSupplierName?: string
-  billNumber: string
-  billDate: string
-  locationId: number | null
-  items: Pick<BillItem, 'received' | 'variantId'>[]
-}): string[] {
-  const out: string[] = []
-  if (!d.supplierId && !d.newSupplierName?.trim()) out.push('Pick the supplier.')
-  if (!d.billNumber.trim()) out.push('Enter the bill number.')
-  if (!d.billDate) out.push('Enter the purchase date.')
-  if (!d.locationId) out.push('Pick where the stock goes.')
-  if (!d.items.some((i) => i.received || i.variantId)) out.push('Add at least one product from this bill.')
-  return out
-}
-
-/** Open bills that products can be added from: drafts that are read and say where the stock goes. */
-export const canAddFrom = (b: Pick<BillListItem, 'status' | 'extractStatus' | 'location'>) =>
-  b.status === 'DRAFT' && !isReading(b.extractStatus) && b.location !== null
-
-export type ReceiveSize = { qty: number; unitCost: number | null; billLine: number | null }
-/** "Add products": a new product with the received quantity per SKU, or an existing one per size (or a size added now). */
-export type ReceiveInput =
-  | { product: ProductInput; newSizes: (ReceiveSize & { sku: string })[] }
-  | {
-      productId: number
-      sizes: (ReceiveSize & {
-        variantId?: number
-        newSize?: ProductInput['variants'][number]
-        mrp: number | null
-        sellingPrice: number | null
-        updateMrp: boolean
-        updatePrice: boolean
-      })[]
-    }
-export type ReceiveResult = { productId: number; created: boolean; itemIds: number[]; units: number }
-
-export const receiveOnBill = (id: number, input: ReceiveInput) =>
-  request<{ result: ReceiveResult; bill: Bill }>('POST', `/purchase-bills/${id}/receive`, input)
-export const undoReceived = (id: number, itemId: number) =>
-  request<{ result: { itemId: number; productId: number | null; keptAsReadLine: boolean }; bill: Bill }>('POST', `/purchase-bills/${id}/items/${itemId}/undo`)
-
-/** A SKU to offer when the box is left empty: the first letters of the name's words and the size, e.g. COTJABSET-03M. */
-export function suggestSku(name: string, label: string): string {
-  const words = name.toUpperCase().match(/[A-Z0-9]+/g) ?? []
-  const base = words.slice(0, 3).map((w) => w.slice(0, 3)).join('')
-  const size = (label.toUpperCase().match(/[A-Z0-9]+/g) ?? []).join('').slice(0, 8)
-  return [base || 'ITEM', size].filter(Boolean).join('-').slice(0, 64)
 }

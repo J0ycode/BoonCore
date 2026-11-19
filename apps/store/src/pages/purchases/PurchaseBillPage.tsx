@@ -1,27 +1,24 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams } from 'react-router'
 import { Banner, Button, ButtonLink, Card, Dialog, ErrorState, Field, FieldGroup, Input, LoadingState, Page, Select, Spinner, Textarea, ResponsiveTable, StickyActionBar } from '@boon/ui'
 import { formatDateTime, formatPaise, parseRupees } from '../../lib/format.ts'
 import {
   billQueryKey,
-  closeProblems,
   discardBill,
   fetchBill,
   fetchSuppliers,
   isReading,
   purchasesQueryKey,
-  rereadBill,
   saveBill,
   suppliersQueryKey,
-  verifyBill,
   type Bill,
   type SupplierInput,
 } from '../../lib/purchases.ts'
 import { BillDeleteDialog, useCanDelete } from '../../components/StoreDeleteDialogs.tsx'
-import { errorMessage, useLocations } from '../inventory/shared.tsx'
+import { errorMessage } from '../inventory/shared.tsx'
 import { BillFiling } from './BillFiling.tsx'
-import { BillPreview, ProductLines, productLines } from './BillParts.tsx'
+import { BillPreview } from './BillParts.tsx'
 import { BillStatusBadge } from './PurchaseBillsPage.tsx'
 
 const NEW_SUPPLIER = 'new'
@@ -35,51 +32,28 @@ function BillViewer({ bill }: { bill: Bill }) {
   )
 }
 
-/** The open bill's details. Products are added on their own page; this closes the bill. Keyed by bill id + read state. */
+/** The bill's details: a filed copy with supplier, number, date and totals. Stock is added from Products. */
 function DraftForm({ bill }: { bill: Bill }) {
   const queryClient = useQueryClient()
-  const locations = useLocations()
   const suppliers = useQuery({ queryKey: suppliersQueryKey, queryFn: () => fetchSuppliers() })
-  const parsedSupplier = bill.extracted?.parsed?.supplier
-  const [supplierChoice, setSupplierChoice] = useState(bill.supplierId ? String(bill.supplierId) : parsedSupplier?.name ? NEW_SUPPLIER : '')
-  const [newSupplier, setNewSupplier] = useState<SupplierInput>({
-    name: parsedSupplier?.name ?? '',
-    gstin: parsedSupplier?.gstin ?? null,
-    phone: parsedSupplier?.phone ?? null,
-    email: parsedSupplier?.email ?? null,
-    address: parsedSupplier?.address ?? null,
-    notes: null,
-  })
-  const [billNumber, setBillNumber] = useState(bill.billNumber ?? bill.extracted?.duplicateOf?.billNumber ?? '')
+  const [supplierChoice, setSupplierChoice] = useState(bill.supplierId ? String(bill.supplierId) : '')
+  const [newSupplier, setNewSupplier] = useState<SupplierInput>({ name: '', gstin: null, phone: null, email: null, address: null, notes: null })
+  const [billNumber, setBillNumber] = useState(bill.billNumber ?? '')
   const [billDate, setBillDate] = useState(bill.billDate?.slice(0, 10) ?? '')
-  const [locationId, setLocationId] = useState(bill.locationId ? String(bill.locationId) : '')
   const [total, setTotal] = useState(rupees(bill.total))
   const [tax, setTax] = useState(rupees(bill.tax))
-  const [confirming, setConfirming] = useState(false)
   const [discarding, setDiscarding] = useState(false)
   const [reason, setReason] = useState('')
 
   const isNew = supplierChoice === NEW_SUPPLIER
-  const totalP = total.trim() ? parseRupees(total) : null
-  const navigate = useNavigate()
-  const problems = closeProblems({
-    supplierId: isNew ? null : Number(supplierChoice) || null,
-    newSupplierName: isNew ? newSupplier.name : undefined,
-    billNumber,
-    billDate,
-    locationId: Number(locationId) || null,
-    items: bill.items,
-  })
-
   const input = () => ({
     supplierId: isNew ? null : Number(supplierChoice) || null,
     ...(isNew && newSupplier.name.trim() ? { newSupplier: { ...newSupplier, name: newSupplier.name.trim() } } : {}),
     billNumber: billNumber.trim() || null,
     billDate: billDate || null,
-    locationId: Number(locationId) || null,
     subtotal: bill.subtotal,
     tax: tax.trim() ? parseRupees(tax) : null,
-    total: totalP,
+    total: total.trim() ? parseRupees(total) : null,
   })
   const done = (next: Bill) => {
     // A supplier created inline on save is picked from now on, so a retry never creates it twice.
@@ -88,72 +62,26 @@ function DraftForm({ bill }: { bill: Bill }) {
     void queryClient.invalidateQueries({ queryKey: purchasesQueryKey })
   }
   const save = useMutation({ mutationFn: () => saveBill(bill.id, input()), onSuccess: done })
-  const verify = useMutation({
-    mutationFn: async () => {
-      done(await saveBill(bill.id, input()))
-      return verifyBill(bill.id)
-    },
-    onSuccess: (next) => {
-      setConfirming(false)
-      done(next)
-    },
-  })
-  // Saved first, so the Add products page picks up the supplier, number and location as entered here.
-  const addProducts = useMutation({
-    mutationFn: () => saveBill(bill.id, input()),
-    onSuccess: (next) => {
-      done(next)
-      navigate(`/products/add?bill=${bill.id}`)
-    },
-  })
   const discard = useMutation({ mutationFn: () => discardBill(bill.id, reason.trim()), onSuccess: (next) => { setDiscarding(false); done(next) } })
-  const reread = useMutation({ mutationFn: () => rereadBill(bill.id), onSuccess: () => void queryClient.invalidateQueries({ queryKey: billQueryKey(bill.id) }) })
-  const busy = save.isPending || verify.isPending || discard.isPending || addProducts.isPending
-  const stockLocations = locations.data?.filter((l) => l.active && l.type !== 'ONLINE') ?? []
-  const parsed = bill.extracted?.parsed
-  const added = productLines(bill)
-  const inStock = added.some((i) => i.received)
-  const units = added.reduce((n, i) => n + i.qty, 0)
+  const busy = save.isPending || discard.isPending
+  // Stock added with this bill linked keeps it: it can no longer be discarded.
+  const linked = bill.items.some((i) => i.received)
 
   return (
     <div className="grid gap-4">
-      {bill.extracted?.duplicateOf && (
-        <Banner tone="warning" title="This bill may already be entered">
-          Bill {bill.extracted.duplicateOf.billNumber} from this supplier is already on{' '}
-          <Link className="font-medium underline" to={`/purchase-bills/${bill.extracted.duplicateOf.id}`}>bill #{bill.extracted.duplicateOf.id}</Link>. Discard this one if it is the same bill.
-        </Banner>
-      )}
-      {bill.extractStatus === 'FAILED' && <Banner tone="warning" title="The bill could not be read">{bill.extractError ?? 'Fill in the details by hand.'}</Banner>}
-      {bill.extracted?.notes.map((n) => <Banner key={n} tone="info">{n}</Banner>)}
-      {parsed && (
-        <p className="text-sm text-ink/70">
-          Read from {bill.extracted?.source.includes('pdf-text') ? 'the PDF text' : 'the photo'} · confidence {bill.confidence ?? 0}% ·{' '}
-          {parsed.checks.rowsChecked ? `${parsed.checks.rowsOk} of ${parsed.checks.rowsChecked} lines add up` : 'no lines checked'}
-          {parsed.layout === 'template' ? ' · used this supplier’s saved layout' : ''}. The lines read show on Add products.
-        </p>
-      )}
-
       <Card title="Bill details">
         <div className="grid gap-4">
-          <Field label="Supplier">
+          <Field label="Supplier" help="Optional.">
             <Select value={supplierChoice} onChange={(e) => setSupplierChoice(e.target.value)} disabled={suppliers.isPending}>
-              <option value="">Choose…</option>
+              <option value="">None</option>
               {suppliers.data?.map((s) => <option key={s.id} value={s.id}>{s.name}{s.gstin ? ` · ${s.gstin}` : ''}</option>)}
               <option value={NEW_SUPPLIER}>+ New supplier</option>
             </Select>
           </Field>
-          {!isNew && (bill.extracted?.supplierSuggestions.length ?? 0) > 0 && !bill.supplierId && (
-            <p className="text-xs text-ink/60">
-              Looks like:{' '}
-              {bill.extracted?.supplierSuggestions.map((s) => (
-                <Button key={s.id} size="sm" variant="plain" onClick={() => setSupplierChoice(String(s.id))}>{s.name}</Button>
-              ))}
-            </p>
-          )}
           {isNew && (
             <FieldGroup>
               <Field label="Supplier name"><Input value={newSupplier.name} onChange={(e) => setNewSupplier({ ...newSupplier, name: e.target.value })} maxLength={160} /></Field>
-              <Field label="GSTIN" help={parsedSupplier?.gstin && !parsedSupplier.gstinValid ? 'Read from the bill but its check digit is wrong: check it.' : undefined}>
+              <Field label="GSTIN">
                 <Input value={newSupplier.gstin ?? ''} onChange={(e) => setNewSupplier({ ...newSupplier, gstin: e.target.value.toUpperCase() || null })} maxLength={15} />
               </Field>
               <Field label="Phone"><Input value={newSupplier.phone ?? ''} onChange={(e) => setNewSupplier({ ...newSupplier, phone: e.target.value || null })} maxLength={20} /></Field>
@@ -162,69 +90,25 @@ function DraftForm({ bill }: { bill: Bill }) {
           )}
           <FieldGroup columns={3}>
             <Field label="Bill number"><Input value={billNumber} onChange={(e) => setBillNumber(e.target.value)} maxLength={40} /></Field>
-            <Field label="Purchase date"><Input type="date" value={billDate} onChange={(e) => setBillDate(e.target.value)} /></Field>
-            <Field label="Stock goes into" help={inStock ? 'Products are already in stock here. Undo them on Add products to change it.' : undefined}>
-              <Select value={locationId} onChange={(e) => setLocationId(e.target.value)} disabled={inStock}>
-                <option value="">Choose…</option>
-                {stockLocations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-              </Select>
-            </Field>
+            <Field label="Bill date"><Input type="date" value={billDate} onChange={(e) => setBillDate(e.target.value)} /></Field>
             <Field label="Tax on bill (₹)"><Input inputMode="decimal" value={tax} onChange={(e) => setTax(e.target.value)} /></Field>
             <Field label="Bill total (₹)"><Input inputMode="decimal" value={total} onChange={(e) => setTotal(e.target.value)} /></Field>
           </FieldGroup>
         </div>
       </Card>
 
-      <Card
-        title="Products from this bill"
-        subtitle="Each product goes into stock as soon as it is added. Close the bill when everything is in."
-        actions={
-          <Button variant="primary" icon="plus" onClick={() => addProducts.mutate()} loading={addProducts.isPending} loadingLabel="Saving…" disabled={busy || !locationId}>
-            Add products from this bill
-          </Button>
-        }
-        flush
-      >
-        {!locationId && <p className="px-4 pt-3 text-sm text-ink/70">Pick where the stock goes before adding products.</p>}
-        <ProductLines bill={bill} />
-        {added.length > 0 && (
-          <div className="border-t border-line px-4 py-3">
-            <ButtonLink size="sm" to={`/labels?bill=${bill.id}`}>Print labels for this bill</ButtonLink>
-          </div>
-        )}
-      </Card>
-
-      {(save.isError || verify.isError || addProducts.isError) && <Banner tone="critical">{errorMessage(save.error ?? verify.error ?? addProducts.error)}</Banner>}
-      {save.isSuccess && !save.isPending && <Banner tone="success">Draft saved.</Banner>}
-      {problems.length > 0 && (
-        <Banner tone="info" title="Before closing the bill">
-          <ul className="list-disc pl-4">{problems.map((p) => <li key={p}>{p}</li>)}</ul>
-        </Banner>
-      )}
-      <div className="flex flex-wrap gap-2">
-        {bill.files.length > 0 && !inStock && (
-          <Button onClick={() => reread.mutate()} loading={reread.isPending} loadingLabel="Starting…" disabled={busy}>Read bill again</Button>
-        )}
-        {!inStock && <Button variant="critical" onClick={() => setDiscarding(true)} disabled={busy}>Discard</Button>}
-      </div>
-      {/* Save and Close stay in reach above the phone tab bar. */}
-      <StickyActionBar>
-        <Button onClick={() => save.mutate()} loading={save.isPending} loadingLabel="Saving…" disabled={busy}>Save draft</Button>
-        <Button variant="primary" disabled={problems.length > 0 || busy} onClick={() => setConfirming(true)}>Close bill</Button>
-      </StickyActionBar>
-      {reread.isError && <Banner tone="critical">{errorMessage(reread.error)}</Banner>}
-
-      <Dialog open={confirming} title="Close this bill?" onClose={() => setConfirming(false)}>
-        <p className="text-sm">
-          {units} units on {added.length} lines from this bill, in {stockLocations.find((l) => String(l.id) === locationId)?.name ?? 'the chosen location'}.
-          {added.some((i) => !i.received) ? ' Matched lines not yet in stock are added now.' : ' Nothing is added to stock again.'} No more products can be added or undone after closing.
-        </p>
-        {verify.isError && <Banner tone="critical">{errorMessage(verify.error)}</Banner>}
-        <div className="mt-4 flex gap-2">
-          <Button variant="primary" onClick={() => verify.mutate()} loading={verify.isPending} loadingLabel="Closing…">Close bill</Button>
-          <Button onClick={() => setConfirming(false)}>Cancel</Button>
+      {save.isError && <Banner tone="critical">{errorMessage(save.error)}</Banner>}
+      {save.isSuccess && !save.isPending && <Banner tone="success">Bill saved.</Banner>}
+      {!linked && (
+        <div className="flex flex-wrap gap-2">
+          <Button variant="critical" onClick={() => setDiscarding(true)} disabled={busy}>Discard</Button>
         </div>
-      </Dialog>
+      )}
+      {/* Save stays in reach above the phone tab bar. */}
+      <StickyActionBar>
+        <Button variant="primary" onClick={() => save.mutate()} loading={save.isPending} loadingLabel="Saving…" disabled={busy}>Save</Button>
+      </StickyActionBar>
+
       <Dialog open={discarding} title="Discard this bill?" onClose={() => setDiscarding(false)} dismissible={false}>
         <form
           onSubmit={(e) => {

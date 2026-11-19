@@ -224,7 +224,7 @@ export async function listProducts(query: {
   return { items, total, page: query.page, pageSize: query.pageSize };
 }
 
-/** Creates the product inside the caller's transaction (also used by "Add products" on a purchase bill). Returns its id. */
+/** Creates the product inside the caller's transaction (also used by Add product, which receives stock at once). Returns its id. */
 export async function createProductTx(tx: Tx, input: ProductInput): Promise<number> {
   const categoryId = await resolveCategory(tx, input);
   const collections = await checkCollections(tx, input.collectionIds ?? []);

@@ -1,8 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import { Badge, Button, ErrorState, LoadingState, ResponsiveTable } from '@boon/ui'
-import { formatPaise } from '../../lib/format.ts'
-import { billFileUrl, billQueryKey, type Bill, type BillItem } from '../../lib/purchases.ts'
+import { Button, ErrorState, LoadingState } from '@boon/ui'
+import { billFileUrl, billQueryKey, type Bill } from '../../lib/purchases.ts'
 
 /** Loads one private bill file with the session cookie as a blob: URL (the store pages may not frame the API). */
 export function useBillFile(bill: Pick<Bill, 'id' | 'files'>, index: number) {
@@ -116,43 +115,5 @@ export function BillPreview({ bill }: { bill: Pick<Bill, 'id' | 'files' | 'suppl
         )}
       </div>
     </div>
-  )
-}
-
-/** Lines of the bill that are tied to a product: in stock already, or (older drafts) matched and added on closing. */
-export const productLines = (bill: Pick<Bill, 'items'>) => bill.items.filter((i) => i.received || i.variantId)
-
-const productName = (i: BillItem) => (i.variant ? `${i.variant.product.name} · ${i.variant.label}` : 'Product removed')
-
-/** Read-only list of the bill's product lines; `onUndo` adds an Undo button to lines already in stock. */
-export function ProductLines({ bill, onUndo, undoingId }: { bill: Pick<Bill, 'items'>; onUndo?: (item: BillItem) => void; undoingId?: number }) {
-  const rows = productLines(bill)
-  const status = (i: BillItem) => (i.received ? <Badge tone="success">In stock</Badge> : <Badge tone="neutral">Added on closing</Badge>)
-  const undo = (i: BillItem) =>
-    onUndo && i.received ? (
-      <Button size="sm" variant="plain" onClick={() => onUndo(i)} loading={undoingId === i.id} loadingLabel="Undoing…" disabled={undoingId !== undefined}>
-        Undo
-      </Button>
-    ) : null
-  if (!rows.length) return <p className="p-4 text-sm text-ink/60">No products added from this bill yet.</p>
-  return (
-    <ResponsiveTable
-      label="Products from this bill"
-      rows={rows}
-      rowKey={(i) => i.id}
-      columns={[
-        { id: 'product', header: 'Product', cell: (i) => <span className="font-medium">{productName(i)}</span> },
-        { id: 'desc', header: 'On the bill', cell: (i) => <span className="text-ink/70">{i.description}</span> },
-        { id: 'qty', header: 'Qty', numeric: true, cell: (i) => i.qty },
-        { id: 'cost', header: 'Cost', numeric: true, cell: (i) => (i.unitCost === null ? '—' : formatPaise(i.unitCost)) },
-        { id: 'status', header: 'Status', cell: status },
-        ...(onUndo ? [{ id: 'undo', header: <span className="sr-only">Undo</span>, cell: undo }] : []),
-      ]}
-      card={{
-        primary: productName,
-        secondary: (i) => `${i.qty} × ${i.unitCost === null ? '—' : formatPaise(i.unitCost)} · ${i.received ? 'in stock' : 'added on closing'}`,
-        trailing: (i) => undo(i) ?? status(i),
-      }}
-    />
   )
 }

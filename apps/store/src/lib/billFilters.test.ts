@@ -106,7 +106,7 @@ describe('filter chips', () => {
       'Location: Store room',
       'Uploaded by: Anu',
       'Verified by: Joy',
-      'Status: Draft',
+      'Status: Saved',
       'Status: Discarded',
       'Reading: Not read',
       'Month: April 2026',

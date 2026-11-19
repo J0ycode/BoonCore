@@ -79,7 +79,7 @@ export function ProductsPage() {
     <Page
       title="Products"
       subtitle="Create products with their sizes and prices here, then send stock to the website."
-      primaryAction={<ButtonLink to="/products/new" variant="primary" icon="plus">Add product</ButtonLink>}
+      primaryAction={<ButtonLink to="/products/add" variant="primary" icon="plus">Add product</ButtonLink>}
       secondaryActions={<ButtonLink to="/products/import" variant="secondary" icon="download">Import stock</ButtonLink>}
     >
       {notice && (
@@ -177,7 +177,7 @@ export function ProductsPage() {
         ) : data && data.items.length === 0 ? (
           <EmptyState
             heading={filtered ? 'No products match these filters' : archived ? 'No archived products' : 'No products yet'}
-            action={filtered || archived ? undefined : <ButtonLink to="/products/new" variant="primary">Add product</ButtonLink>}
+            action={filtered || archived ? undefined : <ButtonLink to="/products/add" variant="primary">Add product</ButtonLink>}
           >
             {filtered ? 'Try a different search or clear the filters.' : archived ? 'Archived products appear here.' : 'Add your first product with its sizes and prices.'}
           </EmptyState>

@@ -22,7 +22,7 @@ export const access = {
 
 export const hasFullAccess = (role: StaffRole) => (access.full as readonly StaffRole[]).includes(role);
 
-type StaffRef = { id: number; role: StaffRole };
+export type StaffRef = { id: number; role: StaffRole };
 
 /**
  * "pos": the till, shop stock, cash and shop attendance, where STAFF and STORE_STAFF are limited to their shops.

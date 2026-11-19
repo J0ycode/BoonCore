@@ -98,23 +98,19 @@ describe("full product flow: store → bill → website → shop → POS → onl
     expect((await request(app).get(`/api/products/${slug}`)).status).toBe(404);
   });
 
-  it("stocks MAIN from a hand-typed purchase bill, exactly once", async () => {
+  it("stocks MAIN from Add product with a hand-typed purchase bill linked, exactly once", async () => {
     const created = await owner.post("/api/admin/purchase-bills/manual").expect(201);
     const id = created.body.bill.id;
     await owner
       .put(`/api/admin/purchase-bills/${id}`)
-      .send({
-        newSupplier: { name: supplierName, phone: "9847000000" },
-        billNumber: "FLOW-001",
-        billDate: "2026-11-16",
-        locationId: mainId,
-        total: 600_000,
-        items: [{ line: 1, description: "Cotton romper 0-3M", qty: 20, unitCost: 30_000, mrp: 59_900, sellingPrice: 44_900, amount: 600_000, variantId }],
-      })
+      .send({ newSupplier: { name: supplierName, phone: "9847000000" }, billNumber: "FLOW-001", billDate: "2026-11-16", total: 600_000 })
       .expect(200);
-    await owner.post(`/api/admin/purchase-bills/${id}/verify`).expect(200);
-    expect((await owner.post(`/api/admin/purchase-bills/${id}/verify`)).status).toBe(409);
+    await owner
+      .post("/api/admin/store-products/receive")
+      .send({ locationId: mainId, billId: id, productId, sizes: [{ variantId, qty: 20, unitCost: 30_000 }] })
+      .expect(201);
     expect(await levelAt(variantId, mainId)).toBe(20);
+    expect(await prisma.stockMovement.count({ where: { refType: "PURCHASE_BILL", refId: id } })).toBe(1);
     // Not on the website yet, but the pooled number is ready: 20 − 2 kept back for shops.
     expect(await websiteQty(variantId)).toBe(18);
   });

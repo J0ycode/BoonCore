@@ -6,7 +6,7 @@ import { auditDelete, TX_OPTIONS, type Actor } from "./common.js";
 const verifiedMessage =
   "This bill was verified, so its stock was added to the shop and is part of the stock history. A verified bill cannot be deleted.";
 const receivedMessage =
-  "Products from this bill were already added to stock. Undo them on the Add products page before deleting the bill.";
+  "Stock was added with this bill linked. Undo those entries on Add product before deleting the bill.";
 
 /** What deleting a purchase bill removes, or why it cannot be deleted. */
 export async function billDeletePreview(id: number) {

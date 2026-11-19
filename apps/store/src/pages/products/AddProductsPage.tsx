@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import {
+  Badge,
   Banner,
   Button,
   ButtonLink,
@@ -22,251 +23,254 @@ import {
 import {
   blankNewSize,
   blankReceipt,
-  lineFigures,
+  labelsLink,
   newProductReceive,
+  receiveStock,
   restockReceive,
   restockRows,
+  suggestSku,
+  undoReceipt,
   type NewSizeRow,
+  type ReceivedEntry,
+  type ReceiveInput,
   type Receipt,
   type RestockRow,
 } from '../../lib/addProducts.ts'
-import { formatDate, formatPaise } from '../../lib/format.ts'
+import { fetchMe, meQueryKey } from '../../lib/api.ts'
+import { formatDate } from '../../lib/format.ts'
 import { inventoryQueryKey, searchVariants } from '../../lib/inventory.ts'
 import { blankVariant, NEW_CATEGORY, toForm, type FormState, type VariantRow } from '../../lib/productForm.ts'
-import { AGE_BANDS, GENDERS, categoriesQueryKey, fetchCategories, fetchProduct, productQueryKey, productsQueryKey, type AgeBand, type Gender, type Product } from '../../lib/products.ts'
 import {
-  billQueryKey,
-  canAddFrom,
-  fetchBill,
-  fetchBillPage,
-  isReading,
-  purchasesQueryKey,
-  receiveOnBill,
-  suggestSku,
-  undoReceived,
-  type Bill,
-  type BillItem,
-  type ItemSuggestion,
-} from '../../lib/purchases.ts'
-import { errorMessage } from '../inventory/shared.tsx'
-import { BillPreview, ProductLines } from '../purchases/BillParts.tsx'
+  AGE_BANDS,
+  GENDERS,
+  canSeeCost,
+  categoriesQueryKey,
+  fetchCategories,
+  fetchProduct,
+  productQueryKey,
+  productsQueryKey,
+  type AgeBand,
+  type Gender,
+  type Product,
+} from '../../lib/products.ts'
+import { billQueryKey, canManagePurchases, fetchBill, fetchBillPage, purchasesQueryKey, type BillListItem } from '../../lib/purchases.ts'
+import { errorMessage, useLocations } from '../inventory/shared.tsx'
+import { BillPreview } from '../purchases/BillParts.tsx'
 
 const cell = 'w-full min-w-0 rounded border border-line-strong bg-surface px-2 py-1 text-sm tabular-nums focus-visible:outline-2 focus-visible:outline-indigo'
-const openBillsKey = [...purchasesQueryKey, 'open-for-products'] as const
 
-/** What a click on a read line hands to the form. */
-type Prefill = { item: BillItem; suggestion: ItemSuggestion | null }
+const billTitle = (b: { id: number; billNumber: string | null; billDate: string | null; supplier: { name: string } | null }) =>
+  `${b.supplier?.name ?? 'No supplier'} · ${b.billNumber ? `bill ${b.billNumber}` : `#${b.id}`}${b.billDate ? ` · ${formatDate(b.billDate)}` : ''}`
 
-/** The supplier's own product for this line, when the match is trusted (same rule as the bill reader's auto-pick). */
-const trustedSuggestion = (bill: Bill, line: number): ItemSuggestion | null => {
-  const top = bill.extracted?.itemSuggestions[String(line)]?.[0]
-  return top && (top.via !== 'name' || top.score >= 0.55) ? top : null
-}
+/** One entry in "Added just now". */
+type Added = ReceivedEntry & { productName: string; locationName: string; undone: boolean }
 
-const billTitle = (b: { id: number; billNumber: string | null; supplier: { name: string } | null }) =>
-  `${b.supplier?.name ?? 'Supplier not picked'} · ${b.billNumber ? `bill ${b.billNumber}` : `#${b.id}`}`
+/** What every entry form needs: who may see costs, and where the stock goes. */
+type Target = { withCost: boolean; locationId: number; billId: number | null }
+type Done = (entries: Added[], message: string) => void
 
+/**
+ * Add product: pick where the stock goes, optionally link a saved purchase bill (owner/developer), then create a
+ * product or restock one. Stock goes in on save; "Added just now" can undo each size.
+ * ?product=ID opens a restock of that product (Add stock on the product page).
+ */
 export function AddProductsPage() {
-  const [params, setParams] = useSearchParams()
-  const billId = Number(params.get('bill')) || 0
-  const openBills = useQuery({
-    queryKey: openBillsKey,
-    queryFn: () => fetchBillPage('?status=DRAFT&pageSize=100&sort=createdAt&dir=desc'),
+  const [params] = useSearchParams()
+  const queryClient = useQueryClient()
+  const me = useQuery({ queryKey: meQueryKey, queryFn: fetchMe })
+  const locations = useLocations()
+  const physical = (locations.data ?? []).filter((l) => l.active && l.type !== 'ONLINE')
+  const [locationChoice, setLocationChoice] = useState('')
+  const locationId = Number(locationChoice) || (physical.find((l) => l.code === 'MAIN') ?? physical[0])?.id || 0
+  const [billId, setBillId] = useState<number | null>(null)
+  const [added, setAdded] = useState<Added[]>([])
+  const [notice, setNotice] = useState<string | null>(null)
+  const [formKey, setFormKey] = useState(0)
+  const startProduct = Number(params.get('product')) || null
+  const phone = useIsBelow(breakpoints.tablet)
+
+  const canLink = me.data ? canManagePurchases(me.data) : false
+  const withCost = canSeeCost(me.data?.role)
+  const bill = useQuery({ queryKey: billQueryKey(billId ?? 0), queryFn: () => fetchBill(billId!), enabled: canLink && billId !== null })
+
+  const undo = useMutation({
+    mutationFn: (entry: Added) => undoReceipt(entry.movementId),
+    onSuccess: (_res, entry) => {
+      setAdded((list) => list.map((a) => (a.movementId === entry.movementId ? { ...a, undone: true } : a)))
+      setNotice(`${entry.qty} × ${entry.productName} · ${entry.label} taken back out of ${entry.locationName}. The product stays in Products.`)
+      void queryClient.invalidateQueries({ queryKey: productsQueryKey })
+      void queryClient.invalidateQueries({ queryKey: inventoryQueryKey })
+      if (billId) void queryClient.invalidateQueries({ queryKey: purchasesQueryKey })
+    },
   })
-  const bill = useQuery({
-    queryKey: billQueryKey(billId),
-    queryFn: () => fetchBill(billId),
-    enabled: billId > 0,
-    refetchInterval: (q) => (q.state.data && isReading(q.state.data.extractStatus) ? 2000 : false),
-  })
-  const choices = openBills.data?.items.filter(canAddFrom) ?? []
-  const b = bill.data
+  const onDone: Done = (entries, message) => {
+    setAdded((list) => [...entries, ...list])
+    setNotice(message)
+    setFormKey((k) => k + 1)
+    void queryClient.invalidateQueries({ queryKey: productsQueryKey })
+    void queryClient.invalidateQueries({ queryKey: inventoryQueryKey })
+    if (billId) void queryClient.invalidateQueries({ queryKey: purchasesQueryKey })
+  }
+  const live = added.filter((a) => !a.undone)
+
+  if (me.isPending || locations.isPending) return <LoadingState label="Loading…" />
+  if (me.isError || locations.isError) {
+    return (
+      <Page title="Add product" backTo="/products" backLabel="Products">
+        <ErrorState message={errorMessage(me.error ?? locations.error)} onRetry={() => void locations.refetch()} />
+      </Page>
+    )
+  }
+
+  const form = (
+    <EntryForm
+      key={`${formKey}-${startProduct ?? 'new'}`}
+      startProduct={formKey === 0 ? startProduct : null}
+      target={{ withCost, locationId, billId: canLink ? billId : null }}
+      locationName={physical.find((l) => l.id === locationId)?.name ?? ''}
+      onDone={onDone}
+    />
+  )
+  const preview =
+    billId === null ? null : bill.isPending ? (
+      <LoadingState label="Loading bill…" />
+    ) : bill.isError ? (
+      <ErrorState message={errorMessage(bill.error, 'Could not load this bill.')} onRetry={() => bill.refetch()} />
+    ) : (
+      <Card title={billTitle(bill.data)} actions={<Link className="text-sm font-medium text-indigo hover:underline" to={`/purchase-bills/${bill.data.id}`}>Open bill</Link>}>
+        <BillPreview bill={bill.data} />
+      </Card>
+    )
 
   return (
-    <Page
-      title="Add products from a bill"
-      subtitle="Pick an open bill, then add each product. Stock goes in as soon as you add it."
-      backTo={billId ? `/purchase-bills/${billId}` : '/purchase-bills'}
-      backLabel={billId ? 'Bill' : 'Purchase bills'}
-    >
+    <Page title="Add product" subtitle="New products and restocks go into stock as soon as you add them." backTo="/products" backLabel="Products">
       <div className="grid gap-4">
         <Card>
-          <Field
-            label="Bill"
-            help={
-              openBills.isSuccess && choices.length === 0
-                ? 'No open bill is ready. Save a bill with where the stock goes on Purchase bills first.'
-                : 'Open bills that say where the stock goes.'
-            }
-          >
-            <Select
-              value={billId ? String(billId) : ''}
-              onChange={(e) => setParams(e.target.value ? { bill: e.target.value } : {}, { replace: true })}
-              disabled={openBills.isPending}
-            >
-              <option value="">{openBills.isPending ? 'Loading bills…' : 'Choose a bill…'}</option>
-              {billId > 0 && b && !choices.some((c) => c.id === billId) && <option value={billId}>{billTitle(b)}</option>}
-              {choices.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {billTitle(c)}{c.billDate ? ` · ${formatDate(c.billDate)}` : ''} · into {c.location?.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          {openBills.isError && <p className="mt-2 text-sm text-critical">Could not load the open bills. {errorMessage(openBills.error)}</p>}
+          <FieldGroup>
+            <Field label="Stock goes into" help="The store room or the shop the pieces are in.">
+              <Select value={String(locationId || '')} onChange={(e) => setLocationChoice(e.target.value)}>
+                {physical.length === 0 && <option value="">No active location</option>}
+                {physical.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+              </Select>
+            </Field>
+            {canLink && <BillPicker billId={billId} onPick={setBillId} />}
+          </FieldGroup>
         </Card>
 
-        {!billId ? null : bill.isPending ? (
-          <LoadingState label="Loading bill…" />
-        ) : bill.isError || !b ? (
-          <ErrorState message={errorMessage(bill.error, 'Could not load this bill.')} onRetry={() => bill.refetch()} />
-        ) : b.status !== 'DRAFT' ? (
-          <Banner tone="info" title={b.status === 'VERIFIED' ? 'This bill is closed' : 'This bill was discarded'}>
-            Products can only be added to an open bill. <Link className="font-medium underline" to={`/purchase-bills/${b.id}`}>Open the bill</Link>
-          </Banner>
-        ) : isReading(b.extractStatus) ? (
-          <Banner tone="info" title="Still reading the bill">This takes a few seconds for a PDF and up to a minute for a photo.</Banner>
-        ) : !b.location ? (
-          <Banner tone="warning" title="Where does the stock go?">
-            Pick the store room or shop on the <Link className="font-medium underline" to={`/purchase-bills/${b.id}`}>bill</Link> first.
-          </Banner>
+        {notice && <Banner tone="success">{notice}</Banner>}
+        {undo.isError && <Banner tone="critical" title="Could not undo">{errorMessage(undo.error)}</Banner>}
+
+        {preview ? (
+          <div className="grid gap-4 md:grid-cols-2 md:items-start">
+            {phone ? (
+              <details className="rounded-lg border border-line bg-surface">
+                <summary className="cursor-pointer px-4 py-3 text-sm font-medium">Show the bill</summary>
+                <div className="p-2">{preview}</div>
+              </details>
+            ) : (
+              <div className="md:sticky md:top-4">{preview}</div>
+            )}
+            {form}
+          </div>
         ) : (
-          <Workspace key={b.id} bill={b} />
+          form
+        )}
+
+        {added.length > 0 && (
+          <Card
+            title="Added just now"
+            subtitle="Undo takes the pieces back out of stock, unless they were sold or moved."
+            actions={live.length > 0 ? <ButtonLink size="sm" to={labelsLink(live)}>Print labels</ButtonLink> : undefined}
+            flush
+          >
+            <ul className="divide-y divide-line">
+              {added.map((a) => (
+                <li key={a.movementId} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
+                  <span>
+                    <span className="font-medium">{a.productName}</span> · {a.label}
+                    <span className="block text-xs text-ink/60">{a.qty} pcs into {a.locationName}</span>
+                  </span>
+                  {a.undone ? (
+                    <Badge tone="neutral">Undone</Badge>
+                  ) : (
+                    <Button size="sm" variant="plain" onClick={() => undo.mutate(a)} loading={undo.isPending && undo.variables?.movementId === a.movementId} loadingLabel="Undoing…" disabled={undo.isPending}>
+                      Undo
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </Card>
         )}
       </div>
     </Page>
   )
 }
 
-/** Bill on the left (a collapsible panel on phones), the product form and what was added on the right. */
-function Workspace({ bill }: { bill: Bill }) {
-  const queryClient = useQueryClient()
-  const phone = useIsBelow(breakpoints.tablet)
-  const [prefill, setPrefill] = useState<Prefill | null>(null)
-  const [formKey, setFormKey] = useState(0)
-  const [notice, setNotice] = useState<string | null>(null)
-  const [undoingId, setUndoingId] = useState<number | undefined>()
-
-  const onSaved = (next: Bill) => {
-    queryClient.setQueryData(billQueryKey(bill.id), next)
-    void queryClient.invalidateQueries({ queryKey: purchasesQueryKey })
-    void queryClient.invalidateQueries({ queryKey: productsQueryKey })
-    void queryClient.invalidateQueries({ queryKey: inventoryQueryKey })
-  }
-  const undo = useMutation({
-    mutationFn: (item: BillItem) => undoReceived(bill.id, item.id),
-    onMutate: (item) => setUndoingId(item.id),
-    onSettled: () => setUndoingId(undefined),
-    onSuccess: ({ bill: next }, item) => {
-      onSaved(next)
-      setNotice(`${item.qty} × ${item.variant ? `${item.variant.product.name} · ${item.variant.label}` : 'item'} taken back out of stock. The product stays in Products.`)
-    },
+/** Optional: links a saved purchase bill, searched by supplier or number, newest first. */
+function BillPicker({ billId, onPick }: { billId: number | null; onPick: (id: number | null) => void }) {
+  const [q, setQ] = useState('')
+  const debounced = useDebounced(q.trim(), 250)
+  const bills = useQuery({
+    queryKey: [...purchasesQueryKey, 'link', debounced],
+    queryFn: () => fetchBillPage(`?status=DRAFT,VERIFIED&sort=billDate&dir=desc&pageSize=20${debounced ? `&q=${encodeURIComponent(debounced)}` : ''}`),
   })
-
-  const readLines = bill.items.filter((i) => !i.received)
-  const left = (
-    <div className="grid gap-4">
-      <Card title={billTitle(bill)} subtitle={`${bill.billDate ? `${formatDate(bill.billDate)} · ` : ''}into ${bill.location?.name}`}>
-        <BillPreview bill={bill} />
-      </Card>
-      <Card title="Lines read from the bill" subtitle="Pick one to fill in the form." flush>
-        {readLines.length === 0 ? (
-          <p className="p-4 text-sm text-ink/60">{bill.items.length ? 'Every line read from this bill has been added.' : 'No lines were read from this bill. Type each product in.'}</p>
-        ) : (
-          <ul className="divide-y divide-line">
-            {readLines.map((i) => {
-              const picked = prefill?.item.id === i.id
-              return (
-                <li key={i.id}>
-                  <button
-                    type="button"
-                    aria-pressed={picked}
-                    onClick={() => {
-                      setPrefill({ item: i, suggestion: trustedSuggestion(bill, i.line) })
-                      setFormKey((k) => k + 1)
-                      setNotice(null)
-                    }}
-                    className={`w-full px-4 py-2 text-left text-sm hover:bg-mist focus-visible:outline-2 focus-visible:outline-indigo ${picked ? 'bg-indigo/10' : ''}`}
-                  >
-                    <span className="font-medium">{i.description}</span>
-                    <span className="block text-xs tabular-nums text-ink/60">
-                      Line {i.line} · {i.qty} pcs{i.unitCost !== null ? ` × ${formatPaise(i.unitCost)}` : ''}{i.mrp !== null ? ` · MRP ${formatPaise(i.mrp)}` : ''}
-                      {i.variantId ? ' · matched earlier, added on closing' : ''}
-                    </span>
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        )}
-      </Card>
-    </div>
-  )
-
+  const items: BillListItem[] = bills.data?.items ?? []
   return (
-    <div className="grid gap-4 md:grid-cols-2 md:items-start">
-      {phone ? (
-        <details className="rounded-lg border border-line bg-surface">
-          <summary className="cursor-pointer px-4 py-3 text-sm font-medium">Show the bill and its lines</summary>
-          <div className="p-2">{left}</div>
-        </details>
-      ) : (
-        <div className="md:sticky md:top-4">{left}</div>
-      )}
-      <div className="grid gap-4">
-        {notice && <Banner tone="success">{notice}</Banner>}
-        <EntryForm
-          key={formKey}
-          bill={bill}
-          prefill={prefill}
-          onDone={(next, message) => {
-            onSaved(next)
-            setPrefill(null)
-            setFormKey((k) => k + 1)
-            setNotice(message)
-          }}
-        />
-        <Card
-          title="Added from this bill"
-          subtitle="Undo takes the pieces back out of stock while the bill is open."
-          actions={<ButtonLink size="sm" to={`/labels?bill=${bill.id}`}>Print labels for this bill</ButtonLink>}
-          flush
-        >
-          {undo.isError && <div className="px-4 pt-3"><Banner tone="critical">{errorMessage(undo.error)}</Banner></div>}
-          <ProductLines bill={bill} onUndo={(item) => undo.mutate(item)} undoingId={undoingId} />
-          <div className="border-t border-line px-4 py-3">
-            <ButtonLink size="sm" variant="primary" to={`/purchase-bills/${bill.id}`}>Done: review and close the bill</ButtonLink>
-          </div>
-        </Card>
-      </div>
+    <div className="grid gap-2">
+      <Field label="Link a bill (optional)" help="Search by supplier or bill number. Stock is added without one too.">
+        <Input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Supplier or bill number" autoComplete="off" />
+      </Field>
+      <Select aria-label="Bill to link" value={billId ? String(billId) : ''} onChange={(e) => onPick(Number(e.target.value) || null)}>
+        <option value="">{bills.isPending ? 'Loading bills…' : 'No bill linked'}</option>
+        {billId !== null && !items.some((b) => b.id === billId) && <option value={billId}>Bill #{billId}</option>}
+        {items.map((b) => <option key={b.id} value={b.id}>{billTitle(b)}</option>)}
+      </Select>
+      {bills.isError && <p className="text-xs text-critical">Could not load bills. {errorMessage(bills.error)}</p>}
     </div>
   )
 }
 
 type Mode = 'new' | 'existing'
 
-function EntryForm({ bill, prefill, onDone }: { bill: Bill; prefill: Prefill | null; onDone: (bill: Bill, message: string) => void }) {
-  const [mode, setMode] = useState<Mode>(prefill?.suggestion ? 'existing' : 'new')
+function EntryForm({ startProduct, target, locationName, onDone }: { startProduct: number | null; target: Target; locationName: string; onDone: Done }) {
+  const [mode, setMode] = useState<Mode>(startProduct ? 'existing' : 'new')
   const tab = (m: Mode, label: string) => (
     <Button size="sm" variant={mode === m ? 'primary' : 'secondary'} aria-pressed={mode === m} onClick={() => setMode(m)}>
       {label}
     </Button>
   )
+  const props = { target, locationName, onDone }
   return (
     <Card
       title="Product"
-      subtitle={prefill ? `From line ${prefill.item.line}: ${prefill.item.description}` : 'Photos and the website description are added in the website admin.'}
+      subtitle="Photos and the website description are added in the website admin."
       actions={<span className="flex gap-1" role="group" aria-label="Product">{tab('new', 'New product')}{tab('existing', 'Existing product')}</span>}
     >
-      {mode === 'new' ? <NewProductForm bill={bill} prefill={prefill} onDone={onDone} /> : <ExistingProductForm bill={bill} prefill={prefill} onDone={onDone} />}
+      {!target.locationId ? (
+        <Banner tone="warning">Pick where the stock goes first.</Banner>
+      ) : mode === 'new' ? (
+        <NewProductForm {...props} />
+      ) : (
+        <ExistingProductForm {...props} startProduct={startProduct} />
+      )}
     </Card>
   )
 }
 
-function useReceive(bill: Bill, onDone: (bill: Bill, message: string) => void, what: () => string) {
+type FormProps = { target: Target; locationName: string; onDone: Done }
+
+function useReceive({ target, locationName, onDone }: FormProps, productName: () => string) {
   return useMutation({
-    mutationFn: (input: Parameters<typeof receiveOnBill>[1]) => receiveOnBill(bill.id, input),
-    onSuccess: ({ result, bill: next }) => onDone(next, `${result.units} pieces of ${what()} added to stock${result.created ? ' (new product)' : ''}.`),
+    mutationFn: (body: Omit<ReceiveInput, 'locationId' | 'billId'>) =>
+      receiveStock({ ...body, locationId: target.locationId, ...(target.billId ? { billId: target.billId } : {}) } as ReceiveInput),
+    onSuccess: (result) => {
+      const name = productName()
+      onDone(
+        result.entries.map((e) => ({ ...e, productName: name, locationName: result.location.name, undone: false })),
+        `${result.units} pieces of ${name} added to ${result.location.name || locationName}${result.created ? ' (new product)' : ''}.`,
+      )
+    },
   })
 }
 
@@ -281,19 +285,22 @@ function SaveRow({ error, pending }: { error: string | null; pending: boolean })
   )
 }
 
-function NewProductForm({ bill, prefill, onDone }: { bill: Bill; prefill: Prefill | null; onDone: (bill: Bill, message: string) => void }) {
-  const [form, setForm] = useState<FormState>(() => {
-    const start = toForm()
-    if (!prefill) return start
-    const f = lineFigures(prefill.item)
-    return { ...start, name: prefill.item.description, variants: start.variants.map((v) => ({ ...v, mrp: f.mrp, price: f.price || f.mrp, cost: f.cost })) }
-  })
-  const [receipts, setReceipts] = useState<Record<string, Receipt>>(() =>
-    prefill ? { [form.variants[0].rowKey]: { ...lineFigures(prefill.item), billLine: prefill.item.line } } : {},
+function Labelled({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid gap-0.5">
+      <span aria-hidden="true" className="text-xs text-ink/60">{label}</span>
+      {children}
+    </div>
   )
+}
+
+function NewProductForm(props: FormProps) {
+  const { withCost } = props.target
+  const [form, setForm] = useState<FormState>(() => toForm())
+  const [receipts, setReceipts] = useState<Record<string, Receipt>>({})
   const [formError, setFormError] = useState<string | null>(null)
   const categories = useQuery({ queryKey: categoriesQueryKey, queryFn: fetchCategories, staleTime: 60_000 })
-  const save = useReceive(bill, onDone, () => form.name.trim())
+  const save = useReceive(props, () => form.name.trim())
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }))
   const setVariant = (rowKey: string, changes: Partial<VariantRow>) =>
@@ -303,7 +310,7 @@ function NewProductForm({ bill, prefill, onDone }: { bill: Bill; prefill: Prefil
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
-    const input = newProductReceive(form, receipts)
+    const input = newProductReceive(form, receipts, withCost)
     if (typeof input === 'string') return setFormError(input)
     setFormError(null)
     save.mutate(input)
@@ -374,22 +381,22 @@ function NewProductForm({ bill, prefill, onDone }: { bill: Bill; prefill: Prefil
                 <Labelled label="MRP (₹)"><input aria-label={`${n} MRP`} inputMode="decimal" className={cell} value={v.mrp} onChange={(e) => setVariant(v.rowKey, { mrp: e.target.value })} /></Labelled>
                 <Labelled label="Selling price (₹)"><input aria-label={`${n} selling price`} inputMode="decimal" className={cell} value={v.price} onChange={(e) => setVariant(v.rowKey, { price: e.target.value })} /></Labelled>
                 <Labelled label="Qty received"><input aria-label={`${n} quantity received`} inputMode="numeric" className={cell} value={r.qty} onChange={(e) => setReceipt(v.rowKey, { qty: e.target.value })} /></Labelled>
-                <Labelled label="Unit cost (₹)"><input aria-label={`${n} unit cost`} inputMode="decimal" className={cell} value={r.cost} onChange={(e) => setReceipt(v.rowKey, { cost: e.target.value })} /></Labelled>
-                <Labelled label="Purchase cost (₹)">
-                  <input aria-label={`${n} purchase cost`} inputMode="decimal" className={cell} value={v.cost} onChange={(e) => setVariant(v.rowKey, { cost: e.target.value })} placeholder={r.cost || 'Unit cost'} />
-                </Labelled>
-              </div>
-              <div className="flex items-center justify-between text-xs text-ink/60">
-                <span>{r.billLine ? `From line ${r.billLine} of the bill` : ''}</span>
-                {form.variants.length > 1 && (
-                  <Button size="sm" variant="plain" onClick={() => set('variants', form.variants.filter((x) => x.rowKey !== v.rowKey))}>Remove {n.toLowerCase()}</Button>
+                {withCost && (
+                  <Labelled label="Unit cost (₹)"><input aria-label={`${n} unit cost`} inputMode="decimal" className={cell} value={r.cost} onChange={(e) => setReceipt(v.rowKey, { cost: e.target.value })} /></Labelled>
                 )}
               </div>
+              {form.variants.length > 1 && (
+                <div className="flex justify-end">
+                  <Button size="sm" variant="plain" onClick={() => set('variants', form.variants.filter((x) => x.rowKey !== v.rowKey))}>Remove {n.toLowerCase()}</Button>
+                </div>
+              )}
             </div>
           )
         })}
         <div><Button size="sm" variant="plain" icon="plus" onClick={() => set('variants', [...form.variants, blankVariant()])}>Add size</Button></div>
-        <p className="text-xs text-ink/60">Empty SKU: the suggestion shown is used. Empty barcode: an in-store EAN-13 is made. Empty purchase cost: the unit cost is used.</p>
+        <p className="text-xs text-ink/60">
+          Empty SKU: the suggestion shown is used. Empty barcode: an in-store EAN-13 is made.{withCost ? ' The unit cost becomes the size’s purchase price.' : ''}
+        </p>
       </fieldset>
 
       <FieldGroup>
@@ -406,18 +413,9 @@ function NewProductForm({ bill, prefill, onDone }: { bill: Bill; prefill: Prefil
   )
 }
 
-function Labelled({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="grid gap-0.5">
-      <span aria-hidden="true" className="text-xs text-ink/60">{label}</span>
-      {children}
-    </div>
-  )
-}
-
 /** Search by name, SKU or barcode (typed or scanned); then the chosen product's sizes. */
-function ExistingProductForm({ bill, prefill, onDone }: { bill: Bill; prefill: Prefill | null; onDone: (bill: Bill, message: string) => void }) {
-  const [productId, setProductId] = useState<number | null>(prefill?.suggestion?.productId ?? null)
+function ExistingProductForm({ startProduct, ...props }: FormProps & { startProduct: number | null }) {
+  const [productId, setProductId] = useState<number | null>(startProduct)
   const [q, setQ] = useState('')
   const typed = q.trim()
   const debounced = useDebounced(typed, 250)
@@ -433,14 +431,7 @@ function ExistingProductForm({ bill, prefill, onDone }: { bill: Bill; prefill: P
     ) : product.isError ? (
       <ErrorState message={errorMessage(product.error, 'Could not load this product.')} onRetry={() => product.refetch()} />
     ) : (
-      <RestockForm
-        key={product.data.id}
-        bill={bill}
-        product={product.data}
-        prefill={prefill}
-        onDone={onDone}
-        onChangeProduct={() => setProductId(null)}
-      />
+      <RestockForm key={product.data.id} {...props} product={product.data} onChangeProduct={() => setProductId(null)} />
     )
   }
   return (
@@ -463,7 +454,7 @@ function ExistingProductForm({ bill, prefill, onDone }: { bill: Bill; prefill: P
           }}
         />
       </form>
-      {typed.length < 2 && <p className="text-sm text-ink/60">Search for the product this bill restocks.</p>}
+      {typed.length < 2 && <p className="text-sm text-ink/60">Search for the product to restock.</p>}
       {typed.length >= 2 && (!showResults || search.isFetching) && <p className="text-sm text-ink/60" role="status">Searching…</p>}
       {showResults && search.isError && <Banner tone="critical">Could not search products.</Banner>}
       {showResults && search.data && search.data.length === 0 && <p className="text-sm text-ink/60">No products match “{submitted}”.</p>}
@@ -486,42 +477,18 @@ function ExistingProductForm({ bill, prefill, onDone }: { bill: Bill; prefill: P
   )
 }
 
-function RestockForm({
-  bill,
-  product,
-  prefill,
-  onDone,
-  onChangeProduct,
-}: {
-  bill: Bill
-  product: Product
-  prefill: Prefill | null
-  onDone: (bill: Bill, message: string) => void
-  onChangeProduct: () => void
-}) {
-  const [rows, setRows] = useState<RestockRow[]>(() => {
-    const start = restockRows(product)
-    const target = prefill?.suggestion?.productId === product.id ? prefill.suggestion.variantId : null
-    if (!prefill || target === null) return start
-    const f = lineFigures(prefill.item)
-    return start.map((r) => (r.variantId === target ? { ...r, qty: f.qty, cost: f.cost, mrp: f.mrp || r.mrp, price: f.price || r.price, billLine: prefill.item.line } : r))
-  })
-  // A read line not tied to a size yet goes on the first size the person fills in.
-  const pendingLine = prefill && !rows.some((r) => r.billLine === prefill.item.line) ? prefill.item.line : null
+function RestockForm({ product, onChangeProduct, ...props }: FormProps & { product: Product; onChangeProduct: () => void }) {
+  const { withCost } = props.target
+  const [rows, setRows] = useState<RestockRow[]>(() => restockRows(product))
   const [added, setAdded] = useState<NewSizeRow[]>([])
   const [formError, setFormError] = useState<string | null>(null)
-  const save = useReceive(bill, onDone, () => product.name)
+  const save = useReceive(props, () => product.name)
   const setRow = (variantId: number, changes: Partial<RestockRow>) => setRows((rs) => rs.map((r) => (r.variantId === variantId ? { ...r, ...changes } : r)))
   const setNew = (rowKey: string, changes: Partial<NewSizeRow>) => setAdded((rs) => rs.map((r) => (r.rowKey === rowKey ? { ...r, ...changes } : r)))
-  const putLineOn = (variantId: number) => {
-    if (!prefill || pendingLine === null) return
-    const f = lineFigures(prefill.item)
-    setRow(variantId, { qty: f.qty, cost: f.cost, billLine: pendingLine })
-  }
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
-    const input = restockReceive(product, rows, added)
+    const input = restockReceive(product, rows, added, withCost)
     if (typeof input === 'string') return setFormError(input)
     setFormError(null)
     save.mutate(input)
@@ -534,20 +501,17 @@ function RestockForm({
         <p className="text-sm"><span className="font-medium">{product.name}</span> <span className="text-ink/60">· {product.category.name}</span></p>
         <Button size="sm" variant="plain" onClick={onChangeProduct}>Pick another product</Button>
       </div>
-      {pendingLine !== null && <Banner tone="info">Line {pendingLine} of the bill: pick the size it is for.</Banner>}
       <fieldset className="grid gap-2">
         <legend className="text-sm font-semibold">What came in per size</legend>
         {rows.length === 0 && <p className="text-sm text-ink/60">This product has no active sizes. Add one below.</p>}
         {rows.map((r) => (
           <div key={r.variantId} className="grid gap-2 rounded-lg border border-line p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-              <span><span className="font-medium">{r.label}</span> <span className="text-ink/60">({r.sku})</span></span>
-              {pendingLine !== null && <Button size="sm" variant="secondary" onClick={() => putLineOn(r.variantId)}>Use line {pendingLine} here</Button>}
-              {r.billLine && <span className="text-xs text-ink/60">From line {r.billLine} of the bill</span>}
-            </div>
+            <p className="text-sm"><span className="font-medium">{r.label}</span> <span className="text-ink/60">({r.sku})</span></p>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <Labelled label="Qty received"><input aria-label={`${r.label} quantity received`} inputMode="numeric" className={cell} value={r.qty} onChange={(e) => setRow(r.variantId, { qty: e.target.value })} /></Labelled>
-              <Labelled label="Unit cost (₹)"><input aria-label={`${r.label} unit cost`} inputMode="decimal" className={cell} value={r.cost} onChange={(e) => setRow(r.variantId, { cost: e.target.value })} /></Labelled>
+              {withCost && (
+                <Labelled label="Unit cost (₹)"><input aria-label={`${r.label} unit cost`} inputMode="decimal" className={cell} value={r.cost} onChange={(e) => setRow(r.variantId, { cost: e.target.value })} /></Labelled>
+              )}
               <Labelled label="MRP (₹)"><input aria-label={`${r.label} MRP`} inputMode="decimal" className={cell} value={r.mrp} onChange={(e) => setRow(r.variantId, { mrp: e.target.value })} /></Labelled>
               <Labelled label="Selling price (₹)"><input aria-label={`${r.label} selling price`} inputMode="decimal" className={cell} value={r.price} onChange={(e) => setRow(r.variantId, { price: e.target.value })} /></Labelled>
             </div>
@@ -579,21 +543,20 @@ function RestockForm({
                 <Labelled label="MRP (₹)"><input aria-label={`${label} MRP`} inputMode="decimal" className={cell} value={n.mrp} onChange={(e) => setNew(n.rowKey, { mrp: e.target.value })} /></Labelled>
                 <Labelled label="Selling price (₹)"><input aria-label={`${label} selling price`} inputMode="decimal" className={cell} value={n.price} onChange={(e) => setNew(n.rowKey, { price: e.target.value })} /></Labelled>
                 <Labelled label="Qty received"><input aria-label={`${label} quantity received`} inputMode="numeric" className={cell} value={n.qty} onChange={(e) => setNew(n.rowKey, { qty: e.target.value })} /></Labelled>
-                <Labelled label="Unit cost (₹)"><input aria-label={`${label} unit cost`} inputMode="decimal" className={cell} value={n.cost} onChange={(e) => setNew(n.rowKey, { cost: e.target.value })} /></Labelled>
-              </div>
-              <div className="flex justify-between gap-2">
-                {pendingLine !== null ? (
-                  <Button size="sm" variant="secondary" onClick={() => prefill && setNew(n.rowKey, { ...lineFigures(prefill.item), billLine: pendingLine })}>Use line {pendingLine} here</Button>
-                ) : (
-                  <span className="text-xs text-ink/60">{n.billLine ? `From line ${n.billLine} of the bill` : ''}</span>
+                {withCost && (
+                  <Labelled label="Unit cost (₹)"><input aria-label={`${label} unit cost`} inputMode="decimal" className={cell} value={n.cost} onChange={(e) => setNew(n.rowKey, { cost: e.target.value })} /></Labelled>
                 )}
+              </div>
+              <div className="flex justify-end">
                 <Button size="sm" variant="plain" onClick={() => setAdded((rs) => rs.filter((x) => x.rowKey !== n.rowKey))}>Remove</Button>
               </div>
             </div>
           )
         })}
         <div><Button size="sm" variant="plain" icon="plus" onClick={() => setAdded((rs) => [...rs, blankNewSize()])}>Add a new size</Button></div>
-        <p className="text-xs text-ink/60">Tick Update to change the size’s MRP or selling price to the one typed; otherwise they are kept and only recorded on the bill.</p>
+        <p className="text-xs text-ink/60">
+          Tick Update to change the size’s MRP or selling price to the one typed; otherwise they stay as they are.{withCost ? ' A unit cost becomes the size’s purchase price.' : ''}
+        </p>
       </fieldset>
       <SaveRow error={error} pending={save.isPending} />
     </form>

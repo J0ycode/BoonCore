@@ -25,9 +25,7 @@ import {
   folderBody,
   folderDeleteQuery,
   idParam,
-  itemParam,
   notesBody,
-  receiveBody,
   supplierBody,
   suppliersQuery,
   zipBody,
@@ -38,12 +36,8 @@ import {
   discardBill,
   getBill,
   listSuppliers,
-  receiveOnBill,
-  reextractBill,
   saveSupplier,
-  undoReceived,
   updateBill,
-  verifyBill,
 } from "./service.js";
 
 const upload = multer({
@@ -215,38 +209,6 @@ purchaseBillsRouter.put("/:id", async (req, res) => {
   await updateBill(id, input);
   await audit(req, { action: "purchase.bill_updated", targetType: "purchase_bill", targetId: id, fields: Object.keys(input) });
   res.json({ bill: await getBill(id) });
-});
-
-purchaseBillsRouter.post("/:id/extract", async (req, res) => {
-  const { id } = idParam.parse(req.params);
-  await reextractBill(id);
-  await audit(req, { action: "purchase.bill_reread", targetType: "purchase_bill", targetId: id });
-  res.status(202).json({ ok: true });
-});
-
-purchaseBillsRouter.post("/:id/verify", async (req, res) => {
-  const { id } = idParam.parse(req.params);
-  const result = await verifyBill(id, req.staff!.id);
-  await audit(req, { action: "purchase.bill_verified", targetType: "purchase_bill", targetId: id, fields: ["stock"] });
-  res.json({ result, bill: await getBill(id) });
-});
-
-/** "Add products" on an open bill: creates or restocks a product and puts its pieces in stock at once. */
-purchaseBillsRouter.post("/:id/receive", async (req, res) => {
-  const { id } = idParam.parse(req.params);
-  const input = receiveBody.parse(req.body);
-  const result = await receiveOnBill(id, input, req.staff!.id);
-  if (result.created) await audit(req, { action: "product.create", targetType: "product", targetId: result.productId });
-  await audit(req, { action: "purchase.bill_received", targetType: "purchase_bill", targetId: id, fields: ["stock", `product:${result.productId}`, `units:${result.units}`] });
-  res.status(201).json({ result, bill: await getBill(id) });
-});
-
-/** Takes an added line back out of stock while the bill is open. */
-purchaseBillsRouter.post("/:id/items/:itemId/undo", async (req, res) => {
-  const { id, itemId } = itemParam.parse(req.params);
-  const result = await undoReceived(id, itemId, req.staff!.id);
-  await audit(req, { action: "purchase.bill_receive_undone", targetType: "purchase_bill", targetId: id, fields: ["stock", `item:${itemId}`] });
-  res.json({ result, bill: await getBill(id) });
 });
 
 purchaseBillsRouter.post("/:id/discard", async (req, res) => {

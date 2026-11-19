@@ -129,6 +129,7 @@ function ProductForm({ product }: { product?: Product }) {
       actions={
         product
           ? [
+              { label: 'Add stock', icon: 'plus', to: `/products/add?product=${product.id}` },
               { label: 'Print labels', icon: 'receipt', to: `/labels?variants=${product.variants.map((v) => v.id).join(',')}` },
               ...(product.isActive ? [{ label: 'Send to website', icon: 'next' as const, disabled: dirty, onSelect: () => setSending(true) }] : []),
               ...(canDelete ? [{ label: 'Delete product', icon: 'trash' as const, critical: true, onSelect: () => setDeleteOpen(true) }] : []),

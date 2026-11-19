@@ -33,20 +33,25 @@ const canEditLayout = (user: StaffUser) => user.role === 'OWNER' || user.role ==
 const PREVIEW_SHEETS = 3
 const cellInput = 'w-20 rounded-md border border-line-strong bg-surface px-2 py-1 text-sm tabular-nums'
 
-/** ?variants=1,2 (from a product), ?bill=7 (a purchase bill: what is in stock from it) or ?import=3 (from a stock import) prefill the sizes to print. */
+/**
+ * ?variants=1,2 (from a product; &qty=4,2 sets each count, else its stock), ?bill=7 (a purchase bill: what is in stock
+ * from it) or ?import=3 (from a stock import) prefill the sizes to print.
+ */
 function usePrefill(locationId: number | undefined) {
   const [params] = useSearchParams()
   const variantIds = (params.get('variants') ?? '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0)
+  const counts = (params.get('qty') ?? '').split(',').map(Number)
+  const countOf = new Map(variantIds.map((id, i) => [id, Number.isInteger(counts[i]) && counts[i] > 0 ? counts[i] : null]))
   const billId = Number(params.get('bill')) || 0
   const importId = Number(params.get('import')) || 0
   return useQuery({
-    queryKey: ['admin', 'labels', 'prefill', variantIds.join(','), billId, importId, locationId],
+    queryKey: ['admin', 'labels', 'prefill', variantIds.join(','), params.get('qty'), billId, importId, locationId],
     enabled: locationId !== undefined,
     queryFn: async (): Promise<Line[]> => {
       if (billId) return (await fetchBillLabelLines(billId)).items.map(({ quantity, ...item }) => ({ item, quantity }))
       if (importId) return (await fetchImportLabelLines(importId)).items.map(({ quantity, ...item }) => ({ item, quantity }))
       if (!variantIds.length) return []
-      return (await fetchLabelItems(variantIds, locationId)).items.map((item) => ({ item, quantity: Math.max(1, item.stock) }))
+      return (await fetchLabelItems(variantIds, locationId)).items.map((item) => ({ item, quantity: countOf.get(item.variantId) ?? Math.max(1, item.stock) }))
     },
     staleTime: Infinity,
   })

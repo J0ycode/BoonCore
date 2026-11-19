@@ -77,7 +77,7 @@ import { BillDeleteDialog, useCanDelete } from '../../components/StoreDeleteDial
 import { errorMessage } from '../inventory/shared.tsx'
 
 const PAGE_SIZE = 24
-const statusTone: Record<BillStatus, BadgeTone> = { DRAFT: 'attention', VERIFIED: 'success', DISCARDED: 'neutral' }
+const statusTone: Record<BillStatus, BadgeTone> = { DRAFT: 'info', VERIFIED: 'success', DISCARDED: 'neutral' }
 
 export function BillStatusBadge({ bill }: { bill: Pick<BillListItem, 'status' | 'extractStatus'> }) {
   if (bill.status === 'DRAFT' && isReading(bill.extractStatus)) return <Badge tone="info">Reading bill…</Badge>

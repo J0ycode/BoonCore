@@ -1,11 +1,14 @@
 import { Router } from "express";
-import { access } from "../../lib/access.js";
+import { access, assertLocationAllowed, hasFullAccess } from "../../lib/access.js";
 import { audit } from "../../lib/audit.js";
 import { canSeeCost } from "../../lib/costPrice.js";
 import { prisma } from "../../lib/prisma.js";
+import { HttpError } from "../../middleware/error.js";
 import { submitBody, submitToWebsite } from "../admin-products/pipeline.js";
 import { idParam, listQuery, productBody } from "../admin-products/schema.js";
 import { categoryTree, createProduct, getProduct, listProducts, updateProduct } from "../admin-products/service.js";
+import { receiveStock, undoReceipt } from "./receive.js";
+import { movementParam, receiveBody } from "./schema.js";
 import { productStockSummary, stockAddedByProduct } from "./stock.js";
 
 /**
@@ -64,6 +67,32 @@ storeProductsRouter.post("/send-to-website", async (req, res) => {
   const result = await submitToWebsite(submitBody.parse(req.body), req.staff!.id);
   for (const id of result.submitted) await audit(req, { action: "website.submit", targetType: "product", targetId: id });
   res.status(201).json(result);
+});
+
+/** Add product: create or restock a product and put its pieces into a shop or the store room at once. */
+storeProductsRouter.post("/receive", async (req, res) => {
+  const input = receiveBody.parse(req.body);
+  const staff = req.staff!;
+  // Purchase bills are owner/developer only, so only they can link one.
+  if (input.billId && !hasFullAccess(staff.role)) throw new HttpError(403, "Only the owner can link a purchase bill");
+  await assertLocationAllowed(staff, input.locationId, "inventory");
+  const result = await receiveStock(input, staff.id, canSeeCost(staff.role));
+  if (result.created) await audit(req, { action: "product.create", targetType: "product", targetId: result.productId });
+  await audit(req, {
+    action: "stock.received",
+    targetType: "product",
+    targetId: result.productId,
+    fields: [`location:${result.location.id}`, `units:${result.units}`, ...(result.billId ? [`bill:${result.billId}`] : [])],
+  });
+  res.status(201).json({ result });
+});
+
+/** Takes one Add product entry back out of stock (refused once its pieces were sold or moved). */
+storeProductsRouter.post("/receive/:movementId/undo", async (req, res) => {
+  const { movementId } = movementParam.parse(req.params);
+  const result = await undoReceipt(movementId, req.staff!);
+  await audit(req, { action: "stock.receipt_undone", targetType: "product", targetId: result.productId, fields: [`movement:${movementId}`] });
+  res.json({ result });
 });
 
 storeProductsRouter.get("/:id", async (req, res) => {

@@ -16,7 +16,7 @@ import { BillArchive } from './BillArchive.tsx'
 
 export { BillStatusBadge } from './BillArchive.tsx'
 
-/** Camera capture, drag-drop and file picker. Uploads, then opens the draft (which shows "Reading bill…"). */
+/** Camera capture, drag-drop and file picker. Uploads, then opens the bill to fill in its details. */
 function UploadPanel() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -93,7 +93,7 @@ function UploadPanel() {
         {manual.isError && <Banner tone="critical">{errorMessage(manual.error, 'Could not start a new bill. Try again.')}</Banner>}
         <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" variant="primary" disabled={!files.length || problems.length > 0} loading={upload.isPending} loadingLabel="Uploading…">
-            Upload and read bill
+            Upload bill
           </Button>
           <span className="text-sm text-ink/60">or</span>
           <Button onClick={() => manual.mutate()} loading={manual.isPending} loadingLabel="Starting…" disabled={upload.isPending}>
@@ -104,7 +104,7 @@ function UploadPanel() {
       {capturing && (
         <DocumentCapture
           title="Capture bill"
-          submitLabel="Upload and read bill"
+          submitLabel="Upload bill"
           maxPages={MAX_BILL_FILES}
           busy={uploadCaptured.isPending}
           error={uploadCaptured.isError ? errorMessage(uploadCaptured.error, 'The bill could not be uploaded. Try again.') : null}
@@ -129,7 +129,7 @@ export function PurchaseBillsPage() {
   return (
     <Page
       title="Purchase bills"
-      subtitle="Capture or upload a dealer's bill, check what was read, then add the stock. Every bill is kept in the archive below."
+      subtitle="Capture or upload a dealer's bill to keep a copy. Add its stock from Products, where the bill can be linked. Every bill is kept in the archive below."
       actions={[{ label: 'Suppliers', icon: 'users', to: '/purchase-bills/suppliers' }]}
     >
       <div className="grid gap-6">

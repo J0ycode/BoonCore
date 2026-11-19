@@ -40,10 +40,13 @@ export async function onlineLocationId(tx: Tx): Promise<number> {
   return online.id;
 }
 
-/** Applies one stock change. A negative delta fails with 409 instead of taking the level below zero. */
-export async function applyStockChange(tx: Tx, change: StockChange): Promise<void> {
+/**
+ * Applies one stock change. A negative delta fails with 409 instead of taking the level below zero.
+ * Returns the ledger movement's id (null for a zero change, which writes nothing).
+ */
+export async function applyStockChange(tx: Tx, change: StockChange): Promise<number | null> {
   const { variantId, locationId, delta } = change;
-  if (delta === 0) return;
+  if (delta === 0) return null;
 
   if (delta < 0) {
     // Conditional decrement: Postgres re-checks the predicate after the row lock, so the level never goes below zero.
@@ -62,7 +65,7 @@ export async function applyStockChange(tx: Tx, change: StockChange): Promise<voi
 
   await syncWebsiteStock(tx, [variantId]);
 
-  await tx.stockMovement.create({
+  const movement = await tx.stockMovement.create({
     data: {
       variantId,
       locationId,
@@ -73,7 +76,9 @@ export async function applyStockChange(tx: Tx, change: StockChange): Promise<voi
       note: change.note,
       userId: change.userId,
     },
+    select: { id: true },
   });
+  return movement.id;
 }
 
 /**
