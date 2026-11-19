@@ -32,7 +32,7 @@ export function storeSections({ canManage, canPurchase }: { canManage: boolean; 
     ...(canManage ? [{ to: '/online-orders', label: 'Online orders', icon: 'orders', badgeKey: 'toPack' } satisfies ShellNavItem] : []),
     ...(canManage ? [{ to: '/notifications', label: 'Notifications', icon: 'bell', badgeKey: 'notifications' } satisfies ShellNavItem] : []),
     // Dealer bills are owner/developer only (the API returns 403 to everyone else).
-    ...(canPurchase ? [{ to: '/purchase-bills', label: 'Purchase bills', icon: 'receipt', badgeKey: 'purchaseBills' } satisfies ShellNavItem] : []),
+    ...(canPurchase ? [{ to: '/purchase-bills', label: 'Purchase bills', icon: 'receipt' } satisfies ShellNavItem] : []),
     { to: '/attendance', label: 'Attendance', icon: 'check', badgeKey: 'attendance', badgeDot: true },
   ]
   return [
