@@ -503,6 +503,9 @@ function Thumb({ bill, className }: { bill: BillListItem; className: string }) {
   )
 }
 
+/** Makes a bill's name link cover its whole row or card, so a tap anywhere on it opens the bill. */
+const stretch = 'after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-focus'
+
 const billTitle = (b: BillListItem) => b.supplier?.name ?? `Bill #${b.id}`
 
 function SelectBox({ bill, selected, onToggle }: { bill: BillListItem; selected: boolean; onToggle: (id: number) => void }) {
@@ -512,7 +515,7 @@ function SelectBox({ bill, selected, onToggle }: { bill: BillListItem; selected:
       checked={selected}
       onChange={() => onToggle(bill.id)}
       aria-label={`Select ${billTitle(bill)}${bill.billNumber ? ` bill ${bill.billNumber}` : ''}`}
-      className="size-5 accent-night"
+      className="relative z-[1] size-5 accent-night"
     />
   )
 }
@@ -664,7 +667,7 @@ export function BillArchive() {
         <span className="flex items-center gap-3">
           <Thumb bill={b} className="h-12 w-9 shrink-0 rounded" />
           <span className="grid min-w-0">
-            <Link to={`/purchase-bills/${b.id}`} className="truncate font-medium text-ink hover:underline">{billTitle(b)}</Link>
+            <Link to={`/purchase-bills/${b.id}`} className={`truncate font-medium text-ink hover:underline ${stretch}`}>{billTitle(b)}</Link>
             {b.folders.length > 0 && <span className="truncate text-xs text-ink/60">{b.folders.map((x) => x.name).join(', ')}</span>}
           </span>
         </span>
@@ -700,6 +703,8 @@ export function BillArchive() {
       ) : view.layout === 'grid' ? (
         <BillGrid bills={items} selected={selected} onToggle={toggle} />
       ) : (
+        // Each row and card is positioned so its stretched bill link stays inside it; checkboxes and Delete sit above the link.
+        <div className="[&_li]:relative [&_li]:hover:bg-mist [&_li>div:last-child]:relative [&_li>div:last-child]:z-[1] [&_tbody_tr]:relative [&_tbody_tr]:cursor-pointer [&_tbody_tr]:hover:bg-mist">
         <ResponsiveTable
           label="Purchase bills"
           rows={items}
@@ -717,7 +722,7 @@ export function BillArchive() {
               <span className="flex items-center gap-3">
                 <SelectBox bill={b} selected={selected.has(b.id)} onToggle={toggle} />
                 <Thumb bill={b} className="h-12 w-9 shrink-0 rounded" />
-                <Link to={`/purchase-bills/${b.id}`} className="min-w-0 truncate font-medium text-ink hover:underline">{billTitle(b)}</Link>
+                <Link to={`/purchase-bills/${b.id}`} className={`min-w-0 truncate font-medium text-ink hover:underline ${stretch}`}>{billTitle(b)}</Link>
               </span>
             ),
             secondary: (b) => `${b.billNumber ?? 'No bill number'} · ${formatDate(b.billDate ?? b.createdAt)}`,
@@ -729,6 +734,7 @@ export function BillArchive() {
             ),
           }}
         />
+        </div>
       )}
       {deletedNotice && <Banner tone="success">{deletedNotice}</Banner>}
       <BillDeleteDialog
