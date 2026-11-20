@@ -409,22 +409,22 @@ export function TestRolePicker({ roles, onPick, onBack, pending }: { roles: stri
 }
 
 /**
- * Sign-in and no-access screen: brand intro beside a frosted glass card. Always dark, whatever the
- * app theme: `staff-auth` swaps in the dark tokens and data-theme="dark" drives `dark:` utilities.
+ * Sign-in and no-access screen: brand intro beside a dashboard card. Follows the app theme set on <html>
+ * (Light, Dark or System, same key and inline script as the dashboards); `staff-auth` adds the soft backdrop.
  */
 export function AuthLayout({ appName, title, subtitle, children }: { appName: string; title: ReactNode; subtitle?: ReactNode; children: ReactNode }) {
   return (
-    <div data-theme="dark" className="staff-auth relative isolate min-h-dvh overflow-x-clip text-ink">
+    <div className="staff-auth relative isolate min-h-dvh overflow-x-clip text-ink">
       <AuthBackdrop />
       <main
         id="main"
         className="relative mx-auto grid min-h-dvh w-full max-w-6xl content-center items-center gap-8 pt-[max(2rem,env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(2rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] sm:gap-10 sm:px-8 lg:grid-cols-2 lg:gap-16 lg:px-12"
       >
         <AuthIntro />
-        <div className="staff-auth-card mx-auto w-full max-w-md rounded-3xl border border-white/15 p-6 sm:p-10 lg:mr-0">
-          <p className="text-xs font-semibold tracking-wide text-white/70 uppercase">{appName}</p>
-          <h1 className="mt-1 font-display text-2xl font-semibold text-white sm:text-3xl">{title}</h1>
-          {subtitle && <p className="mt-1 text-sm text-white/75 sm:text-base">{subtitle}</p>}
+        <div className="mx-auto w-full max-w-md rounded-xl border border-line bg-surface p-6 shadow-card sm:p-10 lg:mr-0">
+          <p className="text-xs font-semibold tracking-wide text-muted uppercase">{appName}</p>
+          <h1 className="mt-1 font-display text-2xl font-semibold text-ink sm:text-3xl">{title}</h1>
+          {subtitle && <p className="mt-1 text-sm text-muted sm:text-base">{subtitle}</p>}
           <div className="mt-6 sm:mt-8">{children}</div>
         </div>
       </main>

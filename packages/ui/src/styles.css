@@ -112,8 +112,7 @@
  * Text on canvas, surface and mist, and each status colour on its own -bg, is at least 4.5:1.
  */
 @media screen {
-  :root[data-theme="dark"],
-  .staff-auth {
+  :root[data-theme="dark"] {
     color-scheme: dark;
     --color-ink: #e6e8ec;
     --color-night: #aeb3f2;
@@ -299,25 +298,19 @@
 }
 
 /*
- * Staff sign-in screen (AuthLayout): always dark. The dark tokens above apply through .staff-auth;
- * the backdrop is the midnight token with soft glows, the card is frosted glass with a solid fallback.
+ * Staff sign-in screen (AuthLayout): follows the app theme like the dashboards. The canvas token with two
+ * faint brand-token glows; stronger in dark so it reads, quiet in light so the page stays clean.
  */
 .staff-auth {
-  color-scheme: dark;
-  background-color: var(--color-midnight);
+  background-color: var(--color-canvas);
   background-image:
-    radial-gradient(60% 50% at 0% 0%, rgb(75 83 163 / 0.35), transparent 70%),
-    radial-gradient(50% 45% at 100% 100%, rgb(230 25 126 / 0.16), transparent 70%),
-    linear-gradient(160deg, #10142a 0%, var(--color-midnight) 55%, #0c0f1f 100%);
+    radial-gradient(60% 50% at 0% 0%, color-mix(in srgb, var(--color-indigo) 8%, transparent), transparent 70%),
+    radial-gradient(50% 45% at 100% 100%, color-mix(in srgb, var(--color-berry) 5%, transparent), transparent 70%);
 }
-.staff-auth-card {
-  background-color: #1d1f3a;
-  box-shadow: 0 24px 64px -16px rgb(0 0 0 / 0.65), inset 0 1px 0 rgb(255 255 255 / 0.08);
-}
-@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-  .staff-auth-card {
-    background-color: rgb(255 255 255 / 0.06);
-    -webkit-backdrop-filter: blur(20px) saturate(140%);
-    backdrop-filter: blur(20px) saturate(140%);
+@media screen {
+  :root[data-theme="dark"] .staff-auth {
+    background-image:
+      radial-gradient(60% 50% at 0% 0%, color-mix(in srgb, var(--color-indigo) 16%, transparent), transparent 70%),
+      radial-gradient(50% 45% at 100% 100%, color-mix(in srgb, var(--color-berry) 10%, transparent), transparent 70%);
   }
 }

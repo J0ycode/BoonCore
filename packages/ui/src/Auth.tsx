@@ -1,5 +1,5 @@
 import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
-import { Spinner } from './Button.tsx'
+import { buttonClass, Spinner } from './Button.tsx'
 import { Icon, type IconName } from './Icon.tsx'
 
 const IST = 'Asia/Kolkata'
@@ -40,15 +40,16 @@ export function useMinuteClock(): Date {
   return now
 }
 
-// Text inputs on the always-dark sign-in card; utilities override the light/dark base input styles.
+// Text inputs on the sign-in card: the dashboard control look (controlClass tokens; hover and focus come from the
+// base input styles), taller with room for the leading icon. Placeholder uses the muted token for AA contrast.
 const authControl =
-  'min-h-12 w-full rounded-xl border border-white/15 bg-white/5 py-3 pl-11 text-base text-white placeholder:text-white/60 hover:border-white/30 sm:min-h-12 sm:text-base focus-visible:border-focus focus-visible:outline-focus/60'
+  'min-h-12 w-full rounded-lg border border-line-strong bg-surface py-3 pl-11 text-base text-ink placeholder:text-muted sm:min-h-12 sm:text-base'
 
 /** Login ID style input with a leading icon. Wrap in <Field labelHidden> for the label. */
 export function AuthInput({ icon, className = '', ...rest }: InputHTMLAttributes<HTMLInputElement> & { icon: IconName }) {
   return (
     <div className="relative">
-      <Icon name={icon} className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-white/70" />
+      <Icon name={icon} className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-muted" />
       <input className={`${authControl} pr-3 ${className}`} {...rest} />
     </div>
   )
@@ -59,14 +60,14 @@ export function AuthPasswordInput({ className = '', ...rest }: Omit<InputHTMLAtt
   const [shown, setShown] = useState(false)
   return (
     <div className="relative">
-      <Icon name="lock" className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-white/70" />
+      <Icon name="lock" className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-muted" />
       <input type={shown ? 'text' : 'password'} className={`${authControl} pr-12 ${className}`} {...rest} />
       <button
         type="button"
         aria-label="Show password"
         aria-pressed={shown}
         onClick={() => setShown((s) => !s)}
-        className="absolute top-1/2 right-1 flex size-11 -translate-y-1/2 items-center justify-center rounded-lg text-white/70 hover:text-white"
+        className="absolute top-1/2 right-1 flex size-11 -translate-y-1/2 items-center justify-center rounded-lg text-muted hover:bg-mist hover:text-ink"
       >
         <Icon name={shown ? 'eyeOff' : 'eye'} />
       </button>
@@ -74,14 +75,14 @@ export function AuthPasswordInput({ className = '', ...rest }: Omit<InputHTMLAtt
   )
 }
 
-/** Full-width gradient submit button for the sign-in card. */
+/** Full-width submit button for the sign-in card: the dashboard primary Button, large. */
 export function AuthSubmit({ loading, loadingLabel, children, className = '', disabled, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { loading?: boolean; loadingLabel?: ReactNode }) {
   return (
     <button
       type="submit"
       disabled={disabled || loading}
       aria-busy={loading || undefined}
-      className={`inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-linear-to-r from-[#4b53a3] via-[#7c3aed] to-[#c8177a] px-5 py-3 text-base font-semibold text-white shadow-[0_10px_30px_-10px_rgb(139_92_246/0.7)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 ${className}`}
+      className={buttonClass('primary', `w-full font-semibold ${className}`, 'lg')}
       {...rest}
     >
       {loading ? <Spinner /> : null}
@@ -104,32 +105,33 @@ export function AuthIntro() {
   const now = useMinuteClock()
   return (
     <div className="flex flex-col items-center text-center lg:items-start lg:text-left">
-      <img src="/brand/logo-full.png" alt="Boon Baby" width={600} height={180} className="h-14 w-auto sm:h-20 lg:h-24" />
-      <p className="mt-3 text-[11px] font-semibold tracking-[0.35em] text-white/85 uppercase sm:text-xs">Shop management system</p>
+      <img src="/brand/logo-dark.png" alt="Boon Baby" width={600} height={180} className="h-14 w-auto sm:h-20 lg:h-24 dark:hidden" />
+      <img src="/brand/logo-full.png" alt="Boon Baby" width={600} height={180} className="hidden h-14 w-auto sm:h-20 lg:h-24 dark:block" />
+      <p className="mt-3 text-[11px] font-semibold tracking-[0.35em] text-muted uppercase sm:text-xs">Shop management system</p>
       <span aria-hidden="true" className="mt-2 block h-0.5 w-16 rounded-full bg-linear-to-r from-leaf via-sky to-berry" />
-      <p className="mt-5 text-base text-white/85 sm:mt-8 sm:text-lg">{greetingFor(now)},</p>
-      <p className="font-display text-2xl font-semibold text-white sm:text-4xl">
+      <p className="mt-5 text-base text-muted sm:mt-8 sm:text-lg">{greetingFor(now)},</p>
+      <p className="font-display text-2xl font-semibold text-ink sm:text-4xl">
         Welcome Back! <span aria-hidden="true">👋</span>
       </p>
-      <p className="mt-1 text-sm text-white/70 sm:text-base">Please sign in to continue to Boon Baby.</p>
-      <div className="mt-6 hidden items-center gap-4 rounded-2xl border border-white/10 bg-white/5 px-5 py-3.5 sm:flex">
-        <span className="flex items-center gap-2.5 text-white/90">
-          <Icon name="calendar" className="size-5 text-sky" />
+      <p className="mt-1 text-sm text-muted sm:text-base">Please sign in to continue to Boon Baby.</p>
+      <div className="mt-6 hidden items-center gap-4 rounded-xl border border-line bg-surface px-5 py-3.5 shadow-card sm:flex">
+        <span className="flex items-center gap-2.5 text-ink">
+          <Icon name="calendar" className="size-5 text-info" />
           <time dateTime={now.toISOString()}>{formatAuthDate(now)}</time>
         </span>
-        <span aria-hidden="true" className="h-7 w-px bg-white/15" />
+        <span aria-hidden="true" className="h-7 w-px bg-line" />
         <span className="flex items-center gap-2.5">
           <Icon name="clock" className="size-5 text-indigo" />
-          <time dateTime={now.toISOString()} className="font-display text-xl font-semibold text-white">{formatAuthTime(now)}</time>
+          <time dateTime={now.toISOString()} className="font-display text-xl font-semibold text-ink">{formatAuthTime(now)}</time>
         </span>
       </div>
-      <ul aria-hidden="true" className="mt-8 hidden divide-x divide-white/10 lg:flex">
+      <ul aria-hidden="true" className="mt-8 hidden divide-x divide-line lg:flex">
         {FEATURES.map((f) => (
           <li key={f.label} className="flex flex-col items-center gap-1.5 px-5 first:pl-0 last:pr-0">
-            <span className="flex size-10 items-center justify-center rounded-xl bg-white/5 text-white/80">
+            <span className="flex size-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo">
               <Icon name={f.icon} />
             </span>
-            <span className="text-xs text-white/75">{f.label}</span>
+            <span className="text-xs text-muted">{f.label}</span>
           </li>
         ))}
       </ul>
@@ -146,26 +148,26 @@ const STREAKS = (
   </>
 )
 
-/** Soft curved light streaks in the top-left and bottom-right corners (one gradient set shared by both). */
+/** Soft curved light streaks in the top-left and bottom-right corners (one gradient set shared by both), in brand tokens; fainter in light. */
 export function AuthBackdrop() {
   return (
     <>
-      <svg aria-hidden="true" focusable="false" viewBox="0 0 640 360" fill="none" className="pointer-events-none absolute top-0 left-0 w-[min(90vw,760px)]">
+      <svg aria-hidden="true" focusable="false" viewBox="0 0 640 360" fill="none" className="pointer-events-none absolute top-0 left-0 w-[min(90vw,760px)] opacity-40 dark:opacity-70">
         <defs>
           <linearGradient id="auth-streak" x1="0" y1="1" x2="1" y2="0">
-            <stop offset="0" stopColor="#f6a77c" stopOpacity="0" />
-            <stop offset="0.35" stopColor="#f6a77c" stopOpacity="0.8" />
-            <stop offset="0.7" stopColor="#ffffff" stopOpacity="0.55" />
-            <stop offset="1" stopColor="#a9aef2" stopOpacity="0" />
+            <stop offset="0" stopOpacity="0" style={{ stopColor: 'var(--color-tangerine)' }} />
+            <stop offset="0.35" stopOpacity="0.8" style={{ stopColor: 'var(--color-tangerine)' }} />
+            <stop offset="0.7" stopOpacity="0.55" style={{ stopColor: 'var(--color-berry)' }} />
+            <stop offset="1" stopOpacity="0" style={{ stopColor: 'var(--color-indigo)' }} />
           </linearGradient>
           <linearGradient id="auth-sheen" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#a9aef2" stopOpacity="0.14" />
-            <stop offset="1" stopColor="#a9aef2" stopOpacity="0" />
+            <stop offset="0" stopOpacity="0.14" style={{ stopColor: 'var(--color-indigo)' }} />
+            <stop offset="1" stopOpacity="0" style={{ stopColor: 'var(--color-indigo)' }} />
           </linearGradient>
         </defs>
         {STREAKS}
       </svg>
-      <svg aria-hidden="true" focusable="false" viewBox="0 0 640 360" fill="none" className="pointer-events-none absolute right-0 bottom-0 w-[min(90vw,760px)] rotate-180">
+      <svg aria-hidden="true" focusable="false" viewBox="0 0 640 360" fill="none" className="pointer-events-none absolute right-0 bottom-0 w-[min(90vw,760px)] rotate-180 opacity-40 dark:opacity-70">
         {STREAKS}
       </svg>
     </>

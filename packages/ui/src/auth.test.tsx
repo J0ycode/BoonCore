@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { AuthPasswordInput, formatAuthDate, formatAuthTime, greetingFor } from './Auth.tsx'
+import { AuthLayout } from './AppShell.tsx'
+import { AuthPasswordInput, AuthSubmit, formatAuthDate, formatAuthTime, greetingFor } from './Auth.tsx'
+import { buttonClass } from './Button.tsx'
 
 describe('sign-in clock (IST)', () => {
   it('greets by the shop clock, not the device clock', () => {
@@ -24,5 +26,27 @@ describe('AuthPasswordInput', () => {
     expect(html).toContain('type="password"')
     expect(html).toContain('aria-label="Show password"')
     expect(html).toContain('aria-pressed="false"')
+  })
+})
+
+describe('AuthLayout', () => {
+  it('does not force a theme, so the one set on <html> from the saved choice applies', () => {
+    const html = renderToStaticMarkup(<AuthLayout appName="Store" title="Sign in">form</AuthLayout>)
+    expect(html).not.toContain('data-theme')
+    expect(html).toContain('class="staff-auth ')
+  })
+
+  it('shows the dark-ink logo in light and the white logo in dark', () => {
+    const html = renderToStaticMarkup(<AuthLayout appName="Store" title="Sign in">form</AuthLayout>)
+    expect(html).toMatch(/src="\/brand\/logo-dark\.png"[^>]*class="[^"]*dark:hidden/)
+    expect(html).toMatch(/src="\/brand\/logo-full\.png"[^>]*class="hidden [^"]*dark:block/)
+  })
+})
+
+describe('AuthSubmit', () => {
+  it('uses the dashboard primary button', () => {
+    const html = renderToStaticMarkup(<AuthSubmit>Sign in</AuthSubmit>)
+    expect(html).toContain(buttonClass('primary', 'w-full font-semibold ', 'lg'))
+    expect(html).toContain('type="submit"')
   })
 })
