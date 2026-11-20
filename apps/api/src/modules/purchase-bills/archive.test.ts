@@ -167,6 +167,7 @@ describe("bill archive: access", () => {
       expect((await a.post(`${API}/download.zip`).send({ billIds: [b.four] })).status).toBe(403);
       expect((await a.get(`${API}/${b.four}/thumb`)).status).toBe(403);
       expect((await a.put(`${API}/${b.one}/notes`).send({ notes: "x" })).status).toBe(403);
+      expect((await a.put(`${API}/${b.one}/payment`).send({ status: "PAID" })).status).toBe(403);
     }
     expect((await request(app).get(`${API}/${b.four}/thumb`)).status).toBe(401);
     expect((await request(app).post(`${API}/download.zip`).send({ billIds: [b.four] })).status).toBe(401);
@@ -337,6 +338,25 @@ describe("bill archive: filters", () => {
     expect(res.body.bill.notes).toBe('=HYPERLINK("http://x")');
     expect((await agents.owner.put(`${API}/${b.three}/notes`).send({ notes: "x".repeat(2001) })).status).toBe(400);
     expect((await agents.owner.put(`${API}/999999999/notes`).send({ notes: "x" })).status).toBe(404);
+  });
+
+  it("records paid, partly paid and not paid, and lists bills due within 2 days", async () => {
+    const ymd = (days: number) => new Date(Date.now() + 330 * 60_000 + days * 86_400_000).toISOString().slice(0, 10);
+    const pay = (id: number, body: object) => agents.owner.put(`${API}/${id}/payment`).send(body);
+    expect((await pay(b.one, { status: "PARTIAL", dueDate: ymd(5) })).status).toBe(400);
+    expect((await pay(b.one, { status: "UNPAID" })).status).toBe(400);
+    expect((await pay(b.one, { status: "PARTIAL", amountPaid: 150_000, dueDate: ymd(5) })).status).toBe(400);
+    const partial = (await pay(b.one, { status: "PARTIAL", amountPaid: 50_000, dueDate: ymd(2) }).expect(200)).body.bill;
+    expect([partial.paymentStatus, partial.amountPaid, partial.dueDate.slice(0, 10)]).toEqual(["PARTIAL", 50_000, ymd(2)]);
+    await pay(b.two, { status: "UNPAID", dueDate: ymd(3) }).expect(200);
+    await pay(b.three, { status: "UNPAID", dueDate: ymd(-1) }).expect(200);
+    const due = async () => (await agents.owner.get(`${API}?due=1&q=P7BA`).expect(200)).body.items.map((x: { id: number }) => x.id);
+    // b.two is 3 days out; b.three is discarded.
+    expect(await due()).toEqual([b.one]);
+    const paid = (await pay(b.one, { status: "PAID", amountPaid: 1, dueDate: ymd(1) }).expect(200)).body.bill;
+    expect([paid.paymentStatus, paid.amountPaid, paid.dueDate]).toEqual(["PAID", null, null]);
+    expect(await due()).toEqual([]);
+    expect((await pay(999999999, { status: "PAID" })).status).toBe(404);
   });
 });
 

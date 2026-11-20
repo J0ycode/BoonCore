@@ -75,6 +75,7 @@ import {
 } from '../../lib/purchases.ts'
 import { BillDeleteDialog, useCanDelete } from '../../components/StoreDeleteDialogs.tsx'
 import { errorMessage } from '../inventory/shared.tsx'
+import { PaymentBadge } from './BillPayment.tsx'
 
 const PAGE_SIZE = 24
 const statusTone: Record<BillStatus, BadgeTone> = { DRAFT: 'info', VERIFIED: 'success', DISCARDED: 'neutral' }
@@ -533,7 +534,7 @@ function BillGrid({ bills, selected, onToggle }: { bills: BillListItem[]; select
             <span className="truncate text-ink/70">{b.billNumber ?? 'No bill number'} · {formatDate(b.billDate ?? b.createdAt)}</span>
             <span className="flex items-center justify-between gap-1">
               <span className="tabular-nums">{b.total === null ? '—' : formatPaise(b.total)}</span>
-              <BillStatusBadge bill={b} />
+              <span className="flex gap-1"><PaymentBadge bill={b} /><BillStatusBadge bill={b} /></span>
             </span>
           </div>
           <span className="absolute top-2 left-2 z-10 rounded bg-white/90 p-1">
@@ -682,6 +683,7 @@ export function BillArchive() {
       cell: (b) => (
         <span className="flex flex-wrap gap-1">
           <BillStatusBadge bill={b} />
+          <PaymentBadge bill={b} />
           {b.duplicateOfId && <span className="text-xs text-critical">Duplicate?</span>}
         </span>
       ),
@@ -729,7 +731,7 @@ export function BillArchive() {
             trailing: (b) => (
               <span className="grid justify-items-end gap-1">
                 <span className="tabular-nums">{b.total === null ? '—' : formatPaise(b.total)}</span>
-                <BillStatusBadge bill={b} />
+                <span className="flex gap-1"><PaymentBadge bill={b} /><BillStatusBadge bill={b} /></span>
               </span>
             ),
           }}

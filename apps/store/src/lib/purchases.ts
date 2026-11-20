@@ -4,6 +4,10 @@ import { ApiError, request, type StaffUser } from './api.ts'
 export const canManagePurchases = (user: StaffUser) => user.role === 'OWNER' || user.role === 'DEVELOPER'
 
 export type BillStatus = 'DRAFT' | 'VERIFIED' | 'DISCARDED'
+export type PaymentStatus = 'PAID' | 'PARTIAL' | 'UNPAID'
+export type PaymentInput = { status: PaymentStatus; amountPaid: number | null; dueDate: string | null }
+/** Bill payment fields; null status means not recorded yet. */
+type Payment = { paymentStatus: PaymentStatus | null; amountPaid: number | null; dueDate: string | null }
 export type ExtractStatus = 'PENDING' | 'RUNNING' | 'DONE' | 'FAILED'
 
 export type Supplier = {
@@ -39,7 +43,7 @@ export type BillListItem = {
   uploadedBy: { id: number; name: string }
   verifiedBy: { id: number; name: string } | null
   folders: { id: number; name: string }[]
-}
+} & Payment
 
 export type CellField = 'description' | 'hsn' | 'qty' | 'rate' | 'mrp' | 'discountPct' | 'taxPct' | 'amount'
 
@@ -117,7 +121,7 @@ export type Bill = {
   notes: string | null
   hasThumb: boolean
   folders: { id: number; name: string }[]
-}
+} & Payment
 
 export type BillInput = {
   supplierId: number | null
@@ -155,6 +159,10 @@ export const discardBill = async (id: number, reason: string) => (await request<
 export const billFileUrl = (id: number, index: number) => `/api/admin/purchase-bills/${id}/files/${index}`
 /** First-page thumbnail (authed, privately cached). Only for bills with `hasThumb`. */
 export const billThumbUrl = (id: number) => `/api/admin/purchase-bills/${id}/thumb`
+export const saveBillPayment = async (id: number, input: PaymentInput) => (await request<{ bill: Bill }>('PUT', `/purchase-bills/${id}/payment`, input)).bill
+export const dueBillsQueryKey = ['store', 'purchase-bills', 'due'] as const
+/** Bills not fully paid that are due within PAYMENT_ALERT_DAYS or overdue, soonest first. */
+export const fetchDueBills = async () => (await fetchBillPage('?due=1&sort=dueDate&dir=asc&pageSize=50')).items
 export const saveBillNotes = async (id: number, notes: string) => (await request<{ bill: Bill }>('PUT', `/purchase-bills/${id}/notes`, { notes })).bill
 
 // ---------------------------------------------------------------- Archive and folders
@@ -219,6 +227,21 @@ export const updateSupplier = (id: number, input: SupplierInput) => request<{ su
 
 /** True while the server is still reading the bill; the review screen polls until it is done. */
 export const isReading = (s: ExtractStatus) => s === 'PENDING' || s === 'RUNNING'
+
+/** Matches the API: due-soon alerts start this many days before the due date. */
+export const PAYMENT_ALERT_DAYS = 2
+export const PAYMENT_LABEL: Record<PaymentStatus, string> = { PAID: 'Paid', PARTIAL: 'Partly paid', UNPAID: 'Not paid' }
+
+/** Whole days from today (local) to a YYYY-MM-DD due date; negative when overdue. */
+export function daysUntil(dueDate: string, today = new Date()) {
+  const [y, m, d] = dueDate.slice(0, 10).split('-').map(Number)
+  return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())) / 86_400_000)
+}
+
+export const dueLabel = (dueDate: string, today = new Date()) => {
+  const n = daysUntil(dueDate, today)
+  return n < 0 ? `Overdue by ${-n} day${n === -1 ? '' : 's'}` : n === 0 ? 'Due today' : n === 1 ? 'Due tomorrow' : `Due in ${n} days`
+}
 
 export const STATUS_LABEL: Record<BillStatus, string> = { DRAFT: 'Saved', VERIFIED: 'Stock added', DISCARDED: 'Discarded' }
 

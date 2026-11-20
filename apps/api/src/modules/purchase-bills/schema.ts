@@ -22,7 +22,7 @@ const listOf = <T extends z.ZodType>(item: T, max: number) =>
 const ids = listOf(z.coerce.number().int().positive(), 50);
 const flag = z.enum(["1", "0", "true", "false"]).transform((v) => v === "1" || v === "true").optional();
 
-export const BILL_SORTS = ["billDate", "createdAt", "total", "supplier", "billNumber"] as const;
+export const BILL_SORTS = ["billDate", "createdAt", "total", "supplier", "billNumber", "dueDate"] as const;
 
 /** Every archive filter; all combine with AND, values inside one multi-value filter combine with OR. */
 export const billsQuery = z
@@ -48,6 +48,8 @@ export const billsQuery = z
     product: z.string().trim().max(100).optional(),
     variant: z.coerce.number().int().positive().optional(),
     duplicate: flag,
+    /** Not fully paid and due within PAYMENT_ALERT_DAYS (or overdue). */
+    due: flag,
     /** Year / month folders: bill date, falling back to the upload date (IST) when the bill has none. */
     year: z.coerce.number().int().min(2000).max(2100).optional(),
     month: z.coerce.number().int().min(1).max(12).optional(),
@@ -83,6 +85,22 @@ export const folderBillsBody = z.object({ billIds, remove: z.boolean().default(f
 /** Bulk ZIP download: the selected bills' files. */
 export const zipBody = z.object({ billIds: billIds.max(200) });
 export const notesBody = z.object({ notes: optionalText(2000) });
+
+/** Paid in full, partly paid (amount so far + due date for the rest), or not paid (due date). */
+export const paymentBody = z
+  .object({
+    status: z.enum(["PAID", "PARTIAL", "UNPAID"]),
+    amountPaid: paise.nullish(),
+    dueDate: z.iso.date().nullish(),
+  })
+  .refine((p) => p.status !== "PARTIAL" || (p.amountPaid ?? 0) > 0, { message: "Enter the amount paid", path: ["amountPaid"] })
+  .refine((p) => p.status === "PAID" || Boolean(p.dueDate), { message: "Pick the due date", path: ["dueDate"] })
+  .transform((p) => ({
+    status: p.status,
+    amountPaid: p.status === "PARTIAL" ? (p.amountPaid ?? null) : null,
+    dueDate: p.status === "PAID" ? null : (p.dueDate ?? null),
+  }));
+export type PaymentInput = z.infer<typeof paymentBody>;
 
 export const gstinField = z
   .string()

@@ -19,6 +19,7 @@ import { BillDeleteDialog, useCanDelete } from '../../components/StoreDeleteDial
 import { errorMessage } from '../inventory/shared.tsx'
 import { BillFiling } from './BillFiling.tsx'
 import { BillPreview } from './BillParts.tsx'
+import { BillPayment } from './BillPayment.tsx'
 import { BillStatusBadge } from './PurchaseBillsPage.tsx'
 
 const NEW_SUPPLIER = 'new'
@@ -220,6 +221,7 @@ export function PurchaseBillPage() {
           ) : (
             <BillRecord bill={b} />
           )}
+          {!(b.status === 'DRAFT' && isReading(b.extractStatus)) && <BillPayment key={`${b.id}-pay-${b.paymentStatus}-${b.amountPaid}-${b.dueDate}`} bill={b} />}
           <BillFiling bill={b} />
         </div>
       )}

@@ -1,6 +1,6 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState, type DragEvent, type FormEvent } from 'react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { Banner, Button, Card, DocumentCapture, Page } from '@boon/ui'
 import {
   ACCEPTED_BILL_TYPES,
@@ -9,8 +9,13 @@ import {
   purchasesQueryKey,
   uploadBill,
   createManualBill,
+  dueBillsQueryKey,
+  dueLabel,
+  daysUntil,
+  fetchDueBills,
   uploadProblems,
 } from '../../lib/purchases.ts'
+import { formatDate, formatPaise } from '../../lib/format.ts'
 import { errorMessage } from '../inventory/shared.tsx'
 import { BillArchive } from './BillArchive.tsx'
 
@@ -125,6 +130,30 @@ function UploadPanel() {
   )
 }
 
+/** Alert for bills not fully paid that are due within 2 days or overdue. */
+function DueBillsAlert() {
+  const due = useQuery({ queryKey: dueBillsQueryKey, queryFn: fetchDueBills })
+  const bills = due.data ?? []
+  if (!bills.length) return null
+  const overdue = bills.some((b) => b.dueDate && daysUntil(b.dueDate) < 0)
+  return (
+    <Banner tone={overdue ? 'critical' : 'warning'} title={`${bills.length} bill${bills.length === 1 ? '' : 's'} to pay soon`}>
+      <ul className="mt-1 grid gap-1">
+        {bills.map((b) => (
+          <li key={b.id}>
+            <Link to={`/purchase-bills/${b.id}`} className="font-medium underline">
+              {b.supplier?.name ?? `Bill #${b.id}`}{b.billNumber ? ` · ${b.billNumber}` : ''}
+            </Link>
+            {' — '}
+            {b.dueDate && `${dueLabel(b.dueDate)} (${formatDate(b.dueDate)})`}
+            {b.total !== null && ` · ${formatPaise(b.total - (b.amountPaid ?? 0))} to pay`}
+          </li>
+        ))}
+      </ul>
+    </Banner>
+  )
+}
+
 export function PurchaseBillsPage() {
   return (
     <Page
@@ -133,6 +162,7 @@ export function PurchaseBillsPage() {
       actions={[{ label: 'Suppliers', icon: 'users', to: '/purchase-bills/suppliers' }]}
     >
       <div className="grid gap-6">
+        <DueBillsAlert />
         <UploadPanel />
         <BillArchive />
       </div>

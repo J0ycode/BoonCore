@@ -85,10 +85,10 @@ describe("GET /api/admin/badges", () => {
   it("gives STAFF no store-side counts and STORE_STAFF no purchase bills", async () => {
     const staff = (await badges("staffA", "app=store")).badges;
     expect(staff.transfers).toBeUndefined();
-    expect(staff.purchaseBills).toBeUndefined();
+    expect(staff.billsDue).toBeUndefined();
     const store = (await badges("store", "app=store")).badges;
     expect(typeof store.transfers).toBe("number");
-    expect(store.purchaseBills).toBe(0);
+    expect(store.billsDue).toBe(0);
   });
 
   it("never counts SECURITY alerts for an OWNER, but does for a DEVELOPER", async () => {

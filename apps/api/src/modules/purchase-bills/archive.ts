@@ -4,7 +4,7 @@ import { istDateStart } from "../../lib/istTime.js";
 import { prisma } from "../../lib/prisma.js";
 import { HttpError } from "../../middleware/error.js";
 import { filesOf, readBillFile, removeBillFiles, storeBillThumbnail } from "./files.js";
-import type { BillFilters } from "./schema.js";
+import type { BillFilters, PaymentInput } from "./schema.js";
 import { ZipWriter } from "./zip.js";
 
 const READ_STATES = { reading: ["PENDING", "RUNNING"], done: ["DONE"], failed: ["FAILED"] } as const;
@@ -56,6 +56,7 @@ export function billWhere(f: BillFilters): Prisma.PurchaseBillWhereInput {
   }
   if (f.variant) and.push({ items: { some: { variantId: f.variant } } });
   if (f.duplicate !== undefined) and.push({ duplicateOfId: f.duplicate ? { not: null } : null });
+  if (f.due) and.push(dueSoonWhere());
   if (f.year) {
     const [y, m] = [f.year, f.month];
     const fromYmd = `${y}-${String(m ?? 1).padStart(2, "0")}-01`;
@@ -77,6 +78,8 @@ export function billOrder({ sort, dir }: Pick<BillFilters, "sort" | "dir">): Pri
   const first: Prisma.PurchaseBillOrderByWithRelationInput =
     sort === "billDate"
       ? { billDate: nullsLast }
+      : sort === "dueDate"
+        ? { dueDate: nullsLast }
       : sort === "total"
         ? { total: nullsLast }
         : sort === "billNumber"
@@ -101,6 +104,9 @@ const listSelect = {
   thumb: true,
   duplicateOfId: true,
   notes: true,
+  paymentStatus: true,
+  amountPaid: true,
+  dueDate: true,
   supplier: { select: { id: true, name: true, gstin: true } },
   location: { select: { id: true, name: true, code: true } },
   uploadedBy: { select: { id: true, name: true } },
@@ -239,6 +245,29 @@ export async function setBillNotes(id: number, notes: string | null | undefined)
     if (errCode(err) === "P2025") throw new HttpError(404, "Bill not found");
     throw err;
   }
+}
+
+/** Due-soon alerts start this many days before the due date. */
+export const PAYMENT_ALERT_DAYS = 2;
+
+/** Bills not fully paid whose due date is within PAYMENT_ALERT_DAYS of today (IST) or already past; discarded bills never alert. */
+export function dueSoonWhere(now = new Date()): Prisma.PurchaseBillWhereInput {
+  const today = utcDate(new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10));
+  const limit = new Date(today.getTime() + PAYMENT_ALERT_DAYS * 86_400_000);
+  return { status: { not: "DISCARDED" }, paymentStatus: { in: ["UNPAID", "PARTIAL"] }, dueDate: { lte: limit } };
+}
+
+/** Records the bill's payment; allowed in any status (a filed bill is usually paid later). */
+export async function setBillPayment(id: number, p: PaymentInput) {
+  const bill = await prisma.purchaseBill.findUnique({ where: { id }, select: { total: true } });
+  if (!bill) throw new HttpError(404, "Bill not found");
+  if (p.amountPaid !== null && bill.total !== null && p.amountPaid >= bill.total) {
+    throw new HttpError(400, "The amount paid covers the whole bill. Mark it paid instead.");
+  }
+  await prisma.purchaseBill.update({
+    where: { id },
+    data: { paymentStatus: p.status, amountPaid: p.amountPaid, dueDate: p.dueDate ? utcDate(p.dueDate) : null },
+  });
 }
 
 // ---------------------------------------------------------------- Thumbnails

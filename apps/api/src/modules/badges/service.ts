@@ -8,6 +8,7 @@ import { countUnreadStockNotifications, SHOP_STOCK, STORE_STOCK } from "../stock
 import { shopOverview } from "../stock-requests/service.js";
 import { pendingCount as pendingShopAccess } from "../shop-access/service.js";
 import { countOpenRefunds } from "../refunds/service.js";
+import { dueSoonWhere } from "../purchase-bills/archive.js";
 
 type Staff = { id: number; role: StaffRole };
 export type BadgeApp = "store" | "pos" | "admin" | "ops";
@@ -37,7 +38,7 @@ async function posBadges(staff: Staff, locationId: number): Promise<Badges> {
 /** Website orders the store still has to pack (PAID). */
 const countToPack = () => prisma.order.count({ where: { channel: "ONLINE", status: "PAID" } });
 
-/** Store system: returns arriving at MAIN and open return requests; shop requests and unread notes; bills to verify (owner side); website orders to pack. */
+/** Store system: returns arriving at MAIN and open return requests; shop requests and unread notes; bills due for payment within 2 days or overdue (owner side); website orders to pack. */
 async function storeBadges(staff: Staff): Promise<Badges> {
   const attendance = await checkInDue(staff);
   if (!STORE_SIDE.includes(staff.role)) return { attendance };
@@ -46,10 +47,10 @@ async function storeBadges(staff: Staff): Promise<Badges> {
     prisma.stockRequest.count({ where: { type: "RETURN_REQUEST", status: "OPEN" } }),
     prisma.stockRequest.count({ where: { type: "SHOP_REQUEST", status: "OPEN" } }),
     countUnreadStockNotifications(staff.id, { category: STORE_STOCK }),
-    FULL.includes(staff.role) ? prisma.purchaseBill.count({ where: { status: "DRAFT" } }) : Promise.resolve(0),
+    FULL.includes(staff.role) ? prisma.purchaseBill.count({ where: dueSoonWhere() }) : Promise.resolve(0),
     countToPack(),
   ]);
-  return { transfers: arriving + returnRequests, returnRequests, notifications: shopRequests + unread, purchaseBills: bills, attendance, toPack };
+  return { transfers: arriving + returnRequests, returnRequests, notifications: shopRequests + unread, billsDue: bills, attendance, toPack };
 }
 
 /** Website admin: orders to pack or ship, store submissions to decide, unsent OTPs. */

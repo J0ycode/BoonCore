@@ -38,6 +38,7 @@ describe('store menu', () => {
       '/transfers?tab=returns': 'returnRequests',
       '/online-orders': 'toPack',
       '/notifications': 'notifications',
+      '/purchase-bills': 'billsDue',
       '/attendance': 'attendance',
     })
   })

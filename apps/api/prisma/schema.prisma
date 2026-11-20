@@ -1537,6 +1537,13 @@ enum PurchaseBillStatus {
   DISCARDED
 }
 
+/// Whether the dealer has been paid for the bill.
+enum PurchasePaymentStatus {
+  PAID
+  PARTIAL
+  UNPAID
+}
+
 enum PurchaseExtractStatus {
   PENDING
   RUNNING
@@ -1589,6 +1596,12 @@ model PurchaseBill {
   /// Set when extraction found the same dealer's bill number already entered on this bill.
   duplicateOfId Int?
   folders       PurchaseBillFolder[]
+  /// Null until the owner records it (bills filed before payment tracking).
+  paymentStatus PurchasePaymentStatus?
+  /// Paise paid so far; set only for PARTIAL.
+  amountPaid    Int?
+  /// When the rest is due; set only for PARTIAL and UNPAID. Due-soon alerts start 2 days before.
+  dueDate       DateTime?             @db.Date
 
   /// The same dealer's bill number can be entered only once.
   @@unique([supplierId, billNumber])
@@ -1598,6 +1611,7 @@ model PurchaseBill {
   @@index([total])
   @@index([locationId])
   @@index([uploadedById])
+  @@index([paymentStatus, dueDate])
   @@index([verifiedById])
   @@index([extractStatus])
   @@index([duplicateOfId])

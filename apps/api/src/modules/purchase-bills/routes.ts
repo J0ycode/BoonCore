@@ -14,6 +14,7 @@ import {
   listFolders,
   saveFolder,
   setBillNotes,
+  setBillPayment,
   streamBillsZip,
 } from "./archive.js";
 import {
@@ -26,6 +27,7 @@ import {
   folderDeleteQuery,
   idParam,
   notesBody,
+  paymentBody,
   supplierBody,
   suppliersQuery,
   zipBody,
@@ -200,6 +202,15 @@ purchaseBillsRouter.put("/:id/notes", async (req, res) => {
   const { notes } = notesBody.parse(req.body);
   await setBillNotes(id, notes);
   await audit(req, { action: "purchase.bill_updated", targetType: "purchase_bill", targetId: id, fields: ["notes"] });
+  res.json({ bill: await getBill(id) });
+});
+
+/** Paid, partly paid or not paid, with the due date; allowed in any status. */
+purchaseBillsRouter.put("/:id/payment", async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const input = paymentBody.parse(req.body);
+  await setBillPayment(id, input);
+  await audit(req, { action: "purchase.bill_updated", targetType: "purchase_bill", targetId: id, fields: ["paymentStatus", "amountPaid", "dueDate"] });
   res.json({ bill: await getBill(id) });
 });
 
