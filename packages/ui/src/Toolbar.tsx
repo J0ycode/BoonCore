@@ -25,7 +25,7 @@ export function Toolbar({ search, onSearch, searchLabel = 'Search', searchPlaceh
   const [sheetOpen, setSheetOpen] = useState(false)
   const searchId = useId()
   const searchBox = onSearch && (
-    <div className="relative min-w-0 flex-1 sm:max-w-xs">
+    <div className="relative min-w-48 flex-1 basis-64 sm:max-w-md">
       <label htmlFor={searchId} className="sr-only">{searchLabel}</label>
       <Icon name="search" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink/45" />
       <input
@@ -34,7 +34,7 @@ export function Toolbar({ search, onSearch, searchLabel = 'Search', searchPlaceh
         value={search ?? ''}
         onChange={(e) => onSearch(e.target.value)}
         placeholder={searchPlaceholder}
-        className="w-full rounded-lg border py-1.5 pr-3 pl-9"
+        className="w-full rounded-lg border py-2 pr-3 pl-9 text-base"
       />
     </div>
   )

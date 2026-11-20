@@ -49,6 +49,8 @@ export function BillGrid({
         {lines.map((l, i) => {
           const isSelected = i === selected
           const lineDiscount = l.discountPerUnit * l.qty
+          // Product discount: MRP less selling price. Our line discount comes on top of it.
+          const productDiscount = Math.max(0, l.mrp - l.price) * l.qty
           return (
             <li
               key={l.variantId}
@@ -67,7 +69,8 @@ export function BillGrid({
                     {formatPaise(l.price)} each
                     {l.mrp > l.price && <span className="ml-1 text-ink/50 line-through">{formatPaise(l.mrp)}</span>}
                   </span>
-                  {lineDiscount > 0 && <span className="font-medium text-success">−{formatPaise(lineDiscount)} off</span>}
+                  {productDiscount > 0 && <span className="font-medium text-success">−{formatPaise(productDiscount)} on MRP</span>}
+                  {lineDiscount > 0 && <span className="font-medium text-success">−{formatPaise(lineDiscount)} our discount</span>}
                 </p>
                 {overStock(l) && <p className="text-xs font-semibold text-warning">Only {l.stock} in stock here</p>}
                 {l.note && <p className="text-xs text-ink/60 [overflow-wrap:anywhere]">Note: {l.note}</p>}

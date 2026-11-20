@@ -48,8 +48,8 @@ export function SummaryPanel({
       <dl className="space-y-0.5 text-sm">
         <Row label="Items / qty" value={`${totals.itemCount} / ${totals.totalQty}`} tone="muted" />
         <Row label="Subtotal at MRP" value={formatPaise(totals.mrpTotal)} />
-        {totals.itemSavings > 0 && <Row label="Item savings" value={minus(totals.itemSavings)} tone="save" />}
-        {totals.lineDiscounts > 0 && <Row label="Line discounts" value={minus(totals.lineDiscounts)} tone="save" />}
+        {totals.itemSavings > 0 && <Row label="Product discount (MRP − price)" value={minus(totals.itemSavings)} tone="save" />}
+        {totals.lineDiscounts > 0 && <Row label="Our line discounts" value={minus(totals.lineDiscounts)} tone="save" />}
       </dl>
       <div className="mt-2 flex items-end gap-2">
         <label className="flex-1 text-sm">
@@ -84,7 +84,10 @@ export function SummaryPanel({
           (settings ? `Staff limit: ${settings.maxLineDiscountPct}% a line, ${settings.maxBillDiscountPct}% a bill. More needs owner approval.` : '')}
       </p>
       <dl className="mt-2 space-y-0.5 border-t border-line pt-2 text-sm">
-        {totals.billDiscount > 0 && <Row label="Bill discount" value={minus(totals.billDiscount)} tone="save" />}
+        {totals.billDiscount > 0 && <Row label="Our bill discount" value={minus(totals.billDiscount)} tone="save" />}
+        {totals.itemSavings + totals.lineDiscounts + totals.billDiscount > 0 && (
+          <Row label="Total discount" value={minus(totals.itemSavings + totals.lineDiscounts + totals.billDiscount)} tone="save" />
+        )}
         {totals.roundOff !== 0 && (
           <Row label="Round off" value={`${totals.roundOff > 0 ? '+' : '−'}${formatPaise(Math.abs(totals.roundOff))}`} tone="muted" />
         )}
