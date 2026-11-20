@@ -1,13 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Badge, Banner, Button, Dialog, ErrorState, LoadingState } from '@boon/ui'
-import { ApiError, needsApproval, type StaffUser } from '../../lib/api.ts'
+import type { StaffUser } from '../../lib/api.ts'
 import { CASH_CATEGORIES, CASH_TYPE_LABELS, canVoid, NOTE_MAX, validateCashForm } from '../../lib/cash.ts'
 import { formatPaise } from '../../lib/format.ts'
 import { errorMessage, fieldClass } from '../../lib/forms.ts'
-import { addCashEntry, fetchDay, formatIstTime, voidCashEntry, type Approval, type CashEntry, type CashType, type Shop } from '../../lib/pos.ts'
+import { addCashEntry, fetchDay, formatIstTime, voidCashEntry, type CashEntry, type CashType, type Shop } from '../../lib/pos.ts'
 import { floatSourceText } from '../day/OpeningFloat.tsx'
-import { ApprovalDialog } from './dialogs.tsx'
 
 const ACTIONS: { type: CashType; label: string }[] = [
   { type: 'EXPENSE', label: 'Add expense' },
@@ -15,29 +14,21 @@ const ACTIONS: { type: CashType; label: string }[] = [
   { type: 'WITHDRAWAL', label: 'Withdraw cash' },
 ]
 
-function EntryForm({ type, shopId, staff, onDone, onCancel }: { type: CashType; shopId: number; staff: boolean; onDone: () => void; onCancel: () => void }) {
+function EntryForm({ type, shopId, onDone, onCancel }: { type: CashType; shopId: number; onDone: () => void; onCancel: () => void }) {
   const [category, setCategory] = useState<string>(CASH_CATEGORIES[type][0].value)
   const [amountText, setAmountText] = useState('')
   const [note, setNote] = useState('')
   const [tried, setTried] = useState(false)
-  const [approving, setApproving] = useState(false)
   const check = validateCashForm({ type, category, amountText, note })
   const errors = tried && !check.ok ? check.errors : {}
   const save = useMutation({
-    mutationFn: (approval?: Approval) => {
+    mutationFn: () => {
       if (!check.ok) throw new Error('Check the form')
-      return addCashEntry({ locationId: shopId, type, category, amount: check.amount, note: check.note, approval })
+      return addCashEntry({ locationId: shopId, type, category, amount: check.amount, note: check.note })
     },
-    onSuccess: () => {
-      setApproving(false)
-      onDone()
-    },
-    onError: (err) => {
-      if (needsApproval(err)) setApproving(true)
-    },
+    onSuccess: onDone,
   })
-  const approvalError = save.error instanceof ApiError && save.error.details.approvalFailed === true ? save.error : null
-  const formError = save.error && !needsApproval(save.error) && !approvalError ? save.error : null
+  const formError = save.error
 
   return (
     <>
@@ -46,8 +37,7 @@ function EntryForm({ type, shopId, staff, onDone, onCancel }: { type: CashType; 
           e.preventDefault()
           setTried(true)
           if (!check.ok) return
-          if (type === 'WITHDRAWAL' && staff) setApproving(true)
-          else save.mutate(undefined)
+          save.mutate()
         }}
         className="space-y-3 rounded-lg border border-line p-3 text-sm"
       >
@@ -106,28 +96,15 @@ function EntryForm({ type, shopId, staff, onDone, onCancel }: { type: CashType; 
             )}
           </div>
         </div>
-        {type === 'WITHDRAWAL' && staff && <p className="text-ink/70">An owner must approve a withdrawal with their login ID and password.</p>}
+        {type === 'WITHDRAWAL' && <p className="text-ink/70">The owners are notified of every withdrawal.</p>}
         {formError && <Banner>{errorMessage(formError)}</Banner>}
         <div className="flex justify-end gap-2">
           <Button onClick={onCancel}>Cancel</Button>
-          <Button type="submit" variant="primary" loading={save.isPending && !approving} loadingLabel="Saving…">
+          <Button type="submit" variant="primary" loading={save.isPending} loadingLabel="Saving…">
             Save {CASH_TYPE_LABELS[type].toLowerCase()}
           </Button>
         </div>
       </form>
-      {/* Outside the form: the approval dialog has its own form, and forms cannot nest. */}
-      <ApprovalDialog
-          open={approving}
-          error={approvalError}
-          pending={save.isPending}
-          message="Taking cash out of the drawer needs an owner. They enter their own login ID and password; it is recorded on the entry."
-          submitLabel="Approve withdrawal"
-          onApprove={(approval) => save.mutate(approval)}
-          onClose={() => {
-            setApproving(false)
-            save.reset()
-          }}
-        />
     </>
   )
 }
@@ -236,7 +213,6 @@ export function CashDrawerDialog({ open, onClose, shop, user, day }: { open: boo
               key={form}
               type={form}
               shopId={shop.id}
-              staff={user.role === 'STAFF' || user.role === 'STORE_STAFF'}
               onCancel={() => setForm(null)}
               onDone={() => {
                 setForm(null)

@@ -1,6 +1,7 @@
 import { Prisma } from "../../generated/prisma/client.js";
 import type { StaffRole } from "../../generated/prisma/enums.js";
 import { prisma } from "../../lib/prisma.js";
+import { CATEGORY_LABELS } from "../pos/cash.js";
 import { categoriesFor, opsOrigin, opsUrlFor, sendPush, type NotificationCategory } from "./push.js";
 
 const istFormat = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" });
@@ -112,6 +113,26 @@ export async function notifyPosSale(orderNo: string) {
     app: "pos",
     actorUserId: order.posSale.cashierId,
     dedupeKey: `pos-sale-${order.id}`,
+    path: "/dashboard?category=pos",
+  });
+}
+
+/** A POS cash withdrawal (no approver is asked at the till, so the owners hear about each one). Reads the stored entry. */
+export async function notifyPosWithdrawal(entryId: number) {
+  const e = await prisma.posCashEntry.findUnique({
+    where: { id: entryId },
+    select: { type: true, category: true, amount: true, note: true, createdById: true, createdByName: true, createdAt: true, location: { select: { name: true } } },
+  });
+  if (!e || e.type !== "WITHDRAWAL") return false;
+  const reason = `${CATEGORY_LABELS[e.category] ?? e.category}${e.note ? `: ${e.note}` : ""}`;
+  return createNotification({
+    category: "SALE",
+    kind: "pos-withdrawal",
+    key: `withdrawal-${entryId}`,
+    summary: `Cash withdrawal at ${e.location.name}: ${rupees(e.amount)} (${reason}), by ${e.createdByName} at ${istTime(e.createdAt)}`,
+    app: "pos",
+    actorUserId: e.createdById,
+    dedupeKey: `pos-withdrawal-${entryId}`,
     path: "/dashboard?category=pos",
   });
 }

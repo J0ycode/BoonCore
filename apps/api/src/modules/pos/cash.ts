@@ -4,7 +4,6 @@ import { hasFullAccess } from "../../lib/access.js";
 import { istDayStart } from "../../lib/istTime.js";
 import { prisma } from "../../lib/prisma.js";
 import { HttpError } from "../../middleware/error.js";
-import { approval } from "./schema.js";
 
 /**
  * The cash drawer outside sales: EXPENSE and WITHDRAWAL take cash out, PAY_IN puts it in. Entries are only added for
@@ -19,7 +18,6 @@ interface Staff {
   name: string;
   role: StaffRole;
 }
-type Approver = { id: number; name: string };
 
 export const CASH_CATEGORIES = {
   EXPENSE: ["TEA_SNACKS", "CLEANING", "TRANSPORT", "SUPPLIES", "REPAIRS", "SALARY_ADVANCE", "OTHER"],
@@ -61,7 +59,6 @@ export const cashEntryBody = z
       .max(300)
       .transform((s) => s || null)
       .nullish(),
-    approval: approval.optional(),
   })
   .superRefine((b, ctx) => {
     if (!(CASH_CATEGORIES[b.type] as readonly string[]).includes(b.category)) {
@@ -138,18 +135,11 @@ async function openShop(db: Db, locationId: number) {
 /** Past days are closed (finalized automatically after midnight); today stays open after any number of tally saves. */
 const isClosed = (day: string) => day < todayYmd();
 
-/** STAFF withdrawals need an approver (verified by the route with verifyApprover); OWNER/DEVELOPER never do. */
-export const withdrawalNeedsApproval = (type: PosCashType, role: StaffRole) => type === "WITHDRAWAL" && !hasFullAccess(role);
-
-export async function addCashEntry(body: CashEntryBody, staff: Staff, approver: Approver | null, ip: string | null) {
-  const needsApproval = withdrawalNeedsApproval(body.type, staff.role);
-  if (needsApproval && !approver) {
-    throw new HttpError(403, "Cash withdrawals need owner approval", { needsApproval: true });
-  }
+/** No approver for any entry: withdrawals notify the owners instead (see the route). */
+export async function addCashEntry(body: CashEntryBody, staff: Staff) {
   const day = todayYmd();
   return prisma.$transaction(async (tx) => {
     const shop = await openShop(tx, body.locationId);
-    const approvedBy = needsApproval ? approver : null;
     const row = await tx.posCashEntry.create({
       data: {
         locationId: body.locationId,
@@ -160,15 +150,8 @@ export async function addCashEntry(body: CashEntryBody, staff: Staff, approver: 
         note: body.note ?? null,
         createdById: staff.id,
         createdByName: staff.name,
-        approverId: approvedBy?.id ?? null,
-        approverName: approvedBy?.name ?? null,
       },
     });
-    if (approvedBy) {
-      await tx.auditLog.create({
-        data: { actorId: approvedBy.id, action: "pos.withdrawal_approved", targetType: "PosCashEntry", targetId: String(row.id), fields: ["amount"], ip },
-      });
-    }
     return { entry: toEntry(row), phrase: entryPhrase(row, shop.name) };
   });
 }

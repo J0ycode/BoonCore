@@ -21,7 +21,7 @@ import {
   tallyBody,
 } from "./schema.js";
 import * as pos from "./service.js";
-import { notifyInBackground, notifyPosSale } from "../security/notify.js";
+import { notifyInBackground, notifyPosSale, notifyPosWithdrawal } from "../security/notify.js";
 import { posAccessRouter } from "../shop-access/routes.js";
 import { customerIdParam, scopedListQuery } from "../customers/schema.js";
 import { getScopedCustomer, listScopedCustomers } from "../customers/service.js";
@@ -203,11 +203,9 @@ posRouter.get("/cash", async (req, res) => {
 posRouter.post("/cash", async (req, res) => {
   const body = cash.cashEntryBody.parse(req.body);
   await assertLocationAllowed(req.staff!, body.locationId);
-  // argon2 runs before the transaction; only STAFF withdrawals use an approval.
-  const approver =
-    body.approval && cash.withdrawalNeedsApproval(body.type, req.staff!.role) ? await pos.verifyApprover(body.approval) : null;
-  const { entry, phrase } = await cash.addCashEntry(body, req.staff!, approver, req.ip ?? null);
+  const { entry, phrase } = await cash.addCashEntry(body, req.staff!);
   await audit(req, { action: `pos.cash_${body.type.toLowerCase()}`, targetType: "PosCashEntry", targetId: entry.id, fields: ["amount", "category"] });
+  if (entry.type === "WITHDRAWAL") notifyInBackground(() => notifyPosWithdrawal(entry.id));
   res.locals.activityDetail = phrase;
   res.status(201).json({ entry });
 });

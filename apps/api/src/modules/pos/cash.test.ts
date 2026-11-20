@@ -51,6 +51,7 @@ const as: Record<keyof typeof users, Agent> = {} as Record<keyof typeof users, A
 async function cleanup() {
   const shops = await prisma.location.findMany({ where: { code: { in: [SHOP_A, SHOP_B] } }, select: { id: true } });
   const ids = shops.map((s) => s.id);
+  await prisma.securityAlert.deleteMany({ where: { kind: "pos-withdrawal", summary: { startsWith: "Cash withdrawal at Cash Test " } } });
   await prisma.posCashEntry.deleteMany({ where: { locationId: { in: ids } } });
   await prisma.posDayClose.deleteMany({ where: { locationId: { in: ids } } });
   await prisma.posDayOpen.deleteMany({ where: { locationId: { in: ids } } });
@@ -72,6 +73,7 @@ beforeAll(async () => {
     });
     if (key === "owner") ownerId = created.id;
     if (key === "staff") await prisma.staffLocation.create({ data: { userId: created.id, locationId: shopA } });
+    if (key === "store") await prisma.staffLocation.create({ data: { userId: created.id, locationId: shopA } });
     if (key === "staffB") await prisma.staffLocation.create({ data: { userId: created.id, locationId: shopB } });
     as[key] = request.agent(app);
     await as[key].post("/api/admin/auth/login").send({ username: u.username, password: u.password }).expect(200);
@@ -136,20 +138,31 @@ describe("pos cash drawer", () => {
     expect(feed?.summary).toBe("Cash Staff recorded ₹120 expense (Tea & snacks) at Cash Test A");
   });
 
-  it("cash-withdrawals need owner approval for staff", async () => {
-    const denied = await add(as.staff, { type: "WITHDRAWAL", category: "OWNER_WITHDRAWAL", amount: 20_000 });
-    expect(denied.status).toBe(403);
-    expect(denied.body.needsApproval).toBe(true);
-    const wrong = await add(as.staff, { type: "WITHDRAWAL", category: "OWNER_WITHDRAWAL", amount: 20_000, approval: { ...approval, password: "nope" } });
-    expect(wrong.status).toBe(403);
-    expect(wrong.body.approvalFailed).toBe(true);
-    const approved = await add(as.staff, { type: "WITHDRAWAL", category: "OWNER_WITHDRAWAL", amount: 20_000, approval }).expect(201);
-    expect(approved.body.entry.approverName).toBe("Cash Owner");
+  it("cash-withdrawals need no approver and notify the owners only", async () => {
+    const approved = await add(as.staff, { type: "WITHDRAWAL", category: "OWNER_WITHDRAWAL", amount: 20_000, note: "Rent" }).expect(201);
+    expect(approved.body.entry.approverName).toBeNull();
     const row = await prisma.posCashEntry.findUniqueOrThrow({ where: { id: approved.body.entry.id } });
-    expect(row.approverId).toBe(ownerId);
-    expect(await prisma.auditLog.count({ where: { action: "pos.withdrawal_approved", actorId: ownerId } })).toBe(1);
+    expect(row.approverId).toBeNull();
+    expect(await prisma.auditLog.count({ where: { action: "pos.cash_withdrawal", actor: { username: users.staff.username } } })).toBe(1);
+    // An old POS that still sends approver credentials is not refused.
+    const store = await add(as.store, { type: "WITHDRAWAL", category: "BANK_DEPOSIT", amount: 5_000, approval }).expect(201);
+    expect((await add(as.store, { type: "WITHDRAWAL", category: "BANK_DEPOSIT", amount: 5_000, locationId: shopB })).status).toBe(403);
+    expect((await add(as.staffB, { type: "WITHDRAWAL", category: "BANK_DEPOSIT", amount: 5_000 })).status).toBe(403);
     const direct = await add(as.owner, { type: "WITHDRAWAL", category: "BANK_DEPOSIT", amount: 10_000 }).expect(201);
     expect(direct.body.entry.approverName).toBeNull();
+
+    const keys = [approved, store, direct].map((r) => `pos-withdrawal-${r.body.entry.id}`);
+    await expect.poll(() => prisma.securityAlert.count({ where: { dedupeKey: { in: keys } } })).toBe(3);
+    const alert = await prisma.securityAlert.findUniqueOrThrow({ where: { dedupeKey: keys[0] } });
+    expect(alert).toMatchObject({ category: "SALE", kind: "pos-withdrawal", app: "pos", actorUserId: row.createdById });
+    expect(alert.summary).toMatch(/^Cash withdrawal at Cash Test A: ₹200 \(Owner withdrawal: Rent\), by Cash Staff at .+ IST$/);
+    const ownerList = await as.owner.get("/api/admin/notifications").expect(200);
+    const seen = ownerList.body.items.filter((n: { kind: string }) => n.kind === "pos-withdrawal").map((n: { summary: string }) => n.summary);
+    expect(seen).toContain(alert.summary);
+    // The owner's own withdrawal is not announced back to them.
+    expect(seen.some((t: string) => t.includes("₹100 "))).toBe(false);
+    for (const agent of [as.staff, as.staffB, as.store]) expect((await agent.get("/api/admin/notifications")).status).toBe(403);
+    await prisma.posCashEntry.delete({ where: { id: store.body.entry.id } });
   });
 
   it("cash-blocks other shops", async () => {

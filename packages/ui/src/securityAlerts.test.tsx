@@ -62,6 +62,7 @@ describe('notification bell helpers', () => {
     expect(notificationHref({ category: 'APPROVAL', kind: 'shop-access' }, origin)).toBe('https://ops.test/shop-access')
     expect(notificationHref({ category: 'LOGIN', kind: 'login' }, origin)).toBe('https://ops.test/dashboard?category=auth')
     expect(notificationHref({ category: 'SALE', kind: 'pos-sale' }, origin)).toBe('https://ops.test/dashboard?category=pos')
+    expect(notificationHref({ category: 'SALE', kind: 'pos-withdrawal' }, origin)).toBe('https://ops.test/dashboard?category=pos')
     expect(notificationHref({ category: 'SALE', kind: 'web-order' }, origin)).toBe('https://ops.test/dashboard?category=orders')
   })
 })
