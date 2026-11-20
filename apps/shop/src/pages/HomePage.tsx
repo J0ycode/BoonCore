@@ -75,7 +75,7 @@ function Hero() {
               </div>
               <div aria-hidden className="relative mx-auto hidden aspect-square w-72 md:block">
                 <div className={`absolute inset-6 rounded-full ${s.accent} opacity-15`} />
-                <img src="/brand/icon.png" alt="" className="relative mx-auto h-full w-auto object-contain p-10" />
+                <img src="/brand/icon.png" alt="Boon Baby baby shop logo" width={423} height={600} className="relative mx-auto h-full w-auto object-contain p-10" />
               </div>
             </div>
           </div>

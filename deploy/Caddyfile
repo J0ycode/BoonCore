@@ -53,9 +53,14 @@
 }
 
 # Shop contract with the API: real files under /srv/shop (assets, brand, products, favicon, sw.js, manifest, pwa icons) are served here;
-# /robots.txt and /sitemap.xml are proxied as is; every other path /x?y is proxied as /__shop/x?y, where the
+# /robots.txt, /sitemap.xml and /llms.txt are proxied as is; every other path /x?y is proxied as /__shop/x?y, where the
 # API renders the built index.html with that page's head tags and the right status (404 for unknown pages).
-{$SHOP_DOMAIN}, www.{$SHOP_DOMAIN} {
+# The bare domain sends visitors and crawlers straight to the canonical www host (one hop, no duplicate site).
+{$SHOP_DOMAIN} {
+	redir https://www.{$SHOP_DOMAIN}{uri} permanent
+}
+
+www.{$SHOP_DOMAIN} {
 	import common
 	import pwa
 	root * /srv/shop
@@ -70,7 +75,7 @@
 		header /brand/* Cache-Control "public, max-age=86400, stale-while-revalidate=604800"
 		file_server
 	}
-	@crawler path /robots.txt /sitemap.xml
+	@crawler path /robots.txt /sitemap.xml /llms.txt
 	handle @crawler {
 		import api_proxy
 	}

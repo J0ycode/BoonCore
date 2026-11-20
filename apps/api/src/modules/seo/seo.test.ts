@@ -262,6 +262,15 @@ describe("SEO renderer", () => {
     }
   });
 
+  it("serves llms.txt as Markdown with the shop's public sections", async () => {
+    const res = await request(app).get("/llms.txt");
+    expect(res.status).toBe(200);
+    expect(res.headers["content-type"]).toMatch(/^text\/markdown/);
+    expect(res.text.startsWith("# Boon Baby\n\n> ")).toBe(true);
+    expect(res.text).toContain(`[Sitemap](${SHOP}/sitemap.xml)`);
+    expect(res.text).not.toMatch(/\/(cart|checkout|account|wishlist)/);
+  });
+
   it("serves sitemap.xml with active products and their lastmod", async () => {
     const res = await request(app).get("/sitemap.xml");
     expect(res.status).toBe(200);

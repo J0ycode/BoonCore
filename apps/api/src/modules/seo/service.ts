@@ -618,6 +618,34 @@ export function robotsTxt(): string {
   ].join("\n");
 }
 
+/**
+ * /llms.txt (llmstxt.org): a plain Markdown guide for AI assistants and answer engines, built from live data so it
+ * never drifts from the shop. Only public pages are listed.
+ */
+export async function llmsTxt(): Promise<string> {
+  const [categories, collections, pages, shops] = await Promise.all([
+    cached("categories", getCategoryTree),
+    cached("collections", getCollections),
+    prisma.cmsPage.findMany({ where: { isPublished: true }, orderBy: { title: "asc" }, select: { slug: true, title: true } }),
+    listPublicShops(),
+  ]);
+  const region = homeRegion();
+  const url = (path: string) => canonicalFor(path);
+  const list = (items: { name: string; path: string }[]) => items.map((i) => `- [${i.name}](${url(i.path)})`).join("\n");
+  const enc = encodeURIComponent;
+  const parts = [
+    `# ${SITE}`,
+    `> ${homeDescription(commerce().freeDeliveryThresholdPaise, region)}`,
+    `${SITE} sells baby clothing, baby care, toys and maternity essentials from its own stores in ${region} and online with delivery across India. Online orders are packed by the Boon Baby team and can be returned within 7 days of delivery if unused and undamaged. Prices are in Indian rupees (INR).`,
+    categories.length ? `## Shop by category\n${list(categories.map((c) => ({ name: c.name, path: `/c/${enc(c.slug)}` })))}` : "",
+    collections.length ? `## Collections\n${list(collections.map((c) => ({ name: c.name, path: `/collections/${enc(c.slug)}` })))}` : "",
+    shops.length ? `## Stores\n${list([{ name: "All stores", path: "/stores" }, ...shops.map((s) => ({ name: s.name, path: `/stores/${enc(s.slug)}` }))])}` : "",
+    pages.length ? `## About and policies\n${list(pages.map((p) => ({ name: p.title, path: `/pages/${enc(p.slug)}` })))}` : "",
+    `## Optional\n${list([{ name: "Blog", path: "/blog" }, { name: "Sitemap", path: "/sitemap.xml" }])}`,
+  ];
+  return `${parts.filter(Boolean).join("\n\n")}\n`;
+}
+
 const xmlEscape = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]!);
 
 export async function sitemapXml(now = new Date()): Promise<string> {

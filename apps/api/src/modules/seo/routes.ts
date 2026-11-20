@@ -2,7 +2,7 @@ import { Router, type RequestHandler } from "express";
 import helmet from "helmet";
 import { cached } from "../../lib/publicCache.js";
 import { SITE, renderShell } from "./head.js";
-import { notFoundMeta, resolvePage, robotsTxt, sitemapXml } from "./service.js";
+import { llmsTxt, notFoundMeta, resolvePage, robotsTxt, sitemapXml } from "./service.js";
 
 /**
  * Storefront HTML and crawler files. Caddy on the shop domain sends /robots.txt and /sitemap.xml here unchanged,
@@ -19,6 +19,10 @@ seoRouter.get("/robots.txt", shopHeaders, (_req, res) => {
 
 seoRouter.get("/sitemap.xml", shopHeaders, async (_req, res) => {
   res.type("application/xml").set("Cache-Control", "public, max-age=3600").send(await cached("seo:sitemap", () => sitemapXml()));
+});
+
+seoRouter.get("/llms.txt", shopHeaders, async (_req, res) => {
+  res.type("text/markdown").set("Cache-Control", "public, max-age=3600").send(await cached("seo:llms", () => llmsTxt()));
 });
 
 const renderPage: RequestHandler = async (req, res, next) => {

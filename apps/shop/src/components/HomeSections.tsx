@@ -54,26 +54,49 @@ export function CategoryTiles({ id, title, categories }: { id: string; title: st
   )
 }
 
-const trust = [
-  // null: filled in with the live free-delivery threshold.
-  { icon: TruckIcon, title: 'Free delivery', text: null },
-  { icon: ShieldIcon, title: 'Secure payments', text: 'UPI, cards and netbanking via Cashfree' },
-  { icon: StoreIcon, title: 'Shop in store', text: 'Shop here or visit a Boon Baby store' },
-]
+type TrustPoint = { icon: typeof TruckIcon; title: string; text: string }
+
+/** Why parents shop here: each point is a promise the shop keeps today. Keep them true; edit with the owner. */
+function trustPoints(freeDelivery: string, hasWhatsApp: boolean): TrustPoint[] {
+  return [
+    {
+      icon: StoreIcon,
+      title: 'Real Boon Baby stores in Kerala',
+      text: 'Feel the fabric and check the size in one of our shops before you buy, or order online and we deliver.',
+    },
+    {
+      icon: ShieldIcon,
+      title: '7-day returns on online orders',
+      text: 'Changed your mind or got the wrong size? Return unused, undamaged items within 7 days of delivery.',
+    },
+    ...(hasWhatsApp
+      ? [{ icon: ShieldIcon, title: 'Talk to a real person', text: 'Questions about size, fabric or an order? Chat with our team on WhatsApp and get a reply from someone in our store.' }]
+      : []),
+    { icon: TruckIcon, title: 'Packed by our own team', text: `Every online order is picked and packed at our Kerala store. ${freeDelivery}` },
+    { icon: ShieldIcon, title: 'Secure payments', text: 'Pay by UPI, card or netbanking through Cashfree.' },
+  ]
+}
 
 export function TrustStrip() {
-  const { freeDeliveryThresholdPaise } = usePublicSettings()
+  const { freeDeliveryThresholdPaise, whatsappNumber } = usePublicSettings()
+  const freeDelivery = freeDeliveryThresholdPaise > 0 ? `Free delivery on orders of ${formatPrice(freeDeliveryThresholdPaise)} and above.` : ''
   return (
-    <section aria-label="Why shop with us" className="container-page py-10 sm:py-14">
-      <ul className="grid gap-4 rounded-card bg-mist p-6 sm:grid-cols-3 sm:gap-6 sm:p-8">
-        {trust.map(({ icon: Icon, title, text }) => (
-          <li key={title} className="flex items-center gap-4">
+    <section aria-labelledby="home-why" className="container-page py-10 sm:py-14">
+      <h2 id="home-why" className="type-h2">Why parents choose Boon Baby</h2>
+      <p className="mt-3 max-w-3xl text-muted">
+        Boon Baby is a baby shop in Kerala for newborn and baby clothing, baby care, toys and maternity wear. We stock soft, everyday
+        essentials for babies and mums, from first outfits and swaddles to bath, feeding and nursery basics, and sell them in our own
+        stores and online across India.
+      </p>
+      <ul className="mt-6 grid gap-4 rounded-card bg-mist p-6 sm:grid-cols-2 sm:gap-6 sm:p-8 lg:grid-cols-3">
+        {trustPoints(freeDelivery, Boolean(whatsappNumber)).map(({ icon: Icon, title, text }) => (
+          <li key={title} className="flex items-start gap-4">
             <span className="grid size-12 shrink-0 place-items-center rounded-full bg-white text-indigo shadow-soft">
               <Icon />
             </span>
             <span>
-              <span className="block font-semibold">{title}</span>
-              <span className="block text-sm text-muted">{text ?? `On orders of ${formatPrice(freeDeliveryThresholdPaise)}+`}</span>
+              <h3 className="font-semibold">{title}</h3>
+              <p className="text-sm text-muted">{text}</p>
             </span>
           </li>
         ))}
