@@ -1,14 +1,14 @@
-import { load } from '@cashfreepayments/cashfree-js'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { LoginForm } from '../components/LoginForm.tsx'
 import { ShieldIcon } from '../components/Icons.tsx'
 import { PayNowButton } from '../components/PayNowButton.tsx'
+import { PaymentPanel } from '../components/PaymentPanel.tsx'
 import { ApiError, errorMessage, formatPrice, type CartItem, type Customer } from '../lib/api.ts'
 import { freeDeliveryCopy, usePublicSettings } from '../lib/settings.ts'
 import { deliveryEstimate } from '../lib/pincode.ts'
-import { fetchQuote, startCheckout, stockProblems, updateMe, type StockProblem } from '../lib/orders.ts'
+import { fetchQuote, startCheckout, stockProblems, updateMe, type CheckoutStarted, type StockProblem } from '../lib/orders.ts'
 import { useAddresses, useCart, useMe } from '../lib/shop.ts'
 import { AddressForm } from './AccountPage.tsx'
 
@@ -58,6 +58,8 @@ function Checkout({ me }: { me: Customer }) {
   const [problems, setProblems] = useState<StockProblem[]>([])
   // Set when an order was created but the payment window failed to open; the cart is already empty server-side.
   const [unpaidOrderNo, setUnpaidOrderNo] = useState<string | null>(null)
+  // The started payment shown in the inline Cashfree panel, with the total quoted when it began.
+  const [payment, setPayment] = useState<{ started: CheckoutStarted; amount?: number } | null>(null)
   const [giftWrap, setGiftWrap] = useState(false)
   const [giftNote, setGiftNote] = useState('')
 
@@ -110,20 +112,28 @@ function Checkout({ me }: { me: Customer }) {
         qc.setQueryData(['me'], customer)
       }
       const started = await startCheckout({ addressId, couponCode: coupon, giftWrap, giftNote: giftWrap ? giftNote.trim() || undefined : undefined })
-      const cashfree = await load({ mode: started.cashfreeEnv })
-      if (!cashfree) throw new Error('Cashfree SDK unavailable')
-      const result = await cashfree.checkout({ paymentSessionId: started.paymentSessionId, redirectTarget: '_self' })
-      if (result?.error) {
-        setError(`Payment could not be opened: ${result.error.message ?? 'please try again'}. Your order number is ${started.orderNo}.`)
-        setUnpaidOrderNo(started.orderNo)
-        setPaying(false)
-      }
+      setUnpaidOrderNo(started.orderNo)
+      setPayment({ started, amount: quote.data?.total })
+      setPaying(false)
     } catch (err) {
       const short = stockProblems(err)
       if (short.length > 0) setProblems(short)
       else setError(payError(err))
       setPaying(false)
     }
+  }
+
+  // Checked before the cart: the server cart is already empty once the order exists.
+  if (payment) {
+    const closePayment = () => {
+      setError(`Payment was not completed. Your order ${payment.started.orderNo} is reserved, so you can pay for it now.`)
+      setPayment(null)
+    }
+    return (
+      <div className="container-page py-8 sm:py-10">
+        <PaymentPanel key={payment.started.orderNo} started={payment.started} amount={payment.amount} onCancel={closePayment} />
+      </div>
+    )
   }
 
   if (cart.isPending || list.isPending) return <p aria-busy className="container-page py-20 text-center text-muted">Loading checkout…</p>

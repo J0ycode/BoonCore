@@ -98,7 +98,7 @@ function OrderDetailView({ orderNo }: { orderNo: string }) {
           <p className="text-sm font-semibold">Payment not received yet</p>
           <p className="mt-1 text-sm text-muted">Your items are held for a short while. Pay now to confirm this order.</p>
           <div className="mt-3">
-            <PayNowButton orderNo={o.orderNo} className="btn-primary" />
+            <PayNowButton orderNo={o.orderNo} amount={o.total} className="btn-primary" />
           </div>
         </div>
       )}
