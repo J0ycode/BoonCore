@@ -73,13 +73,15 @@ export type Receipt = {
   assistedByName: string | null
   approverName: string | null
   customer: { name: string; phone: string } | null
-  items: { id: number; productName: string; variantLabel: string; sku: string; price: number; mrp: number; qty: number; returnedQty: number }[]
+  items: { id: number; productName: string; variantLabel: string; sku: string; price: number; mrp: number; qty: number; lineDiscount: number; returnedQty: number }[]
   subtotal: number
   discount: number
   roundOff: number
   total: number
   exchangeCredit: number
   exchangedFrom: string | null
+  /** Exchange bills: the return applied to this bill. netReturn is what was paid for the returned units. */
+  exchangeReturn: { returnValue: number; discountTakenBack: number; roundOff: number; netReturn: number } | null
   payments: { method: PaymentMethod | null; amount: number; reference: string | null }[]
   cashTendered: number
   changeGiven: number
@@ -88,10 +90,14 @@ export type Receipt = {
     createdAt: string
     refundMethod: PaymentMethod
     refundAmount: number
+    /** Price of the returned units before discounts; refundAmount = returnValue - discountTakenBack + roundOff. */
+    returnValue: number
+    discountTakenBack: number
+    roundOff: number
     exchangeAmount: number
     refundReference: string | null
     reason: string | null
-    items: { orderItemId: number; qty: number; amount: number; condition: ReturnCondition }[]
+    items: { orderItemId: number; qty: number; amount: number; discountShare: number; condition: ReturnCondition }[]
   }[]
 }
 
@@ -179,7 +185,7 @@ export type CashEntry = {
   voidedByName: string | null
   voidReason: string | null
 }
-export type CashInput = { locationId: number; type: CashType; category: string; amount: number; note?: string; approval?: Approval }
+export type CashInput = { locationId: number; type: CashType; category: string; amount: number; note?: string }
 /** The last closed day's counted cash, offered as the next day's float. */
 export type FloatSuggestion = { amount: number; fromDay: string; counted: boolean }
 export type OpenInput = { openingFloat?: number; floatSource: 'CARRIED' | 'MANUAL'; overrideReason?: string }

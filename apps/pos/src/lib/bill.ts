@@ -118,23 +118,59 @@ export type ReturnPick = { orderItemId: number; qty: number; condition: Extract<
 
 export const remainingQty = (item: Receipt['items'][number]) => item.qty - item.returnedQty
 
+/** Returned units as the API prices them: `net` (what was paid for them) = value - takenBack + roundOff. */
+export type ReturnBreakdown = { value: number; takenBack: number; roundOff: number; net: number }
+
+export const NO_RETURN: ReturnBreakdown = { value: 0, takenBack: 0, roundOff: 0, net: 0 }
+
+type ShareLine = { id: number; price: number; qty: number }
+
+/** The bill discount shared across lines by value (price x qty) in whole paise, largest remainder; same as the API. */
+export function billDiscountShares(lines: ShareLine[], discount: number): Map<number, number> {
+  const base = lines.reduce((s, l) => s + l.price * l.qty, 0)
+  const shares = new Map(lines.map((l) => [l.id, 0]))
+  if (base === 0 || discount <= 0) return shares
+  const parts = lines.map((l) => ({ id: l.id, share: Math.floor((discount * l.price * l.qty) / base), rest: (discount * l.price * l.qty) % base }))
+  let left = discount - parts.reduce((s, p) => s + p.share, 0)
+  for (const p of [...parts].sort((a, b) => b.rest - a.rest || a.id - b.id)) {
+    if (left <= 0) break
+    p.share += 1
+    left -= 1
+  }
+  for (const p of parts) shares.set(p.id, p.share)
+  return shares
+}
+
 /**
- * Refund value of `picks`, computed exactly as the API does: each line refunds its share of the bill after the bill
- * discount, rounded per line, and returning everything left (or going over) refunds exactly what is still refundable.
+ * Value of `picks`, computed exactly as the API does: the return value is the price before discounts, and the discount
+ * given on those units (line discount plus their share of the bill discount) is taken back. Returning everything left
+ * (or going over) refunds exactly what is still refundable, the difference being the sale's round-off.
  */
-export function returnValue(receipt: Receipt, picks: ReturnPick[]): number {
+export function returnBreakdown(receipt: Receipt, picks: ReturnPick[]): ReturnBreakdown {
   const active = picks.filter((p) => p.qty > 0)
-  if (active.length === 0) return 0
-  let sum = active.reduce((s, p) => {
+  if (active.length === 0) return NO_RETURN
+  const shares = billDiscountShares(receipt.items, receipt.discount)
+  const counted = new Map(receipt.items.map((i) => [i.id, i.returnedQty]))
+  let value = 0
+  let takenBack = 0
+  for (const p of active) {
     const item = receipt.items.find((i) => i.id === p.orderItemId)
-    return s + (!item || receipt.subtotal === 0 ? 0 : Math.round((item.price * p.qty * receipt.total) / receipt.subtotal))
-  }, 0)
+    if (!item) continue
+    const from = counted.get(item.id) ?? 0
+    const to = from + p.qty
+    counted.set(item.id, to)
+    const share = shares.get(item.id) ?? 0
+    const upTo = (n: number) => (item.qty === 0 ? 0 : Math.floor((share * n) / item.qty))
+    value += (item.price + item.lineDiscount) * p.qty
+    takenBack += item.lineDiscount * p.qty + upTo(to) - upTo(from)
+  }
   const refundable = receipt.total - receipt.returns.reduce((s, r) => s + r.refundAmount, 0)
   const returnsAll = receipt.items.every(
     (i) => remainingQty(i) === active.filter((p) => p.orderItemId === i.id).reduce((s, p) => s + p.qty, 0),
   )
-  if (returnsAll || sum > refundable) sum = refundable
-  return sum
+  const net = value - takenBack
+  if (returnsAll || net > refundable) return { value, takenBack, roundOff: refundable - net, net: refundable }
+  return { value, takenBack, roundOff: 0, net }
 }
 
 /**
@@ -148,21 +184,54 @@ export function exchangeSplit(total: number, returned: number | null) {
 
 export type ReceiptRow = { label: string; value: string; strong?: boolean }
 
+const signed = (paise: number) => `${paise > 0 ? '+' : '−'}${formatPaise(Math.abs(paise))}`
+
 /**
- * The totals block of a printed bill, top to bottom. An exchange bill reads: total of new items, less the return
- * value, then the amount the customer pays; any other bill ends at "Total" as before.
+ * An exchange, top to bottom: total of new items, less the return value (price before discounts), add the discount
+ * taken back on the returned items, any round-off refunded with them, then what the customer pays or gets back.
+ */
+export function exchangeRows(newTotal: number, ret: ReturnBreakdown, from: string | null = null): ReceiptRow[] {
+  const rows: ReceiptRow[] = [
+    { label: 'Total of new items', value: formatPaise(newTotal) },
+    { label: `Less: Return value${from ? ` (${from})` : ''}`, value: `−${formatPaise(ret.value)}` },
+  ]
+  if (ret.takenBack > 0) rows.push({ label: 'Add: Discount taken back on returned items', value: `+${formatPaise(ret.takenBack)}` })
+  if (ret.roundOff !== 0) rows.push({ label: 'Round off on return', value: signed(-ret.roundOff) })
+  const { due, refund } = exchangeSplit(newTotal, ret.net)
+  return [
+    ...rows,
+    refund > 0
+      ? { label: 'Refund to customer', value: formatPaise(refund), strong: true }
+      : { label: 'Total amount to pay', value: formatPaise(due), strong: true },
+  ]
+}
+
+/**
+ * The totals block of a printed bill, top to bottom. An exchange bill continues with the exchange rows above; any
+ * other bill ends at "Total" as before.
  */
 export function receiptTotalRows(r: Receipt): ReceiptRow[] {
   const rows: ReceiptRow[] = [{ label: 'Subtotal', value: formatPaise(r.subtotal) }]
   if (r.discount > 0) rows.push({ label: 'Discount', value: `−${formatPaise(r.discount)}` })
-  if (r.roundOff !== 0) rows.push({ label: 'Round off', value: `${r.roundOff > 0 ? '+' : '−'}${formatPaise(Math.abs(r.roundOff))}` })
+  if (r.roundOff !== 0) rows.push({ label: 'Round off', value: signed(r.roundOff) })
   if (r.exchangeCredit <= 0) return [...rows, { label: 'Total', value: formatPaise(r.total), strong: true }]
-  return [
-    ...rows,
-    { label: 'Total of new items', value: formatPaise(r.total) },
-    { label: `Less: Return value${r.exchangedFrom ? ` (${r.exchangedFrom})` : ''}`, value: `−${formatPaise(r.exchangeCredit)}` },
-    { label: 'Total amount to pay', value: formatPaise(r.total - r.exchangeCredit), strong: true },
+  const x = r.exchangeReturn
+  const ret = x
+    ? { value: x.returnValue, takenBack: x.discountTakenBack, roundOff: x.roundOff, net: x.netReturn }
+    : { value: r.exchangeCredit, takenBack: 0, roundOff: 0, net: r.exchangeCredit }
+  return [...rows, ...exchangeRows(r.total, ret, r.exchangedFrom)]
+}
+
+/** A return on the original bill: the return value, less the discount taken back, then the amount refunded. */
+export function returnRows(r: Receipt['returns'][number], heading: string): ReceiptRow[] {
+  if (r.discountTakenBack === 0 && r.roundOff === 0) return [{ label: heading, value: `−${formatPaise(r.refundAmount)}` }]
+  const rows: ReceiptRow[] = [
+    { label: heading, value: '' },
+    { label: 'Return value', value: formatPaise(r.returnValue) },
   ]
+  if (r.discountTakenBack > 0) rows.push({ label: 'Less: Discount taken back', value: `−${formatPaise(r.discountTakenBack)}` })
+  if (r.roundOff !== 0) rows.push({ label: 'Round off', value: signed(r.roundOff) })
+  return [...rows, { label: r.exchangeAmount > 0 ? 'Return credit' : 'Refund amount', value: `−${formatPaise(r.refundAmount)}`, strong: true }]
 }
 
 // ---- Payment ----

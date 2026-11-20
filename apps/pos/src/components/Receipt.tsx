@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { receiptTotalRows } from '../lib/bill.ts'
+import { receiptTotalRows, returnRows } from '../lib/bill.ts'
 import { formatPaise } from '../lib/format.ts'
 import {
   formatIst,
@@ -86,13 +86,12 @@ export function Receipt({ data, printable = true }: { data: ReceiptData; printab
       </dl>
       {data.returns.length > 0 && (
         <dl className="mt-2 space-y-0.5 border-t border-dashed border-ink/60 pt-2">
-          {data.returns.map((r) => (
-            <Row
-              key={r.number}
-              label={`Return ${r.number} · ${r.exchangeAmount > 0 ? 'Exchange' : methodLabel(r.refundMethod)}${r.items.some((i) => i.condition === 'DAMAGED') ? ' · damaged' : ''}`}
-              value={`−${formatPaise(r.refundAmount)}`}
-            />
-          ))}
+          {data.returns.flatMap((r) =>
+            returnRows(
+              r,
+              `Return ${r.number} · ${r.exchangeAmount > 0 ? 'Exchange' : methodLabel(r.refundMethod)}${r.items.some((i) => i.condition === 'DAMAGED') ? ' · damaged' : ''}`,
+            ).map((row) => <Row key={`${r.number}-${row.label}`} label={row.label} value={row.value} strong={row.strong} />),
+          )}
         </dl>
       )}
       <footer className="mt-3 space-y-0.5 border-t border-dashed border-ink/60 pt-2 text-center">

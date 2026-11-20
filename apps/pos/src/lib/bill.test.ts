@@ -6,7 +6,8 @@ import {
   exchangeSplit,
   needsOwnerApproval,
   receiptTotalRows,
-  returnValue,
+  returnBreakdown,
+  returnRows,
   roundOffFor,
   settle,
   type BillLine,
@@ -77,19 +78,26 @@ describe('bill math', () => {
   })
 })
 
-describe('returnValue', () => {
+describe('returnBreakdown', () => {
+  // Bill: 2 x 500 (after a 50 line discount each) + 1 x 250, bill discount 125 shared by value: 100 and 25.
   const receipt = {
     subtotal: 125_000,
+    discount: 12_500,
     total: 112_500,
     items: [
-      { id: 1, price: 50_000, qty: 2, returnedQty: 0 },
-      { id: 2, price: 25_000, qty: 1, returnedQty: 0 },
+      { id: 1, price: 50_000, lineDiscount: 5_000, qty: 2, returnedQty: 0 },
+      { id: 2, price: 25_000, lineDiscount: 0, qty: 1, returnedQty: 0 },
     ],
     returns: [],
   } as unknown as Receipt
 
-  it('refunds each line its share after the bill discount', () => {
-    expect(returnValue(receipt, [{ orderItemId: 1, qty: 1, condition: 'RESTOCK' }])).toBe(45_000)
+  it('credits the price before discounts and takes back the line discount plus the bill-discount share', () => {
+    expect(returnBreakdown(receipt, [{ orderItemId: 1, qty: 1, condition: 'RESTOCK' }])).toEqual({
+      value: 55_000,
+      takenBack: 10_000,
+      roundOff: 0,
+      net: 45_000,
+    })
   })
 
   it('refunds exactly what is left when everything comes back', () => {
@@ -97,8 +105,25 @@ describe('returnValue', () => {
       { orderItemId: 1, qty: 2, condition: 'RESTOCK' as const },
       { orderItemId: 2, qty: 1, condition: 'RESTOCK' as const },
     ]
-    expect(returnValue(receipt, picks)).toBe(112_500)
-    expect(returnValue(receipt, [])).toBe(0)
+    expect(returnBreakdown(receipt, picks)).toEqual({ value: 135_000, takenBack: 22_500, roundOff: 0, net: 112_500 })
+    expect(returnBreakdown(receipt, []).net).toBe(0)
+  })
+
+  it('takes back only the discount left on a line after an earlier return, refunding the round-off last', () => {
+    const odd = {
+      ...receipt,
+      subtotal: 120_000,
+      discount: 10_050,
+      total: 110_000,
+      items: [{ id: 1, price: 40_000, lineDiscount: 0, qty: 3, returnedQty: 1 }],
+      returns: [{ refundAmount: 36_650 }],
+    } as unknown as Receipt
+    expect(returnBreakdown(odd, [{ orderItemId: 1, qty: 2, condition: 'RESTOCK' }])).toEqual({
+      value: 80_000,
+      takenBack: 6_700,
+      roundOff: 50,
+      net: 73_350,
+    })
   })
 })
 
@@ -129,13 +154,24 @@ describe('receiptTotalRows', () => {
     ])
   })
 
-  it('reads new items, less the return value, then the amount to pay on an exchange', () => {
-    expect(rows({ exchangeCredit: 119_000, exchangedFrom: 'R-0007' })).toEqual([
+  it('reads new items, less the return value, add the discount taken back, then the amount to pay', () => {
+    const exchangeReturn = { returnValue: 130_000, discountTakenBack: 11_000, roundOff: 0, netReturn: 119_000 }
+    expect(rows({ exchangeCredit: 119_000, exchangedFrom: 'R-0007', exchangeReturn })).toEqual([
       { label: 'Subtotal', value: formatPaise(260_000) },
       { label: 'Discount', value: `−${formatPaise(10_000)}` },
       { label: 'Total of new items', value: formatPaise(250_000) },
-      { label: 'Less: Return value (R-0007)', value: `−${formatPaise(119_000)}` },
+      { label: 'Less: Return value (R-0007)', value: `−${formatPaise(130_000)}` },
+      { label: 'Add: Discount taken back on returned items', value: `+${formatPaise(11_000)}` },
       { label: 'Total amount to pay', value: formatPaise(131_000), strong: true },
+    ])
+  })
+
+  it('ends at the refund when the return is worth more than the new items', () => {
+    const exchangeReturn = { returnValue: 300_000, discountTakenBack: 30_000, roundOff: 0, netReturn: 270_000 }
+    expect(rows({ exchangeCredit: 250_000, exchangeReturn }).slice(-3)).toEqual([
+      { label: 'Less: Return value', value: `−${formatPaise(300_000)}` },
+      { label: 'Add: Discount taken back on returned items', value: `+${formatPaise(30_000)}` },
+      { label: 'Refund to customer', value: formatPaise(20_000), strong: true },
     ])
   })
 
@@ -144,6 +180,25 @@ describe('receiptTotalRows', () => {
       { label: 'Less: Return value', value: `−${formatPaise(250_000)}` },
       { label: 'Total amount to pay', value: formatPaise(0), strong: true },
     ])
+  })
+})
+
+describe('returnRows', () => {
+  const ret = { refundAmount: 54_000, returnValue: 60_000, discountTakenBack: 6_000, roundOff: 0, exchangeAmount: 0 }
+  const heading = 'Return POSR-000001 · Cash'
+
+  it('reads the return value, less the discount taken back, then the refund', () => {
+    expect(returnRows(ret as Receipt['returns'][number], heading)).toEqual([
+      { label: heading, value: '' },
+      { label: 'Return value', value: formatPaise(60_000) },
+      { label: 'Less: Discount taken back', value: `−${formatPaise(6_000)}` },
+      { label: 'Refund amount', value: `−${formatPaise(54_000)}`, strong: true },
+    ])
+  })
+
+  it('keeps one line for a return with no discount to take back', () => {
+    const plain = { ...ret, returnValue: 54_000, discountTakenBack: 0 } as Receipt['returns'][number]
+    expect(returnRows(plain, heading)).toEqual([{ label: heading, value: `−${formatPaise(54_000)}` }])
   })
 })
 

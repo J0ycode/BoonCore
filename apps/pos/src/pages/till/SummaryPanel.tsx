@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from 'react'
-import { exchangeSplit, type BillTotals } from '../../lib/bill.ts'
+import { exchangeRows, exchangeSplit, type BillTotals, type ReturnBreakdown } from '../../lib/bill.ts'
 import { formatPaise } from '../../lib/format.ts'
 import { fieldClass } from '../../lib/forms.ts'
 import type { PosSettings } from '../../lib/pos.ts'
@@ -25,7 +25,7 @@ export function SummaryPanel({
   onDiscountType,
   onDiscountText,
   discountRef,
-  returnValue,
+  returned,
 }: {
   totals: BillTotals
   settings: PosSettings | undefined
@@ -35,11 +35,11 @@ export function SummaryPanel({
   onDiscountType: (type: 'FLAT' | 'PERCENT') => void
   onDiscountText: (text: string) => void
   discountRef: RefObject<HTMLInputElement | null>
-  /** Set in return mode: value of the lines being returned. */
-  returnValue: number | null
+  /** Set in return mode: the lines being returned, priced as the API does. */
+  returned: ReturnBreakdown | null
 }) {
-  const { due, refund } = exchangeSplit(totals.total, returnValue)
-  const bigLabel = returnValue === null ? 'Grand total' : refund > 0 ? 'Refund to customer' : 'Total amount to pay'
+  const { due, refund } = exchangeSplit(totals.total, returned?.net ?? null)
+  const bigLabel = returned === null ? 'Grand total' : refund > 0 ? 'Refund to customer' : 'Total amount to pay'
   return (
     <section aria-labelledby="summary-heading" className="rounded-xl border border-line bg-surface p-3">
       <h2 id="summary-heading" className="sr-only">
@@ -91,12 +91,10 @@ export function SummaryPanel({
         {totals.roundOff !== 0 && (
           <Row label="Round off" value={`${totals.roundOff > 0 ? '+' : '−'}${formatPaise(Math.abs(totals.roundOff))}`} tone="muted" />
         )}
-        {returnValue !== null && (
-          <>
-            <Row label="Total of new items" value={formatPaise(totals.total)} />
-            <Row label="Less: Return value" value={minus(returnValue)} />
-          </>
-        )}
+        {returned !== null &&
+          exchangeRows(totals.total, returned)
+            .slice(0, -1)
+            .map((r) => <Row key={r.label} label={r.label} value={r.value} />)}
       </dl>
       <div aria-live="polite" aria-atomic="true" className="mt-2 flex items-baseline justify-between gap-2 rounded-lg bg-night px-3 py-2 text-on-night">
         <span className="text-sm font-medium tracking-wide uppercase">{bigLabel}</span>

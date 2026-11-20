@@ -320,6 +320,8 @@ async function saleInTx(
       price,
       mrp: v.mrp,
       qty: line.qty,
+      // Kept so a return can take back the discount given on the units (a price above the list price is not one).
+      lineDiscount: Math.max(0, v.price - price),
     };
   });
 
@@ -460,13 +462,19 @@ const receiptInclude = {
   posSale: { include: { location: { select: shopSelect } } },
   posReturns: {
     orderBy: { id: "asc" },
-    include: { items: { select: { orderItemId: true, qty: true, amount: true, condition: true } } },
+    include: { items: { select: { orderItemId: true, qty: true, amount: true, discountShare: true, condition: true } } },
   },
 } satisfies Prisma.OrderInclude;
 
 type ReceiptOrder = Prisma.OrderGetPayload<{ include: typeof receiptInclude }>;
 
-function toReceipt(order: ReceiptOrder, brand: string, exchangedFrom: string | null) {
+/** The return an exchange bill was settled against, as its bill shows it. */
+type ExchangeReturn = { number: string; refundAmount: number; discountTakenBack: number; roundOff: number };
+
+/** Return value is the price of the returned units before discounts; refundAmount is what was paid for them. */
+const returnValueOf = (r: Omit<ExchangeReturn, "number">) => r.refundAmount + r.discountTakenBack - r.roundOff;
+
+function toReceipt(order: ReceiptOrder, brand: string, exchange: ExchangeReturn | null) {
   const sale = order.posSale!;
   const walkIn = order.customer.phone === WALK_IN_PHONE;
   return {
@@ -488,6 +496,7 @@ function toReceipt(order: ReceiptOrder, brand: string, exchangedFrom: string | n
       price: i.price,
       mrp: i.mrp,
       qty: i.qty,
+      lineDiscount: i.lineDiscount,
       returnedQty: i.posReturnItems.reduce((sum, r) => sum + r.qty, 0),
     })),
     subtotal: order.subtotal,
@@ -495,7 +504,14 @@ function toReceipt(order: ReceiptOrder, brand: string, exchangedFrom: string | n
     roundOff: sale.roundOff,
     total: order.total,
     exchangeCredit: sale.exchangeCredit,
-    exchangedFrom,
+    exchangedFrom: exchange?.number ?? null,
+    /** Exchange bills: the return applied to this bill. netReturn is what was paid for the returned units. */
+    exchangeReturn: exchange && {
+      returnValue: returnValueOf(exchange),
+      discountTakenBack: exchange.discountTakenBack,
+      roundOff: exchange.roundOff,
+      netReturn: exchange.refundAmount,
+    },
     payments: order.payments,
     cashTendered: sale.cashTendered,
     changeGiven: sale.changeGiven,
@@ -504,6 +520,9 @@ function toReceipt(order: ReceiptOrder, brand: string, exchangedFrom: string | n
       createdAt: r.createdAt,
       refundMethod: r.refundMethod,
       refundAmount: r.refundAmount,
+      returnValue: returnValueOf(r),
+      discountTakenBack: r.discountTakenBack,
+      roundOff: r.roundOff,
       exchangeAmount: r.exchangeAmount,
       refundReference: r.refundReference,
       reason: r.reason,
@@ -547,9 +566,12 @@ export async function getReceipt(orderNo: string) {
   const order = await prisma.order.findUnique({ where: { orderNo }, include: receiptInclude });
   if (!order || order.channel !== "POS" || !order.posSale) throw new HttpError(404, "Sale not found");
   const from = order.posSale.exchangeCredit
-    ? await prisma.posReturn.findFirst({ where: { exchangeOrderId: order.id }, select: { number: true } })
+    ? await prisma.posReturn.findFirst({
+        where: { exchangeOrderId: order.id },
+        select: { number: true, refundAmount: true, discountTakenBack: true, roundOff: true },
+      })
     : null;
-  return toReceipt(order, await brandName(), from?.number ?? null);
+  return toReceipt(order, await brandName(), from);
 }
 
 export async function listSales({ locationId, day, q, method, returned }: SalesQuery) {
@@ -598,6 +620,40 @@ export async function listSales({ locationId, day, q, method, returned }: SalesQ
 
 // ---- Returns and exchanges ----
 
+type DiscountLine = { id: number; price: number; qty: number; lineDiscount: number };
+
+/**
+ * The bill discount shared out across the lines in proportion to their value after line discounts (price x qty), in
+ * whole paise. Largest remainder, so the shares add up to exactly `discount`; ties go to the lower line id.
+ */
+export function billDiscountShares(lines: DiscountLine[], discount: number) {
+  const base = lines.reduce((sum, l) => sum + l.price * l.qty, 0);
+  const shares = new Map(lines.map((l) => [l.id, 0]));
+  if (base === 0 || discount <= 0) return shares;
+  const parts = lines.map((l) => {
+    const raw = discount * l.price * l.qty;
+    return { id: l.id, share: Math.floor(raw / base), rest: raw % base };
+  });
+  let left = discount - parts.reduce((sum, p) => sum + p.share, 0);
+  for (const p of [...parts].sort((a, b) => b.rest - a.rest || a.id - b.id)) {
+    if (left <= 0) break;
+    p.share += 1;
+    left -= 1;
+  }
+  for (const p of parts) shares.set(p.id, p.share);
+  return shares;
+}
+
+/**
+ * Discount the customer got on units `from`..`to` of a line (counted in return order): the line discount per unit plus
+ * the line's bill-discount share spread over its units. Cumulative, so all returns of a line add up to its whole
+ * discount and a later return can never take back more than is left.
+ */
+export function unitsDiscount(line: DiscountLine, billShare: number, from: number, to: number) {
+  const shareUpTo = (n: number) => (line.qty === 0 ? 0 : Math.floor((billShare * n) / line.qty));
+  return line.lineDiscount * (to - from) + shareUpTo(to) - shareUpTo(from);
+}
+
 /** Records a return inside `tx`. RESTOCK lines go back to the shop stock; DAMAGED lines are recorded only. */
 async function returnInTx(tx: Tx, orderNo: string, body: ReturnBody, staff: Staff) {
   const found = await tx.order.findUnique({ where: { orderNo }, select: { id: true, channel: true } });
@@ -639,25 +695,34 @@ async function returnInTx(tx: Tx, orderNo: string, body: ReturnBody, staff: Staf
     }
   }
 
+  // Worked out from the stored sale, never from the till: the return value is the price before discounts, and the
+  // discount given on those units is taken back from it.
+  const shares = billDiscountShares(order.items, order.discount);
+  const counted = new Map(order.items.map((i) => [i.id, i.qty - (remaining.get(i.id) ?? 0)]));
   const lines = [...groups.values()].map(({ orderItemId, condition, qty }) => {
     const item = order.items.find((i) => i.id === orderItemId)!;
     if (condition === "RESTOCK" && item.variantId === null) {
       throw new HttpError(409, `${item.sku} no longer exists and cannot be restocked`);
     }
-    // Each line refunds its share of the bill after the bill discount.
-    const amount = order.subtotal === 0 ? 0 : Math.round((item.price * qty * order.total) / order.subtotal);
-    return { orderItemId, variantId: item.variantId, condition, qty, amount };
+    const from = counted.get(orderItemId)!;
+    counted.set(orderItemId, from + qty);
+    const value = (item.price + item.lineDiscount) * qty;
+    const discountShare = unitsDiscount(item, shares.get(orderItemId) ?? 0, from, from + qty);
+    return { orderItemId, variantId: item.variantId, condition, qty, value, discountShare, amount: value - discountShare };
   });
 
   const refundedBefore = order.posReturns.reduce((sum, r) => sum + r.refundAmount, 0);
   const refundable = order.total - refundedBefore;
   const returnsAll = [...remaining].every(([id, left]) => left === (wanted.get(id) ?? 0));
+  const discountTakenBack = lines.reduce((sum, l) => sum + l.discountShare, 0);
   let refundAmount = lines.reduce((sum, l) => sum + l.amount, 0);
+  let roundOff = 0;
   if (returnsAll || refundAmount > refundable) {
-    // Rounding leftovers go to the last return so the refunds never exceed what was paid.
-    const diff = refundable - refundAmount;
+    // Rounding leftovers go to the last return so the refunds never exceed what was paid. Returning the last units
+    // also refunds the sale's round-off, so the refunds add up to exactly what was paid.
+    roundOff = refundable - refundAmount;
     refundAmount = refundable;
-    lines[lines.length - 1].amount += diff;
+    lines[lines.length - 1].amount += roundOff;
   }
 
   const number = `POSR-${pad(await nextNumber(tx, "pos-return"))}`;
@@ -668,12 +733,20 @@ async function returnInTx(tx: Tx, orderNo: string, body: ReturnBody, staff: Staf
       locationId,
       refundMethod: body.refundMethod,
       refundAmount,
+      discountTakenBack,
+      roundOff,
       refundReference: body.refundReference ?? null,
       reason: body.reason ?? null,
       cashierId: staff.id,
       cashierName: staff.name,
       items: {
-        create: lines.map((l) => ({ orderItemId: l.orderItemId, qty: l.qty, amount: l.amount, condition: l.condition })),
+        create: lines.map((l) => ({
+          orderItemId: l.orderItemId,
+          qty: l.qty,
+          amount: l.amount,
+          discountShare: l.discountShare,
+          condition: l.condition,
+        })),
       },
     },
   });
@@ -689,7 +762,8 @@ async function returnInTx(tx: Tx, orderNo: string, body: ReturnBody, staff: Staf
       userId: staff.id,
     });
   }
-  return { id: created.id, number, refundAmount, locationId };
+  const returnValue = lines.reduce((sum, l) => sum + l.value, 0);
+  return { id: created.id, number, refundAmount, returnValue, discountTakenBack, roundOff, locationId };
 }
 
 export async function createReturn(orderNo: string, body: ReturnBody, staff: Staff) {

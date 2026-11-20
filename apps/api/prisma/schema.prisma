@@ -407,6 +407,8 @@ model OrderItem {
   price          Int
   mrp            Int
   qty            Int
+  /// POS: line discount per unit in paise (list price minus price). Zero online and on bills before it was stored.
+  lineDiscount   Int             @default(0)
   /// Online orders: where the stock was taken, [{ locationId, name, qty }], so staff know where to pick from.
   pickFrom       Json?
   posReturnItems PosReturnItem[]
@@ -1010,39 +1012,46 @@ model PosSale {
 
 /// number is POSR-<seq padded to 6> from NumberSequence key "pos-return". Stock goes back to the shop it was sold at.
 model PosReturn {
-  id              Int             @id @default(autoincrement())
-  number          String          @unique
-  orderId         Int
-  order           Order           @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  locationId      Int
-  location        Location        @relation(fields: [locationId], references: [id], onDelete: Restrict)
-  refundMethod    PaymentMethod
-  refundAmount    Int
-  refundReference String?
-  reason          String?
+  id                Int             @id @default(autoincrement())
+  number            String          @unique
+  orderId           Int
+  order             Order           @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  locationId        Int
+  location          Location        @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  refundMethod      PaymentMethod
+  refundAmount      Int
+  refundReference   String?
+  reason            String?
   /// Exchange: the new bill this return was settled against, and how much of refundAmount went to it instead of being paid out.
-  exchangeOrderId Int?
-  exchangeAmount  Int             @default(0)
-  cashierId       Int
-  cashierName     String
-  createdAt       DateTime        @default(now())
-  items           PosReturnItem[]
+  exchangeOrderId   Int?
+  exchangeAmount    Int             @default(0)
+  /// Discount the customer got on the returned units (line discounts plus their share of the bill discount), taken
+  /// back from the return value. Return value = refundAmount + discountTakenBack - roundOff.
+  discountTakenBack Int             @default(0)
+  /// The sale's round-off, refunded with the return that brings the last units back. Signed paise.
+  roundOff          Int             @default(0)
+  cashierId         Int
+  cashierName       String
+  createdAt         DateTime        @default(now())
+  items             PosReturnItem[]
 
   @@index([orderId])
   @@index([locationId, createdAt])
 }
 
 model PosReturnItem {
-  id          Int                @id @default(autoincrement())
-  returnId    Int
-  return      PosReturn          @relation(fields: [returnId], references: [id], onDelete: Cascade)
-  orderItemId Int
-  orderItem   OrderItem          @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
-  qty         Int
+  id            Int                @id @default(autoincrement())
+  returnId      Int
+  return        PosReturn          @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  orderItemId   Int
+  orderItem     OrderItem          @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  qty           Int
   /// Refund for this line in paise, after its share of the bill discount.
-  amount      Int
+  amount        Int
+  /// Discount taken back on this line in paise: its line discount plus its share of the bill discount.
+  discountShare Int                @default(0)
   /// DAMAGED lines are only recorded here; they never go back to sellable stock.
-  condition   PosReturnCondition @default(RESTOCK)
+  condition     PosReturnCondition @default(RESTOCK)
 
   @@index([returnId])
   @@index([orderItemId])

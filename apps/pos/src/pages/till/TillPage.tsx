@@ -11,7 +11,8 @@ import {
   exchangeSplit,
   MAX_QTY,
   needsOwnerApproval,
-  returnValue,
+  NO_RETURN,
+  returnBreakdown,
   settle,
   unitNet,
   type BillDiscount,
@@ -161,8 +162,8 @@ export function TillPage() {
   const user = me.data
   const discount = parseDiscount(discountType, discountText)
   const totals = billTotals(lines, discount.value, settings?.roundOff ?? true)
-  const retValue = returnMode ? (returnReceipt.data ? returnValue(returnReceipt.data, picks) : 0) : null
-  const { due, refund } = exchangeSplit(totals.total, retValue)
+  const returned = returnMode ? (returnReceipt.data ? returnBreakdown(returnReceipt.data, picks) : NO_RETURN) : null
+  const { due, refund } = exchangeSplit(totals.total, returned?.net ?? null)
   const settlement = settle(toPayState(pay), due)
   const capped = user?.role === 'STAFF' || user?.role === 'STORE_STAFF'
   const approvalNeeded = !!settings && needsOwnerApproval(lines, totals, settings, capped)
@@ -560,7 +561,7 @@ export function TillPage() {
                 onDiscountType={setDiscountType}
                 onDiscountText={setDiscountText}
                 discountRef={discountRef}
-                returnValue={retValue}
+                returned={returned}
               />
               {approvalNeeded && <Banner tone="info">This bill needs owner approval at payment.</Banner>}
               {completeError && !approvalError && <Banner title="Not completed">{errorMessage(completeError)}</Banner>}
