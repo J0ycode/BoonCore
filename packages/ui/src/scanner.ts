@@ -59,3 +59,83 @@ export const CAMERA_PROBLEM_TEXT: Record<CameraProblem, string> = {
   busy: 'The camera is in use by another app. Close it and try again.',
   failed: 'The camera could not start. Try again, or use the USB scanner.',
 }
+
+/** localStorage key for the camera this browser last picked in the scanner. */
+export const CAMERA_CHOICE_KEY = 'boon.scanner.camera'
+
+type KeyValueStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+
+/** The saved camera id, or null. Storage can be blocked (private mode, policy), so failures read as "no choice". */
+export function loadCameraChoice(store: KeyValueStore | undefined): string | null {
+  try {
+    return store?.getItem(CAMERA_CHOICE_KEY) || null
+  } catch {
+    return null
+  }
+}
+
+/** Remembers (or with null, forgets) the camera picked on this device. Best effort: blocked storage is ignored. */
+export function saveCameraChoice(store: KeyValueStore | undefined, deviceId: string | null): void {
+  try {
+    if (deviceId) store?.setItem(CAMERA_CHOICE_KEY, deviceId)
+    else store?.removeItem(CAMERA_CHOICE_KEY)
+  } catch {
+    // Storage blocked: the choice lasts for this dialog only.
+  }
+}
+
+/**
+ * getUserMedia video constraints. A picked camera is asked for as `ideal`, so an unplugged one falls back to any camera
+ * instead of failing; with no pick, phones get the back camera and laptops (front camera only) still get theirs.
+ * Resolution is `ideal` too: a 720p webcam gives 720p, a 1080p one gives 1080p, nothing is over-constrained.
+ */
+export function videoConstraints(deviceId: string | null): MediaTrackConstraints {
+  const size = { width: { ideal: 1920 }, height: { ideal: 1080 } }
+  return deviceId ? { deviceId: { ideal: deviceId }, ...size } : { facingMode: { ideal: 'environment' }, ...size }
+}
+
+/**
+ * Whether the preview should be mirrored: true for a user-facing camera, like a selfie view, so moving the label
+ * left moves it left on screen. Desktop webcams often report no facingMode; those face the user unless named "back".
+ */
+export function isFrontCamera(facingMode: string | undefined, label: string): boolean {
+  if (facingMode === 'user') return true
+  if (facingMode === 'environment') return false
+  return !/back|rear|environment/i.test(label)
+}
+
+export type ScanRegion = { sx: number; sy: number; sw: number; sh: number; dw: number; dh: number }
+
+/**
+ * The part of a video frame to decode: the centre band around the on-screen guide box, in video pixels, plus the size
+ * to draw it at. The preview is a 4:3 box with object-cover, so a 16:9 frame has its sides cut off on screen; the band is
+ * taken from the visible part only. Small crops are upscaled (at most 2.5x) to ~1280 px wide, which helps zxing read
+ * the thin bars of a small label held at arm's length from a 720p webcam.
+ */
+export function scanRegion(videoWidth: number, videoHeight: number, viewAspect = 4 / 3): ScanRegion {
+  const visibleW = Math.min(videoWidth, videoHeight * viewAspect)
+  const visibleH = Math.min(videoHeight, videoWidth / viewAspect)
+  const sw = Math.round(visibleW * 0.9)
+  const sh = Math.round(visibleH * 0.5)
+  const sx = Math.round((videoWidth - sw) / 2)
+  const sy = Math.round((videoHeight - sh) / 2)
+  const scale = Math.min(2.5, Math.max(1, 1280 / Math.max(sw, 1)))
+  return { sx, sy, sw, sh, dw: Math.round(sw * scale), dh: Math.round(sh * scale) }
+}
+
+/** Formats whose check digit already rules out a misread, so one read is enough. */
+const CHECKSUMMED: readonly ScanFormat[] = ['ean_13', 'ean_8', 'upc_a']
+
+/**
+ * Guards against misreads from blurry frames: a read is accepted when its format carries a check digit (already
+ * verified by acceptScan), or when the same value was read twice within `windowMs`. Returns the accepted value or null.
+ */
+export function createReadConfirmer(windowMs = 1500): (value: string, format: ScanFormat, now: number) => string | null {
+  let last: { value: string; at: number } | null = null
+  return (value, format, now) => {
+    if (CHECKSUMMED.includes(format)) return value
+    if (last && last.value === value && now - last.at <= windowMs) return value
+    last = { value, at: now }
+    return null
+  }
+}
