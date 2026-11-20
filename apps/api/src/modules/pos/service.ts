@@ -766,6 +766,7 @@ export const countDenominations = (d: Denominations) =>
 
 export async function dayReport(locationId: number, day = istYmd()) {
   const shop = await requireShop(prisma, locationId);
+  if (day < istYmd()) await ensurePastDaysFinal(new Date(), locationId);
   const [report, closed, opened, extra, cash] = await Promise.all([
     buildReport(prisma, locationId, day),
     prisma.posDayClose.findUnique({ where: { locationId_day: { locationId, day } } }),
@@ -797,6 +798,7 @@ export async function dayReport(locationId: number, day = istYmd()) {
 /** The suggested float for a day (carried from the last closed day) and whether it is already opened. */
 export async function openingState(locationId: number, day = istYmd()) {
   await requireShop(prisma, locationId);
+  await ensurePastDaysFinal(new Date(), locationId);
   const [suggestion, opened] = await Promise.all([
     openingSuggestion(prisma, locationId, day),
     prisma.posDayOpen.findUnique({ where: { locationId_day: { locationId, day } } }),
@@ -805,7 +807,7 @@ export async function openingState(locationId: number, day = istYmd()) {
 }
 
 /**
- * Sets the day's opening float; it can be corrected until the day is closed. A MANUAL amount equal to the carry-over
+ * Sets today's opening float; it can be corrected until the day closes at midnight. A MANUAL amount equal to the carry-over
  * is stored as CARRIED; a different one needs a reason. Without any closed day before, the float is MANUAL.
  */
 export async function openDay(
@@ -816,10 +818,10 @@ export async function openDay(
 ) {
   const ymd = day ?? istYmd();
   if (ymd > istYmd()) throw new HttpError(400, "Cannot open a future day");
+  if (ymd < istYmd()) throw new HttpError(409, "This day is closed. Past days close automatically at midnight.");
+  await ensurePastDaysFinal(new Date(), locationId);
   await prisma.$transaction(async (tx) => {
     await requireShop(tx, locationId);
-    const closed = await tx.posDayClose.findUnique({ where: { locationId_day: { locationId, day: ymd } }, select: { id: true } });
-    if (closed) throw new HttpError(409, "This day is already closed for this shop");
     const suggestion = await openingSuggestion(tx, locationId, ymd);
     let float: { openingFloat: number; floatSource: "CARRIED" | "MANUAL"; carriedFromDay: string | null; overrideReason: string | null };
     if (floatSource === "CARRIED" || (suggestion && openingFloat === suggestion.amount)) {
@@ -840,17 +842,23 @@ export async function openDay(
   return dayReport(locationId, ymd);
 }
 
-export async function closeDay(
+/**
+ * Saves today's tally: recomputes the figures so far and stores the count, denominations and note. Staff may save any
+ * number of times; each save overwrites the row and nothing else is blocked. Past days are finalized automatically.
+ */
+export async function saveTally(
   locationId: number,
   day: string | undefined,
   note: string | null | undefined,
   denominations: Denominations | undefined,
   staff: Staff,
 ) {
-  const ymd = day ?? istYmd();
-  if (ymd > istYmd()) throw new HttpError(400, "Cannot close a future day");
+  const ymd = istYmd();
+  if (day && day > ymd) throw new HttpError(400, "Cannot save a tally for a future day");
+  if (day && day < ymd) throw new HttpError(409, "This day is closed. Past days close automatically at midnight.");
+  let id: number;
   try {
-    await prisma.$transaction(async (tx) => {
+    id = await prisma.$transaction(async (tx) => {
       await requireShop(tx, locationId);
       const report = await buildReport(tx, locationId, ymd);
       const opened = await tx.posDayOpen.findUnique({ where: { locationId_day: { locationId, day: ymd } } });
@@ -858,26 +866,129 @@ export async function closeDay(
       const { totals } = await dayCash(tx, locationId, ymd);
       const expectedCash = expectedCashFor(openingFloat, report.cashInDrawer, totals);
       const countedCash = denominations ? countDenominations(denominations) : null;
-      await tx.posDayClose.create({
-        data: {
-          ...report,
-          openingFloat,
-          ...totals,
-          expectedCash,
-          countedCash,
-          variance: countedCash === null ? null : countedCash - expectedCash,
-          denominations: denominations ?? undefined,
-          note: note ?? null,
-          closedById: staff.id,
-          closedByName: staff.name,
-        },
+      const data = {
+        ...report,
+        openingFloat,
+        ...totals,
+        expectedCash,
+        countedCash,
+        variance: countedCash === null ? null : countedCash - expectedCash,
+        denominations: denominations ?? Prisma.DbNull,
+        note: note ?? null,
+        lastSavedById: staff.id,
+        lastSavedByName: staff.name,
+        lastSavedAt: new Date(),
+      };
+      const row = await tx.posDayClose.upsert({
+        where: { locationId_day: { locationId, day: ymd } },
+        create: { ...data, saveCount: 1 },
+        update: { ...data, saveCount: { increment: 1 } },
+        select: { id: true, finalizedAt: true },
       });
+      if (row.finalizedAt) throw new HttpError(409, "This day is closed. Past days close automatically at midnight.");
+      return row.id;
     });
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
-      throw new HttpError(409, "This day is already closed for this shop");
+      throw new HttpError(409, "The tally was saved by someone else at the same moment. Save again.");
     }
     throw err;
   }
-  return dayReport(locationId, ymd);
+  return { id, ...(await dayReport(locationId, ymd)) };
+}
+
+/** How many past days the automatic close looks back over for days with activity but no final record. */
+export const FINALIZE_LOOKBACK_DAYS = 7;
+
+/**
+ * Makes a past day final: full-day figures recomputed now, with the count, denominations and note of the last tally
+ * save (variance against the full-day expected cash). A day with activity but no save still gets a final row, flagged
+ * noTally. Days without any activity get no row. Already-final days are left alone, so this is safe to repeat.
+ */
+export async function finalizeDay(locationId: number, day: string, now = new Date()) {
+  if (day >= istYmd(now)) throw new HttpError(400, "Only a past day can be finalized");
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const existing = await tx.posDayClose.findUnique({ where: { locationId_day: { locationId, day } } });
+      if (existing?.finalizedAt) return false;
+      const opened = await tx.posDayOpen.findUnique({ where: { locationId_day: { locationId, day } } });
+      const report = await buildReport(tx, locationId, day);
+      const { entries, totals } = await dayCash(tx, locationId, day);
+      if (!existing && !opened && !entries.length && !report.saleCount && !report.returnCount) return false;
+      const openingFloat = opened?.openingFloat ?? 0;
+      const expectedCash = expectedCashFor(openingFloat, report.cashInDrawer, totals);
+      const tallied = !!existing && existing.saveCount > 0;
+      const countedCash = tallied ? existing.countedCash : null;
+      const data = {
+        ...report,
+        openingFloat,
+        ...totals,
+        expectedCash,
+        countedCash,
+        variance: countedCash === null ? null : countedCash - expectedCash,
+        noTally: !tallied,
+        finalizedAt: now,
+      };
+      if (!existing) {
+        await tx.posDayClose.create({ data });
+        return true;
+      }
+      const done = await tx.posDayClose.updateMany({ where: { id: existing.id, finalizedAt: null }, data });
+      return done.count === 1;
+    });
+  } catch (err) {
+    // Another process created the final row first.
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return false;
+    throw err;
+  }
+}
+
+/**
+ * Finalizes recent past days of every shop (or one shop), plus any older tally row still open. Returns how many were
+ * finalized.
+ */
+export async function finalizePastDays(now = new Date(), locationId?: number) {
+  const today = istYmd(now);
+  const shops = await prisma.location.findMany({ where: { type: "STORE", ...(locationId && { id: locationId }) }, select: { id: true } });
+  const keys = new Set<string>();
+  for (const shop of shops) {
+    for (let i = 1; i <= FINALIZE_LOOKBACK_DAYS; i++) keys.add(`${shop.id}:${istYmd(new Date(now.getTime() - i * DAY_MS))}`);
+  }
+  const open = await prisma.posDayClose.findMany({
+    where: { finalizedAt: null, day: { lt: today }, ...(locationId && { locationId }) },
+    select: { locationId: true, day: true },
+  });
+  for (const row of open) keys.add(`${row.locationId}:${row.day}`);
+  let count = 0;
+  for (const key of keys) {
+    const [id, day] = key.split(":");
+    if (await finalizeDay(Number(id), day, now)) count++;
+  }
+  return count;
+}
+
+/** IST day each scope ("all" or a shop id) was last finalized for, and the run in progress per scope. */
+const finalizedFor = new Map<string, string>();
+const finalizing = new Map<string, Promise<void>>();
+
+/**
+ * Runs finalizePastDays at most once per IST day per scope in this process: all shops (scheduler, start-up, ops
+ * reports) or one shop (that shop's day requests). Once all shops are done, every shop counts as done.
+ */
+export async function ensurePastDaysFinal(now = new Date(), locationId?: number) {
+  const today = istYmd(now);
+  const scope = locationId ? String(locationId) : "all";
+  if (finalizedFor.get("all") === today || finalizedFor.get(scope) === today) return;
+  let run = finalizing.get(scope);
+  if (!run) {
+    run = finalizePastDays(now, locationId)
+      .then(() => {
+        finalizedFor.set(scope, today);
+      })
+      .finally(() => {
+        finalizing.delete(scope);
+      });
+    finalizing.set(scope, run);
+  }
+  await run;
 }

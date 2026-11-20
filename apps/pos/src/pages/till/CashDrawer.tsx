@@ -229,8 +229,8 @@ export function CashDrawerDialog({ open, onClose, shop, user, day }: { open: boo
               <dd className="tabular-nums">{formatPaise(t.expectedCash)}</dd>
             </div>
           </dl>
-          {data.closed ? (
-            <Banner tone="info">Today is closed for this shop. No more cash entries can be added or voided.</Banner>
+          {data.closed?.finalizedAt ? (
+            <Banner tone="info">This day is closed for this shop. No more cash entries can be added or voided.</Banner>
           ) : form ? (
             <EntryForm
               key={form}

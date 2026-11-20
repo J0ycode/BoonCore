@@ -135,7 +135,7 @@ export const denominations = z.object({
   coins: paise,
 });
 
-export const closeBody = z.object({
+export const tallyBody = z.object({
   locationId: positiveId,
   day: ymd.optional(),
   note: optionalText(500),

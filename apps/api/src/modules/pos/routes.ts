@@ -6,7 +6,6 @@ import { requireRole } from "../../lib/auth.js";
 import { HttpError } from "../../middleware/error.js";
 import * as cash from "./cash.js";
 import {
-  closeBody,
   customerQuery,
   dayQuery,
   exchangeBody,
@@ -19,6 +18,7 @@ import {
   salesQuery,
   searchQuery,
   settingsBody,
+  tallyBody,
 } from "./schema.js";
 import * as pos from "./service.js";
 import { notifyInBackground, notifyPosSale } from "../security/notify.js";
@@ -182,11 +182,13 @@ posRouter.post("/day/open", async (req, res) => {
   res.status(201).json(result);
 });
 
-posRouter.post("/day/close", async (req, res) => {
-  const { locationId, day, note, denominations } = closeBody.parse(req.body);
+posRouter.post("/day/tally", async (req, res) => {
+  const { locationId, day, note, denominations } = tallyBody.parse(req.body);
   await assertLocationAllowed(req.staff!, locationId);
   assertDayAllowed(req.staff!, day);
-  res.status(201).json(await pos.closeDay(locationId, day, note, denominations, req.staff!));
+  const { id, ...result } = await pos.saveTally(locationId, day, note, denominations, req.staff!);
+  await audit(req, { action: "pos.tally_saved", targetType: "PosDayClose", targetId: id, fields: ["countedCash", "denominations", "note"] });
+  res.status(201).json(result);
 });
 
 // ---- Cash drawer: expenses, withdrawals, cash in ----

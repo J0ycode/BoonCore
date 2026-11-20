@@ -71,14 +71,14 @@ export function OpeningFloat({
       {opened && (
         <p>
           Float {formatPaise(opened.openingFloat)}, {floatSourceText(opened)}. Entered by {opened.openedByName} at {formatIst(opened.openedAt)}.
-          {!compact && ' You can correct it until the day is closed.'}
+          {!compact && ' You can correct it until the day closes at midnight.'}
         </p>
       )}
       {!opened && suggestion && (
         <div className="flex flex-wrap items-center gap-2">
           <p className="flex-1">
             Opening float <strong className="tabular-nums">{formatPaise(suggestion.amount)}</strong> carried from {formatDay(suggestion.fromDay)}
-            {suggestion.counted ? ' (cash counted at close)' : ' (expected cash; that day was closed without a count)'}.
+            {suggestion.counted ? ' (cash counted in the last tally)' : ' (expected cash; no cash count was saved that day)'}.
           </p>
           <Button variant="primary" onClick={() => save.mutate({ floatSource: 'CARRIED' })} loading={save.isPending && !editing} className="min-h-11">
             Accept

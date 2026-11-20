@@ -39,7 +39,7 @@ export type OrderDeleteResult = {
   restocked: boolean;
   /** Paise taken through Cashfree that are not refunded by the delete. 0 when nothing was paid online. */
   unrefundedOnline: number;
-  /** POS sale whose shop day was already closed: that Z report no longer matches. */
+  /** POS sale whose shop day was already closed (finalized after midnight): that Z report no longer matches. */
   dayClosed: boolean;
   warnings: string[];
 };
@@ -62,7 +62,7 @@ async function describe(db: Tx | typeof prisma, order: LoadedOrder) {
     .reduce((sum, p) => sum + p.amount, 0);
   const dayClosed =
     order.posSale !== null &&
-    (await db.posDayClose.count({ where: { locationId: order.posSale.locationId, day: istDay(order.posSale.createdAt) } })) > 0;
+    (await db.posDayClose.count({ where: { locationId: order.posSale.locationId, day: istDay(order.posSale.createdAt), finalizedAt: { not: null } } })) > 0;
   const warnings: string[] = [];
   if (unrefundedOnline > 0) {
     warnings.push(`The ${rupees(unrefundedOnline)} payment is not refunded automatically — refund in Cashfree.`);

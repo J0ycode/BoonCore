@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
 import { CASH_CATEGORIES, CATEGORY_LABELS, cashTotals, dbDate, toEntry, ymdOf } from "../pos/cash.js";
+import { ensurePastDaysFinal } from "../pos/service.js";
 
 const ENTRY_LIMIT = 2000;
 const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
@@ -27,9 +28,11 @@ const toSums = (t: ReturnType<typeof cashTotals>): Sums => ({ expenses: t.expens
 
 /**
  * POS cash drawer entries over an IST date range. Type/category filters apply to the entries and their totals; the daily
- * table always shows the whole drawer per shop and day (stored close figures, or live entry totals while a day is open).
+ * table always shows the whole drawer per shop and day (stored close or tally figures, or live entry totals while a day
+ * is open). `closed` is a day finalized after midnight; `tallySaved` is today's day with a tally saved so far.
  */
 export async function cashReport(q: CashReportQuery) {
+  await ensurePastDaysFinal(new Date(), q.locationId);
   const where: Prisma.PosCashEntryWhereInput = {
     day: { gte: dbDate(q.from), lte: dbDate(q.to) },
     ...(q.locationId && { locationId: q.locationId }),
@@ -85,7 +88,9 @@ export async function cashReport(q: CashReportQuery) {
       day: c.day,
       locationId: c.locationId,
       shop: shopName.get(c.locationId) ?? `Shop ${c.locationId}`,
-      closed: true,
+      closed: c.finalizedAt !== null,
+      tallySaved: c.finalizedAt === null && c.saveCount > 0,
+      noTally: c.noTally,
       openingFloat: c.openingFloat,
       floatSource: floatOf.get(keyOf(c.locationId, c.day))?.floatSource ?? null,
       cashSales: c.cashSales as number | null,
@@ -109,6 +114,8 @@ export async function cashReport(q: CashReportQuery) {
           locationId,
           shop: shopName.get(locationId) ?? `Shop ${locationId}`,
           closed: false,
+          tallySaved: false,
+          noTally: false,
           openingFloat: open?.openingFloat ?? 0,
           floatSource: open?.floatSource ?? null,
           cashSales: null,

@@ -167,7 +167,7 @@ describe("STAFF shop restriction", () => {
     expect((await agent.get("/api/admin/pos/sales").query({ locationId: shopB })).status).toBe(403);
     expect((await agent.get("/api/admin/pos/products").query({ locationId: shopB, q: "a" })).status).toBe(403);
     expect((await agent.get("/api/admin/pos/day").query({ locationId: shopB })).status).toBe(403);
-    expect((await agent.post("/api/admin/pos/day/close").send({ locationId: shopB })).status).toBe(403);
+    expect((await agent.post("/api/admin/pos/day/tally").send({ locationId: shopB })).status).toBe(403);
     expect((await agent.get(`/api/admin/pos/sales/${saleB}/receipt`)).status).toBe(403);
     const ret = { lines: [{ orderItemId: 1, qty: 1 }], refundMethod: "CASH" };
     expect((await agent.post(`/api/admin/pos/sales/${saleB}/returns`).send(ret)).status).toBe(403);

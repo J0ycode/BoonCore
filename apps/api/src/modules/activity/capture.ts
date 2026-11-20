@@ -85,7 +85,7 @@ export const TEMPLATES: Record<string, Template> = {
   "POST /api/admin/pos/sales/:orderNo/returns": { category: "pos", summary: "{actor} processed a return on {orderNo}" },
   "POST /api/admin/pos/sales/:orderNo/exchange": { category: "pos", summary: "{actor} processed an exchange on {orderNo}" },
   "POST /api/admin/pos/day/open": { category: "pos", summary: "{actor} opened the POS day" },
-  "POST /api/admin/pos/day/close": { category: "pos", summary: "{actor} closed the POS day" },
+  "POST /api/admin/pos/day/tally": { category: "pos", summary: "{actor} saved the POS day tally" },
   "POST /api/admin/pos/cash": { category: "pos", summary: "{actor} recorded {detail}" },
   "POST /api/admin/pos/cash/:id/void": { category: "pos", summary: "{actor} voided {detail}", severity: "WARNING" },
   "PUT /api/admin/pos/favourites": { category: "pos", summary: "{actor} edited POS favourites" },

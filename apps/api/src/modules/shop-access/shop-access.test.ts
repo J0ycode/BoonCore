@@ -48,6 +48,7 @@ async function cleanup() {
   await prisma.securityAlert.deleteMany({ where: { OR: [{ actorUserId: { in: userIds } }, { locationId: { in: locIds } }] } });
   await prisma.pushSubscription.deleteMany({ where: { endpoint: { contains: "sat-test-" } } });
   await prisma.attendance.deleteMany({ where: { userId: { in: userIds } } });
+  await prisma.posDayClose.deleteMany({ where: { locationId: { in: locIds } } });
   await prisma.location.deleteMany({ where: { id: { in: locIds } } });
   await prisma.auditLog.deleteMany({ where: { actorId: { in: userIds } } });
   await prisma.activityLog.deleteMany({ where: { actorId: { in: userIds } } });
@@ -311,7 +312,7 @@ describe("last 7 days of sales for shop staff", () => {
       expect((await agents[who].get("/api/admin/pos/day").query({ locationId: shopA, day: old })).status).toBe(403);
       expect((await agents[who].get("/api/admin/pos/day/opening-suggestion").query({ locationId: shopA, day: old })).status).toBe(403);
       expect((await agents[who].get("/api/admin/pos/cash").query({ locationId: shopA, day: old })).status).toBe(403);
-      expect((await agents[who].post("/api/admin/pos/day/close").send({ locationId: shopA, day: old })).status).toBe(403);
+      expect((await agents[who].post("/api/admin/pos/day/tally").send({ locationId: shopA, day: old })).status).toBe(403);
       expect((await agents[who].get("/api/admin/pos/day").query({ locationId: shopA, day: ymdDaysAgo(6) })).status).toBe(200);
       expect((await agents[who].get("/api/admin/pos/cash").query({ locationId: shopA })).status).toBe(200);
     }

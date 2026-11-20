@@ -1,3 +1,4 @@
+import { ensurePastDaysFinal } from "../pos/service.js";
 import { runBackup } from "./backup.js";
 import { runDailySummary } from "./dailySummary.js";
 import { istClock, safeMessage } from "./runs.js";
@@ -28,6 +29,8 @@ async function tick() {
     const due = dueJobs(now);
     if (due.dailySummary) await runDailySummary(now);
     if (due.backup) await runBackup(istClock(now).ymd, now);
+    // Closes yesterday's shop days soon after IST midnight; a no-op for the rest of the day.
+    await ensurePastDaysFinal(now);
   } catch (err) {
     console.error(`[scheduler] ${safeMessage(err)}`);
   } finally {
@@ -35,8 +38,12 @@ async function tick() {
   }
 }
 
-/** In-process scheduler: checks the IST clock every minute, and records an uptime check every 5 minutes. */
+/**
+ * In-process scheduler: checks the IST clock every minute, and records an uptime check every 5 minutes. Past shop days
+ * are also finalized right at start-up, so a restart never leaves one open.
+ */
 export function startScheduledJobs(port: number) {
+  ensurePastDaysFinal().catch((err: unknown) => console.error(`[scheduler] ${safeMessage(err)}`));
   const jobs = setInterval(() => void tick(), 60_000);
   jobs.unref();
   const uptime = setInterval(() => {

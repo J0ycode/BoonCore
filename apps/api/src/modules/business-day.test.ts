@@ -282,12 +282,12 @@ describe("a business day, role by role", () => {
     expect(await levelAt(size.a, shopId)).toBe(6);
   });
 
-  it("STAFF records a tea expense, closes the day and checks out", async () => {
+  it("STAFF records a tea expense, saves the tally and checks out", async () => {
     await as.staff.post("/api/admin/pos/cash").send({ locationId: shopId, type: "EXPENSE", category: "TEA_SNACKS", amount: 2_000 }).expect(201);
     const day = (await as.staff.get("/api/admin/pos/day").query({ locationId: shopId }).expect(200)).body;
     expect(day.report.expectedCash).toBe(50_000 + 45_000 - 2_000);
     const denominations = { "500": 1, "200": 2, "100": 0, "50": 1, "20": 0, "10": 0, coins: 0 };
-    await as.staff.post("/api/admin/pos/day/close").send({ locationId: shopId, denominations }).expect(201);
+    await as.staff.post("/api/admin/pos/day/tally").send({ locationId: shopId, denominations }).expect(201);
     await as.staff.post("/api/admin/attendance/me/check-out").send({}).expect(200);
   });
 

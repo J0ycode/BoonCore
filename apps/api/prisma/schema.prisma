@@ -1048,11 +1048,12 @@ model PosReturnItem {
   @@index([orderItemId])
 }
 
-/// Z report: one close per shop per IST day (day is YYYY-MM-DD). Amounts are paise.
+/// Z report: one row per shop per IST day (day is YYYY-MM-DD). Amounts are paise. Staff save the tally any number of
+/// times during the day (each save overwrites the row); after IST midnight the day is finalized with full-day figures.
 model PosDayClose {
-  id               Int      @id @default(autoincrement())
+  id               Int       @id @default(autoincrement())
   locationId       Int
-  location         Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  location         Location  @relation(fields: [locationId], references: [id], onDelete: Restrict)
   day              String
   saleCount        Int
   grossSales       Int
@@ -1069,20 +1070,26 @@ model PosDayClose {
   /// Cash sales minus cash refunds: what the drawer should hold beyond the float.
   cashInDrawer     Int
   /// expectedCash = openingFloat + cashInDrawer + drawer entries (below); variance = countedCash - expectedCash (negative is a shortfall).
-  openingFloat     Int      @default(0)
-  expectedCash     Int      @default(0)
+  openingFloat     Int       @default(0)
+  expectedCash     Int       @default(0)
   countedCash      Int?
   variance         Int?
   /// Non-voided drawer entries; expectedCash = openingFloat + cashInDrawer + payInsTotal - expensesTotal - withdrawalsTotal.
-  expensesTotal    Int      @default(0)
-  withdrawalsTotal Int      @default(0)
-  payInsTotal      Int      @default(0)
+  expensesTotal    Int       @default(0)
+  withdrawalsTotal Int       @default(0)
+  payInsTotal      Int       @default(0)
   /// Note counts by face value in rupees ("500" ... "10") plus "coins" in paise.
   denominations    Json?
   note             String?
-  closedById       Int
-  closedByName     String
-  closedAt         DateTime @default(now())
+  /// Tally saves for the day; the latest one's count, denominations and note are kept.
+  saveCount        Int       @default(0)
+  lastSavedById    Int?
+  lastSavedByName  String?
+  lastSavedAt      DateTime?
+  /// Set when the day was finalized after it ended; the row is read-only from then on.
+  finalizedAt      DateTime?
+  /// Finalized without any tally saved: countedCash and variance are null.
+  noTally          Boolean   @default(false)
 
   @@unique([locationId, day])
 }

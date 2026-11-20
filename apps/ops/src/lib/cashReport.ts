@@ -41,7 +41,12 @@ export type CashReport = {
     day: string
     locationId: number
     shop: string
+    /** Finalized after midnight. */
     closed: boolean
+    /** Today, with a tally saved so far. */
+    tallySaved: boolean
+    /** Closed without any tally saved. */
+    noTally: boolean
     openingFloat: number
     floatSource: 'CARRIED' | 'MANUAL' | null
     cashSales: number | null

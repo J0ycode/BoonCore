@@ -223,7 +223,7 @@ describe("pos", () => {
     expect(await levelOf(v.a, shopId)).toBe(2);
   });
 
-  it("totals the day by payment method and blocks a second close", async () => {
+  it("totals the day by payment method and saves the tally again", async () => {
     const day = await agent.get("/api/admin/pos/day").query({ locationId: shopId }).expect(200);
     expect(day.body.closed).toBeNull();
     expect(day.body.report).toMatchObject({
@@ -242,19 +242,20 @@ describe("pos", () => {
     await agent.post("/api/admin/pos/day/open").send({ locationId: shopId, openingFloat: 100_000 }).expect(201);
     // Expected cash = float 1,000 + cash sales 950 - cash refunds 450 = 1,500. Counted: 2x500 + 4x100 + 5x20 + 0.50 coins.
     const denominations = { "500": 2, "200": 0, "100": 4, "50": 0, "20": 5, "10": 0, coins: 50 };
-    const closed = await agent.post("/api/admin/pos/day/close").send({ locationId: shopId, denominations, note: "pos test" }).expect(201);
+    const closed = await agent.post("/api/admin/pos/day/tally").send({ locationId: shopId, denominations, note: "pos test" }).expect(201);
     expect(closed.body.closed).toMatchObject({
       netSales: 207_500,
-      closedByName: "POS Cashier",
+      lastSavedByName: "POS Cashier",
+      saveCount: 1,
       openingFloat: 100_000,
       expectedCash: 150_000,
       countedCash: 150_050,
       variance: 50,
       denominations,
     });
-    const reopen = await agent.post("/api/admin/pos/day/open").send({ locationId: shopId, openingFloat: 0 });
-    expect(reopen.status).toBe(409);
-    expect((await agent.post("/api/admin/pos/day/close").send({ locationId: shopId })).status).toBe(409);
+    await agent.post("/api/admin/pos/day/open").send({ locationId: shopId, openingFloat: 100_000 }).expect(201);
+    const again = await agent.post("/api/admin/pos/day/tally").send({ locationId: shopId }).expect(201);
+    expect(again.body.closed).toMatchObject({ saveCount: 2, countedCash: null, variance: null, denominations: null, finalizedAt: null });
   });
 });
 

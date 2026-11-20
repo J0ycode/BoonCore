@@ -25,6 +25,15 @@ function EntryStatus({ entry: e }: { entry: CashEntry }) {
   )
 }
 
+type DailyRow = Awaited<ReturnType<typeof fetchCashReport>>['daily'][number]
+
+/** Past days close automatically after midnight; today shows whether a tally has been saved yet. */
+function DayBadge({ row: r }: { row: DailyRow }) {
+  if (r.closed) return <Badge tone="neutral">{r.noTally ? 'Closed · no tally' : 'Closed'}</Badge>
+  if (r.tallySaved) return <Badge tone="info">Tally saved</Badge>
+  return <Badge tone="warning">Not closed</Badge>
+}
+
 /** POS cash drawer report: expenses, withdrawals and cash in per category, shop and day, with every entry and its void status. */
 export function CashReportPage() {
   const [params, setParams] = useSearchParams()
@@ -173,7 +182,7 @@ export function CashReportPage() {
                     className: 'whitespace-nowrap',
                     cell: (r) => (
                       <span className="font-medium">
-                        {r.day} {!r.closed && <Badge tone="warning">Not closed</Badge>}
+                        {r.day} <DayBadge row={r} />
                       </span>
                     ),
                   },
@@ -205,7 +214,7 @@ export function CashReportPage() {
                   trailing: (r) => (
                     <>
                       <span className={r.variance ? 'font-semibold text-critical' : ''}>{signed(r.variance)}</span>
-                      {!r.closed && <Badge tone="warning">Not closed</Badge>}
+                      <DayBadge row={r} />
                     </>
                   ),
                 }}

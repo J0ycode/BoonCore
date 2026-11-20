@@ -141,8 +141,14 @@ export const countDenominations = (d: Denominations) =>
 export type DayClose = DayTotals & {
   id: number
   note: string | null
-  closedByName: string
-  closedAt: string
+  /** Tally saves today; the last one's count, denominations and note are kept. */
+  saveCount: number
+  lastSavedByName: string | null
+  lastSavedAt: string | null
+  /** Set once the day closed automatically after midnight; the day is read-only from then on. */
+  finalizedAt: string | null
+  /** Closed without any tally saved. */
+  noTally: boolean
   countedCash: number | null
   variance: number | null
   denominations: Denominations | null
@@ -243,8 +249,8 @@ export const addCashEntry = (input: CashInput) => request<{ entry: CashEntry }>(
 
 export const voidCashEntry = (id: number, reason: string) => request<{ entry: CashEntry }>('POST', `/pos/cash/${id}/void`, { reason })
 
-export const closeDay = (locationId: number, day: string, note?: string, denominations?: Denominations) =>
-  request<DayReport>('POST', '/pos/day/close', { locationId, day, note, denominations })
+export const saveTally = (locationId: number, day: string, note?: string, denominations?: Denominations) =>
+  request<DayReport>('POST', '/pos/day/tally', { locationId, day, note, denominations })
 
 export const fetchSettings = () => request<{ settings: PosSettings; nextBillNo: string }>('GET', '/pos/settings')
 

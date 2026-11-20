@@ -37,8 +37,10 @@ const zeroClose = {
   cardRefunds: 0,
   upiRefunds: 0,
   cashInDrawer: 0,
-  closedById: 0,
-  closedByName: "test",
+  saveCount: 1,
+  lastSavedById: 0,
+  lastSavedByName: "test",
+  finalizedAt: new Date(),
 };
 
 let shopA = 0;
@@ -181,10 +183,16 @@ describe("pos cash drawer", () => {
     expect(body.cashEntries).toHaveLength(8);
   });
 
-  it("cash-close stores the totals, then blocks entries and voids", async () => {
+  it("cash-tally save stores the totals and blocks no entries or voids", async () => {
     const denominations = { "500": 1, "200": 0, "100": 0, "50": 0, "20": 0, "10": 0, coins: 0 };
-    const closed = await as.staff.post("/api/admin/pos/day/close").send({ locationId: shopA, denominations }).expect(201);
+    await as.staff.post("/api/admin/pos/day/tally").send({ locationId: shopA, denominations: { ...denominations, "500": 3 } }).expect(201);
+    const late = await add(as.staff, { type: "EXPENSE", category: "CLEANING", amount: 500 }).expect(201);
+    await as.staff.post(`/api/admin/pos/cash/${late.body.entry.id}/void`).send({ reason: "typed twice" }).expect(200);
+    const closed = await as.staff.post("/api/admin/pos/day/tally").send({ locationId: shopA, denominations }).expect(201);
     expect(closed.body.closed).toMatchObject({
+      saveCount: 2,
+      lastSavedByName: "Cash Staff",
+      finalizedAt: null,
       openingFloat: 80_000,
       expensesTotal: 19_000,
       withdrawalsTotal: 30_000,
@@ -193,9 +201,7 @@ describe("pos cash drawer", () => {
       countedCash: 50_000,
       variance: -31_000,
     });
-    expect((await add(as.staff, { type: "EXPENSE", category: "CLEANING", amount: 500 })).status).toBe(409);
-    const entry = await prisma.posCashEntry.findFirstOrThrow({ where: { locationId: shopA, voidedAt: null } });
-    expect((await as.owner.post(`/api/admin/pos/cash/${entry.id}/void`).send({ reason: "late" })).status).toBe(409);
+    expect(await prisma.auditLog.count({ where: { action: "pos.tally_saved", targetId: String(closed.body.closed.id) } })).toBe(2);
     // Tomorrow starts with what was counted, which already reflects today's withdrawals.
     expect((await suggestion(shift(1))).body.suggestion).toEqual({ amount: 50_000, fromDay: today, counted: true });
   });
@@ -203,18 +209,18 @@ describe("pos cash drawer", () => {
   it("cash-ops report totals per category and shop, with CSV, owners only", async () => {
     const query = { from: shift(-3), to: today, locationId: shopA };
     const { body } = await as.owner.get("/api/admin/ops/reports/cash").query(query).expect(200);
-    expect(body.totals).toEqual({ expenses: 19_000, withdrawals: 30_000, payIns: 50_000, count: 6, voidedCount: 2 });
+    expect(body.totals).toEqual({ expenses: 19_000, withdrawals: 30_000, payIns: 50_000, count: 6, voidedCount: 3 });
     expect(body.byCategory.find((c: { category: string }) => c.category === "TEA_SNACKS")).toMatchObject({ amount: 12_000, count: 1 });
     expect(body.byShop).toEqual([{ locationId: shopA, name: "Cash Test A", expenses: 19_000, withdrawals: 30_000, payIns: 50_000 }]);
-    expect(body.daily.find((d: { day: string }) => d.day === today)).toMatchObject({ closed: true, countedCash: 50_000, variance: -31_000 });
-    expect(body.entries).toHaveLength(8);
+    expect(body.daily.find((d: { day: string }) => d.day === today)).toMatchObject({ closed: false, tallySaved: true, countedCash: 50_000, variance: -31_000 });
+    expect(body.entries).toHaveLength(9);
     const expensesOnly = await as.owner.get("/api/admin/ops/reports/cash").query({ ...query, type: "EXPENSE" }).expect(200);
     expect(expensesOnly.body.totals).toMatchObject({ expenses: 19_000, withdrawals: 0, payIns: 0 });
 
     const csv = await as.owner.get("/api/admin/ops/reports/cash/export.csv").query(query).expect(200);
     expect(csv.headers["content-type"]).toMatch(/text\/csv/);
     expect(csv.text).toContain("Tea & snacks");
-    expect(csv.text.trim().split("\r\n")).toHaveLength(9);
+    expect(csv.text.trim().split("\r\n")).toHaveLength(10);
 
     expect((await as.staff.get("/api/admin/ops/reports/cash").query(query)).status).toBe(403);
     expect((await as.store.get("/api/admin/ops/reports/cash").query(query)).status).toBe(403);
