@@ -1,5 +1,6 @@
 import { Suspense, useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
+import { AuthBackdrop, AuthIntro } from './Auth.tsx'
 import { Spinner } from './Button.tsx'
 import { Icon } from './Icon.tsx'
 import { PageSkeleton } from './lazyPage.tsx'
@@ -407,21 +408,26 @@ export function TestRolePicker({ roles, onPick, onBack, pending }: { roles: stri
   )
 }
 
-/** Centred card used by the sign-in and no-access screens. */
-export function AuthLayout({ appName, title, children }: { appName: string; title: ReactNode; children: ReactNode }) {
+/**
+ * Sign-in and no-access screen: brand intro beside a frosted glass card. Always dark, whatever the
+ * app theme: `staff-auth` swaps in the dark tokens and data-theme="dark" drives `dark:` utilities.
+ */
+export function AuthLayout({ appName, title, subtitle, children }: { appName: string; title: ReactNode; subtitle?: ReactNode; children: ReactNode }) {
   return (
-    <main id="main" className="flex min-h-screen items-center justify-center px-4 py-10">
-      <div className="w-full max-w-sm">
-        <div className="mb-6 flex flex-col items-center text-center">
-          <img src="/brand/logo-dark.png" alt="Boon Baby" className="h-12 w-auto dark:hidden" />
-          <img src="/brand/logo-full.png" alt="Boon Baby" className="hidden h-12 w-auto dark:block" />
-          <p className="mt-3 text-xs font-semibold tracking-wide text-ink/60 uppercase">{appName}</p>
+    <div data-theme="dark" className="staff-auth relative isolate min-h-dvh overflow-x-clip text-ink">
+      <AuthBackdrop />
+      <main
+        id="main"
+        className="relative mx-auto grid min-h-dvh w-full max-w-6xl content-center items-center gap-8 pt-[max(2rem,env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(2rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] sm:gap-10 sm:px-8 lg:grid-cols-2 lg:gap-16 lg:px-12"
+      >
+        <AuthIntro />
+        <div className="staff-auth-card mx-auto w-full max-w-md rounded-3xl border border-white/15 p-6 sm:p-10 lg:mr-0">
+          <p className="text-xs font-semibold tracking-wide text-white/70 uppercase">{appName}</p>
+          <h1 className="mt-1 font-display text-2xl font-semibold text-white sm:text-3xl">{title}</h1>
+          {subtitle && <p className="mt-1 text-sm text-white/75 sm:text-base">{subtitle}</p>}
+          <div className="mt-6 sm:mt-8">{children}</div>
         </div>
-        <div className="rounded-xl border border-line bg-surface p-6 shadow-card sm:p-8">
-          <h1 className="text-center text-xl font-semibold">{title}</h1>
-          <div className="mt-6">{children}</div>
-        </div>
-      </div>
-    </main>
+      </main>
+    </div>
   )
 }

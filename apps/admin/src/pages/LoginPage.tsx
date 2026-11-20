@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
 import { Navigate, useLocation } from 'react-router'
-import { AuthLayout, Banner, Button, Field, ForgetDeviceNotifications, Input, TestRolePicker } from '@boon/ui'
+import { AuthInput, AuthLayout, AuthPasswordInput, AuthSubmit, Banner, Field, ForgetDeviceNotifications, TestRolePicker } from '@boon/ui'
 import { ApiError, fetchMe, login, meQueryKey, type StaffRole } from '../lib/api.ts'
 
 const APP_NAME = 'Website admin'
@@ -60,36 +60,36 @@ export function LoginPage() {
   }
 
   return (
-    <AuthLayout appName={APP_NAME} title="Staff sign in">
+    <AuthLayout appName={APP_NAME} title="Sign in" subtitle="Access your Boon Baby account">
       <form onSubmit={onSubmit} className="space-y-4">
-        <Field label="Login ID">
-          <Input
+        <Field label="Login ID" labelHidden>
+          <AuthInput
+            icon="user"
             id="username"
             type="text"
+            placeholder="Login ID"
             autoCapitalize="none"
             spellCheck={false}
             autoComplete="username"
             required
             value={username}
             onChange={(e) => setUsername(e.target.value)}
-            className="py-2"
           />
         </Field>
-        <Field label="Password">
-          <Input
+        <Field label="Password" labelHidden>
+          <AuthPasswordInput
             id="password"
-            type="password"
+            placeholder="Password"
             autoComplete="current-password"
             required
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="py-2"
           />
         </Field>
         {signIn.isError && <Banner>{errorMessage(signIn.error)}</Banner>}
-        <Button type="submit" variant="primary" size="lg" className="w-full" loading={signIn.isPending} loadingLabel="Signing in…">
+        <AuthSubmit loading={signIn.isPending} loadingLabel="Signing in…">
           Sign in
-        </Button>
+        </AuthSubmit>
       </form>
       <ForgetDeviceNotifications />
     </AuthLayout>

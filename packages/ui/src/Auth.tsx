@@ -1,0 +1,173 @@
+import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
+import { Spinner } from './Button.tsx'
+import { Icon, type IconName } from './Icon.tsx'
+
+const IST = 'Asia/Kolkata'
+
+/** "Good Morning" before noon, "Good Afternoon" until 5 pm, then "Good Evening", by the shop's clock (IST). */
+export function greetingFor(now: Date): string {
+  const hour = Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: IST }).format(now))
+  if (hour < 12) return 'Good Morning'
+  if (hour < 17) return 'Good Afternoon'
+  return 'Good Evening'
+}
+
+/** "Friday, 20 Nov 2026" in IST. */
+export function formatAuthDate(now: Date): string {
+  const parts = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric', timeZone: IST }).formatToParts(now)
+  const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? ''
+  return `${get('weekday')}, ${get('day')} ${get('month')} ${get('year')}`
+}
+
+/** "11:32 AM" in IST. */
+export function formatAuthTime(now: Date): string {
+  return new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: IST }).format(now)
+}
+
+/** The current time, refreshed at the start of every minute. */
+export function useMinuteClock(): Date {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>
+    const tick = () => {
+      const current = new Date()
+      setNow(current)
+      timer = setTimeout(tick, 60_000 - (current.getTime() % 60_000))
+    }
+    timer = setTimeout(tick, 60_000 - (Date.now() % 60_000))
+    return () => clearTimeout(timer)
+  }, [])
+  return now
+}
+
+// Text inputs on the always-dark sign-in card; utilities override the light/dark base input styles.
+const authControl =
+  'min-h-12 w-full rounded-xl border border-white/15 bg-white/5 py-3 pl-11 text-base text-white placeholder:text-white/60 hover:border-white/30 sm:min-h-12 sm:text-base focus-visible:border-focus focus-visible:outline-focus/60'
+
+/** Login ID style input with a leading icon. Wrap in <Field labelHidden> for the label. */
+export function AuthInput({ icon, className = '', ...rest }: InputHTMLAttributes<HTMLInputElement> & { icon: IconName }) {
+  return (
+    <div className="relative">
+      <Icon name={icon} className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-white/70" />
+      <input className={`${authControl} pr-3 ${className}`} {...rest} />
+    </div>
+  )
+}
+
+/** Password input with a lock icon and a show/hide toggle. Wrap in <Field labelHidden> for the label. */
+export function AuthPasswordInput({ className = '', ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
+  const [shown, setShown] = useState(false)
+  return (
+    <div className="relative">
+      <Icon name="lock" className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-white/70" />
+      <input type={shown ? 'text' : 'password'} className={`${authControl} pr-12 ${className}`} {...rest} />
+      <button
+        type="button"
+        aria-label="Show password"
+        aria-pressed={shown}
+        onClick={() => setShown((s) => !s)}
+        className="absolute top-1/2 right-1 flex size-11 -translate-y-1/2 items-center justify-center rounded-lg text-white/70 hover:text-white"
+      >
+        <Icon name={shown ? 'eyeOff' : 'eye'} />
+      </button>
+    </div>
+  )
+}
+
+/** Full-width gradient submit button for the sign-in card. */
+export function AuthSubmit({ loading, loadingLabel, children, className = '', disabled, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { loading?: boolean; loadingLabel?: ReactNode }) {
+  return (
+    <button
+      type="submit"
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
+      className={`inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-linear-to-r from-[#4b53a3] via-[#7c3aed] to-[#c8177a] px-5 py-3 text-base font-semibold text-white shadow-[0_10px_30px_-10px_rgb(139_92_246/0.7)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 ${className}`}
+      {...rest}
+    >
+      {loading ? <Spinner /> : null}
+      {loading ? (loadingLabel ?? 'Signing in…') : children}
+      {!loading && <Icon name="arrowRight" className="size-5" />}
+    </button>
+  )
+}
+
+const FEATURES: { icon: IconName; label: string }[] = [
+  { icon: 'till', label: 'POS' },
+  { icon: 'inventory', label: 'Inventory' },
+  { icon: 'reports', label: 'Reports' },
+  { icon: 'users', label: 'Customers' },
+  { icon: 'settings', label: 'Settings' },
+]
+
+/** Left column of the sign-in screen: logo, greeting, live IST date and time, feature row. */
+export function AuthIntro() {
+  const now = useMinuteClock()
+  return (
+    <div className="flex flex-col items-center text-center lg:items-start lg:text-left">
+      <img src="/brand/logo-full.png" alt="Boon Baby" width={600} height={180} className="h-14 w-auto sm:h-20 lg:h-24" />
+      <p className="mt-3 text-[11px] font-semibold tracking-[0.35em] text-white/85 uppercase sm:text-xs">Shop management system</p>
+      <span aria-hidden="true" className="mt-2 block h-0.5 w-16 rounded-full bg-linear-to-r from-leaf via-sky to-berry" />
+      <p className="mt-5 text-base text-white/85 sm:mt-8 sm:text-lg">{greetingFor(now)},</p>
+      <p className="font-display text-2xl font-semibold text-white sm:text-4xl">
+        Welcome Back! <span aria-hidden="true">👋</span>
+      </p>
+      <p className="mt-1 text-sm text-white/70 sm:text-base">Please sign in to continue to Boon Baby.</p>
+      <div className="mt-6 hidden items-center gap-4 rounded-2xl border border-white/10 bg-white/5 px-5 py-3.5 sm:flex">
+        <span className="flex items-center gap-2.5 text-white/90">
+          <Icon name="calendar" className="size-5 text-sky" />
+          <time dateTime={now.toISOString()}>{formatAuthDate(now)}</time>
+        </span>
+        <span aria-hidden="true" className="h-7 w-px bg-white/15" />
+        <span className="flex items-center gap-2.5">
+          <Icon name="clock" className="size-5 text-indigo" />
+          <time dateTime={now.toISOString()} className="font-display text-xl font-semibold text-white">{formatAuthTime(now)}</time>
+        </span>
+      </div>
+      <ul aria-hidden="true" className="mt-8 hidden divide-x divide-white/10 lg:flex">
+        {FEATURES.map((f) => (
+          <li key={f.label} className="flex flex-col items-center gap-1.5 px-5 first:pl-0 last:pr-0">
+            <span className="flex size-10 items-center justify-center rounded-xl bg-white/5 text-white/80">
+              <Icon name={f.icon} />
+            </span>
+            <span className="text-xs text-white/75">{f.label}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+const STREAKS = (
+  <>
+    <path d="M0 0h640C330 40 140 150 0 340z" fill="url(#auth-sheen)" />
+    <path d="M0 340C140 150 330 40 640 0" stroke="url(#auth-streak)" strokeWidth="6" opacity="0.25" />
+    <path d="M0 340C140 150 330 40 640 0" stroke="url(#auth-streak)" strokeWidth="1.5" />
+    <path d="M0 250C110 130 260 45 470 0" stroke="url(#auth-streak)" strokeWidth="1" opacity="0.6" />
+  </>
+)
+
+/** Soft curved light streaks in the top-left and bottom-right corners (one gradient set shared by both). */
+export function AuthBackdrop() {
+  return (
+    <>
+      <svg aria-hidden="true" focusable="false" viewBox="0 0 640 360" fill="none" className="pointer-events-none absolute top-0 left-0 w-[min(90vw,760px)]">
+        <defs>
+          <linearGradient id="auth-streak" x1="0" y1="1" x2="1" y2="0">
+            <stop offset="0" stopColor="#f6a77c" stopOpacity="0" />
+            <stop offset="0.35" stopColor="#f6a77c" stopOpacity="0.8" />
+            <stop offset="0.7" stopColor="#ffffff" stopOpacity="0.55" />
+            <stop offset="1" stopColor="#a9aef2" stopOpacity="0" />
+          </linearGradient>
+          <linearGradient id="auth-sheen" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#a9aef2" stopOpacity="0.14" />
+            <stop offset="1" stopColor="#a9aef2" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        {STREAKS}
+      </svg>
+      <svg aria-hidden="true" focusable="false" viewBox="0 0 640 360" fill="none" className="pointer-events-none absolute right-0 bottom-0 w-[min(90vw,760px)] rotate-180">
+        {STREAKS}
+      </svg>
+    </>
+  )
+}
