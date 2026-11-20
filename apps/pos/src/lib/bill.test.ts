@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { addHit, billTotals, emptyPay, needsOwnerApproval, returnValue, roundOffFor, settle, type BillLine } from './bill.ts'
+import {
+  addHit,
+  billTotals,
+  emptyPay,
+  exchangeSplit,
+  needsOwnerApproval,
+  receiptTotalRows,
+  returnValue,
+  roundOffFor,
+  settle,
+  type BillLine,
+} from './bill.ts'
+import { formatPaise } from './format.ts'
 import type { ProductHit, Receipt } from './pos.ts'
 
 const hit = (over: Partial<ProductHit> = {}): ProductHit => ({
@@ -87,6 +99,51 @@ describe('returnValue', () => {
     ]
     expect(returnValue(receipt, picks)).toBe(112_500)
     expect(returnValue(receipt, [])).toBe(0)
+  })
+})
+
+describe('exchangeSplit', () => {
+  it('takes the return value off the new items: the customer pays the net', () => {
+    expect(exchangeSplit(250_000, 119_000)).toEqual({ credit: 119_000, due: 131_000, refund: 0 })
+  })
+
+  it('refunds the difference when the return is worth more than the new items', () => {
+    expect(exchangeSplit(30_000, 50_000)).toEqual({ credit: 30_000, due: 0, refund: 20_000 })
+    expect(exchangeSplit(0, 50_000)).toEqual({ credit: 0, due: 0, refund: 50_000 })
+  })
+
+  it('leaves a plain sale alone', () => {
+    expect(exchangeSplit(250_000, null)).toEqual({ credit: 0, due: 250_000, refund: 0 })
+  })
+})
+
+describe('receiptTotalRows', () => {
+  const base = { subtotal: 260_000, discount: 10_000, roundOff: 0, total: 250_000, exchangeCredit: 0, exchangedFrom: null }
+  const rows = (over: Partial<Receipt>) => receiptTotalRows({ ...base, ...over } as unknown as Receipt)
+
+  it('ends a plain bill at Total, as before', () => {
+    expect(rows({})).toEqual([
+      { label: 'Subtotal', value: formatPaise(260_000) },
+      { label: 'Discount', value: `−${formatPaise(10_000)}` },
+      { label: 'Total', value: formatPaise(250_000), strong: true },
+    ])
+  })
+
+  it('reads new items, less the return value, then the amount to pay on an exchange', () => {
+    expect(rows({ exchangeCredit: 119_000, exchangedFrom: 'R-0007' })).toEqual([
+      { label: 'Subtotal', value: formatPaise(260_000) },
+      { label: 'Discount', value: `−${formatPaise(10_000)}` },
+      { label: 'Total of new items', value: formatPaise(250_000) },
+      { label: 'Less: Return value (R-0007)', value: `−${formatPaise(119_000)}` },
+      { label: 'Total amount to pay', value: formatPaise(131_000), strong: true },
+    ])
+  })
+
+  it('shows nothing to pay when the return covered the whole bill', () => {
+    expect(rows({ exchangeCredit: 250_000 }).slice(-2)).toEqual([
+      { label: 'Less: Return value', value: `−${formatPaise(250_000)}` },
+      { label: 'Total amount to pay', value: formatPaise(0), strong: true },
+    ])
   })
 })
 

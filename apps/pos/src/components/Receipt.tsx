@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { receiptTotalRows } from '../lib/bill.ts'
 import { formatPaise } from '../lib/format.ts'
 import {
   formatIst,
@@ -70,15 +71,9 @@ export function Receipt({ data, printable = true }: { data: ReceiptData; printab
         </tbody>
       </table>
       <dl className="mt-2 space-y-0.5 border-t border-dashed border-ink/60 pt-2">
-        <Row label="Subtotal" value={formatPaise(data.subtotal)} />
-        {data.discount > 0 && <Row label="Discount" value={`−${formatPaise(data.discount)}`} />}
-        {data.roundOff !== 0 && (
-          <Row label="Round off" value={`${data.roundOff > 0 ? '+' : '−'}${formatPaise(Math.abs(data.roundOff))}`} />
-        )}
-        <Row label="Total" value={formatPaise(data.total)} strong />
-        {data.exchangeCredit > 0 && (
-          <Row label={`Exchange credit${data.exchangedFrom ? ` (${data.exchangedFrom})` : ''}`} value={`−${formatPaise(data.exchangeCredit)}`} />
-        )}
+        {receiptTotalRows(data).map((r) => (
+          <Row key={r.label} label={r.label} value={r.value} strong={r.strong} />
+        ))}
         {data.payments.map((p, i) => (
           <Row key={i} label={`Paid ${methodLabel(p.method)}${p.reference ? ` (${p.reference})` : ''}`} value={formatPaise(p.amount)} />
         ))}

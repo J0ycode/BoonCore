@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from 'react'
-import type { BillTotals } from '../../lib/bill.ts'
+import { exchangeSplit, type BillTotals } from '../../lib/bill.ts'
 import { formatPaise } from '../../lib/format.ts'
 import { fieldClass } from '../../lib/forms.ts'
 import type { PosSettings } from '../../lib/pos.ts'
@@ -38,8 +38,8 @@ export function SummaryPanel({
   /** Set in return mode: value of the lines being returned. */
   returnValue: number | null
 }) {
-  const net = returnValue === null ? totals.total : totals.total - returnValue
-  const bigLabel = returnValue === null ? 'Grand total' : net >= 0 ? 'Net payable' : 'Net refund'
+  const { due, refund } = exchangeSplit(totals.total, returnValue)
+  const bigLabel = returnValue === null ? 'Grand total' : refund > 0 ? 'Refund to customer' : 'Total amount to pay'
   return (
     <section aria-labelledby="summary-heading" className="rounded-xl border border-line bg-surface p-3">
       <h2 id="summary-heading" className="sr-only">
@@ -93,14 +93,14 @@ export function SummaryPanel({
         )}
         {returnValue !== null && (
           <>
-            <Row label="New items" value={formatPaise(totals.total)} />
-            <Row label="Returned value" value={minus(returnValue)} />
+            <Row label="Total of new items" value={formatPaise(totals.total)} />
+            <Row label="Less: Return value" value={minus(returnValue)} />
           </>
         )}
       </dl>
       <div aria-live="polite" aria-atomic="true" className="mt-2 flex items-baseline justify-between gap-2 rounded-lg bg-night px-3 py-2 text-on-night">
         <span className="text-sm font-medium tracking-wide uppercase">{bigLabel}</span>
-        <span className="font-display text-4xl font-bold tabular-nums xl:text-5xl">{formatPaise(Math.abs(net))}</span>
+        <span className="font-display text-4xl font-bold tabular-nums xl:text-5xl">{formatPaise(refund > 0 ? refund : due)}</span>
       </div>
     </section>
   )

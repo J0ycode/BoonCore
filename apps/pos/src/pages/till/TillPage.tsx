@@ -8,6 +8,7 @@ import { ApiError, fetchMe, meQueryKey, needsApproval } from '../../lib/api.ts'
 import {
   addHit,
   billTotals,
+  exchangeSplit,
   MAX_QTY,
   needsOwnerApproval,
   returnValue,
@@ -161,9 +162,7 @@ export function TillPage() {
   const discount = parseDiscount(discountType, discountText)
   const totals = billTotals(lines, discount.value, settings?.roundOff ?? true)
   const retValue = returnMode ? (returnReceipt.data ? returnValue(returnReceipt.data, picks) : 0) : null
-  const credit = retValue === null ? 0 : Math.min(retValue, totals.total)
-  const due = totals.total - credit
-  const refund = retValue === null ? 0 : retValue - credit
+  const { due, refund } = exchangeSplit(totals.total, retValue)
   const settlement = settle(toPayState(pay), due)
   const capped = user?.role === 'STAFF' || user?.role === 'STORE_STAFF'
   const approvalNeeded = !!settings && needsOwnerApproval(lines, totals, settings, capped)

@@ -1,3 +1,4 @@
+import { formatPaise } from './format.ts'
 import type { PaymentMethod, PosSettings, ProductHit, Receipt, ReturnCondition } from './pos.ts'
 
 /**
@@ -134,6 +135,34 @@ export function returnValue(receipt: Receipt, picks: ReturnPick[]): number {
   )
   if (returnsAll || sum > refundable) sum = refundable
   return sum
+}
+
+/**
+ * An exchange: the returned value pays for the new items first. `credit` is the part it covers, `due` what the
+ * customer still pays and `refund` what goes back to them. `returned` is null outside a return (nothing changes).
+ */
+export function exchangeSplit(total: number, returned: number | null) {
+  const credit = returned === null ? 0 : Math.min(returned, total)
+  return { credit, due: total - credit, refund: returned === null ? 0 : returned - credit }
+}
+
+export type ReceiptRow = { label: string; value: string; strong?: boolean }
+
+/**
+ * The totals block of a printed bill, top to bottom. An exchange bill reads: total of new items, less the return
+ * value, then the amount the customer pays; any other bill ends at "Total" as before.
+ */
+export function receiptTotalRows(r: Receipt): ReceiptRow[] {
+  const rows: ReceiptRow[] = [{ label: 'Subtotal', value: formatPaise(r.subtotal) }]
+  if (r.discount > 0) rows.push({ label: 'Discount', value: `−${formatPaise(r.discount)}` })
+  if (r.roundOff !== 0) rows.push({ label: 'Round off', value: `${r.roundOff > 0 ? '+' : '−'}${formatPaise(Math.abs(r.roundOff))}` })
+  if (r.exchangeCredit <= 0) return [...rows, { label: 'Total', value: formatPaise(r.total), strong: true }]
+  return [
+    ...rows,
+    { label: 'Total of new items', value: formatPaise(r.total) },
+    { label: `Less: Return value${r.exchangedFrom ? ` (${r.exchangedFrom})` : ''}`, value: `−${formatPaise(r.exchangeCredit)}` },
+    { label: 'Total amount to pay', value: formatPaise(r.total - r.exchangeCredit), strong: true },
+  ]
 }
 
 // ---- Payment ----
