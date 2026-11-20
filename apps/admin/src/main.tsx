@@ -5,6 +5,7 @@ import { RouterProvider } from 'react-router'
 import { registerSW } from 'virtual:pwa-register'
 import { PwaStatus, badgesKey } from '@boon/ui'
 import { startPwa } from '@boon/ui/pwa'
+import { ensureTabSession } from '@boon/ui/tab-session'
 import { DevDashboardProvider, type DevRequest } from '@boon/dev-dashboard/provider'
 import './index.css'
 import { isUnauthorized, meQueryKey, request } from './lib/api.ts'
@@ -25,15 +26,18 @@ const queryClient = new QueryClient({
 /** Developer dashboard reads go through this app's client, so a 401 is handled like any other request. */
 const devRequest: DevRequest = (path) => request('GET', path)
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <DevDashboardProvider request={devRequest}>
-        <RouterProvider router={router} />
-        <PwaStatus />
-      </DevDashboardProvider>
-    </QueryClientProvider>
-  </StrictMode>,
+// Staff are signed out once every tab of the app has closed; the app loads after that check.
+void ensureTabSession(() => request('POST', '/auth/end-tab-session')).then(() =>
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <DevDashboardProvider request={devRequest}>
+          <RouterProvider router={router} />
+          <PwaStatus />
+        </DevDashboardProvider>
+      </QueryClientProvider>
+    </StrictMode>,
+  ),
 )
 
 // Updates wait for a click on Reload so unsaved work is never lost.

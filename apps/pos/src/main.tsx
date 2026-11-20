@@ -5,8 +5,9 @@ import { RouterProvider } from 'react-router'
 import { registerSW } from 'virtual:pwa-register'
 import { PwaStatus, badgesKey } from '@boon/ui'
 import { startPwa } from '@boon/ui/pwa'
+import { ensureTabSession } from '@boon/ui/tab-session'
 import './index.css'
-import { isUnauthorized, meQueryKey } from './lib/api.ts'
+import { isUnauthorized, meQueryKey, request } from './lib/api.ts'
 import { publicSettingsQuery } from './lib/pos.ts'
 import { router } from './router.tsx'
 
@@ -23,13 +24,16 @@ const queryClient = new QueryClient({
 })
 void queryClient.prefetchQuery(publicSettingsQuery)
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-      <PwaStatus offlineMessage="Sales can't be taken offline. Keep the customer's items aside and ring them up once the connection is back." />
-    </QueryClientProvider>
-  </StrictMode>,
+// Staff are signed out once every tab of the app has closed; the app loads after that check.
+void ensureTabSession(() => request('POST', '/auth/end-tab-session')).then(() =>
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+        <PwaStatus offlineMessage="Sales can't be taken offline. Keep the customer's items aside and ring them up once the connection is back." />
+      </QueryClientProvider>
+    </StrictMode>,
+  ),
 )
 
 // Updates wait for a tap on Reload, so a sale in progress is never interrupted.

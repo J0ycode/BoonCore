@@ -77,6 +77,15 @@ adminRouter.post("/auth/login", async (req, res) => {
   res.json({ user: { id, name, username, role, canSendOtp, allowedLocationIds: await allowedLocationIds(user) } });
 });
 
+/**
+ * Ends this browser's staff session without signing the account out elsewhere: the app calls it when it opens in a fresh
+ * tab after every tab was closed. Only the cookie is cleared (no tokenVersion bump), so other devices stay signed in.
+ */
+adminRouter.post("/auth/end-tab-session", (_req, res) => {
+  clearSession(res, "staff");
+  res.status(204).end();
+});
+
 adminRouter.use(requireStaff);
 
 /** allowedLocationIds: the shops a STAFF member may use; null means every location. */

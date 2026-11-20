@@ -75,6 +75,21 @@ describe("admin auth", () => {
     // A copy of the token taken before logout is revoked too, not just the cookie.
     expect((await request(app).get("/api/admin/auth/me").set("Cookie", staffCookie)).status).toBe(401);
   });
+
+  it("issues a browser-session cookie, and ending a closed tab's session clears only this browser", async () => {
+    const tab = request.agent(app);
+    const login = await tab.post("/api/admin/auth/login").send({ username: email, password }).expect(200);
+    const cookie = String(login.headers["set-cookie"]);
+    expect(cookie).toMatch(/bb_staff=/);
+    expect(cookie).not.toMatch(/Max-Age|Expires/i);
+    const otherDevice = cookie.split(";")[0];
+    const ended = await tab.post("/api/admin/auth/end-tab-session").expect(204);
+    expect(String(ended.headers["set-cookie"])).toMatch(/bb_staff=;/);
+    // Without a session it is still allowed (the app calls it before it knows).
+    await request(app).post("/api/admin/auth/end-tab-session").expect(204);
+    // The account stays signed in on other devices: no tokenVersion bump.
+    expect((await request(app).get("/api/admin/auth/me").set("Cookie", otherDevice)).status).toBe(200);
+  });
 });
 
 describe("admin password change", () => {

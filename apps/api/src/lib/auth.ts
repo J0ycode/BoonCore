@@ -48,7 +48,9 @@ export function setSession(res: Response, kind: Kind, subjectId: number, version
     issuer: ISSUER,
     expiresIn: Math.floor(s.maxAgeMs / 1000),
   });
-  res.cookie(s.cookie, token, { ...cookieOptions(kind), maxAge: s.maxAgeMs });
+  // Staff get a browser-session cookie (gone when the browser closes; the token itself still expires after 12 h). The
+  // staff apps also end it when the last tab closes. Customers stay signed in for 30 days.
+  res.cookie(s.cookie, token, kind === "staff" ? cookieOptions(kind) : { ...cookieOptions(kind), maxAge: s.maxAgeMs });
   // Lets the activity log name who just signed in (req.staff / req.customerId are not set on a login request).
   res.locals.sessionSubject = { kind, id: subjectId };
 }

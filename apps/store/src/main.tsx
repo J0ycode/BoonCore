@@ -5,8 +5,9 @@ import { RouterProvider } from 'react-router'
 import { registerSW } from 'virtual:pwa-register'
 import { PwaStatus, badgesKey } from '@boon/ui'
 import { startPwa } from '@boon/ui/pwa'
+import { ensureTabSession } from '@boon/ui/tab-session'
 import './index.css'
-import { isUnauthorized, meQueryKey } from './lib/api.ts'
+import { isUnauthorized, meQueryKey, request } from './lib/api.ts'
 import { router } from './router.tsx'
 
 /** Any 401 means the staff session is gone: clear it so the auth guard sends the user to login. */
@@ -21,13 +22,16 @@ const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30_000, retry: (count, err) => !isUnauthorized(err) && count < 1 } },
 })
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-      <PwaStatus />
-    </QueryClientProvider>
-  </StrictMode>,
+// Staff are signed out once every tab of the app has closed; the app loads after that check.
+void ensureTabSession(() => request('POST', '/auth/end-tab-session')).then(() =>
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+        <PwaStatus />
+      </QueryClientProvider>
+    </StrictMode>,
+  ),
 )
 
 // Updates wait for a click on Reload so unsaved work is never lost.

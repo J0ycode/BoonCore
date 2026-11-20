@@ -10,7 +10,8 @@
     "./rum": "./src/rum.ts",
     "./pwa": "./src/pwa.ts",
     "./vite-pwa": "./vite-pwa.ts",
-    "./vite-chunks": "./vite-chunks.ts"
+    "./vite-chunks": "./vite-chunks.ts",
+    "./tab-session": "./src/tabSession.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
