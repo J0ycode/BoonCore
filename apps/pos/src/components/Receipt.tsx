@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { DAMAGED_REFUND_LABEL, receiptTotalRows, returnRows } from '../lib/bill.ts'
+import { DAMAGED_REFUND_LABEL, itemSaving, receiptTotalRows, returnRows } from '../lib/bill.ts'
 import { formatPaise } from '../lib/format.ts'
 import {
   formatIst,
@@ -56,18 +56,29 @@ export function Receipt({ data, printable = true }: { data: ReceiptData; printab
           </tr>
         </thead>
         <tbody>
-          {data.items.map((item) => (
-            <tr key={item.id} className="align-top">
-              <td className="py-0.5 pr-1">
-                {item.productName} ({item.variantLabel})
-                <br />
-                {item.qty} × {formatPaise(item.price)}
-                {item.mrp > item.price && <> (MRP {formatPaise(item.mrp)})</>}
-              </td>
-              <td className="py-0.5 text-right tabular-nums">{item.qty}</td>
-              <td className="py-0.5 text-right tabular-nums">{formatPaise(item.price * item.qty)}</td>
-            </tr>
-          ))}
+          {data.items.map((item) => {
+            const saving = itemSaving(item)
+            return (
+              <tr key={item.id} className="align-top">
+                <td className="py-0.5 pr-1">
+                  {item.productName} ({item.variantLabel})
+                  <br />
+                  {saving.unit > 0 ? (
+                    <>
+                      MRP {formatPaise(item.mrp)} · Price {formatPaise(item.price)}
+                      <br />
+                      You save {formatPaise(saving.unit)}
+                      {item.qty > 1 && <> × {item.qty} = {formatPaise(saving.total)}</>}
+                    </>
+                  ) : (
+                    <>Price {formatPaise(item.price)}</>
+                  )}
+                </td>
+                <td className="py-0.5 text-right tabular-nums">{item.qty}</td>
+                <td className="py-0.5 text-right tabular-nums">{formatPaise(item.price * item.qty)}</td>
+              </tr>
+            )
+          })}
         </tbody>
       </table>
       <dl className="mt-2 space-y-0.5 border-t border-dashed border-ink/60 pt-2">

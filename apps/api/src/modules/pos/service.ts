@@ -48,8 +48,9 @@ const SETTING_KEYS = {
 export const DEFAULT_POS_SETTINGS: SettingsBody = { maxLineDiscountPct: 5, maxBillDiscountPct: 5, roundOff: true, attendanceRequirePin: false };
 
 /**
- * Global till settings in the Setting table. STAFF may give at most maxLineDiscountPct off a line's list price and
- * maxBillDiscountPct off the bill; more needs OWNER/DEVELOPER approval. roundOff rounds totals to the nearest rupee.
+ * Global till settings in the Setting table. STAFF may give at most maxBillDiscountPct off the bill; more needs
+ * OWNER/DEVELOPER approval. A line's price is limited to its MRP-to-selling-price range instead, so maxLineDiscountPct
+ * no longer applies; it is still stored and returned so older clients keep working. roundOff rounds totals to the nearest rupee.
  * attendanceRequirePin makes kiosk attendance (marking for a colleague) ask for that colleague's PIN.
  */
 export async function posSettings(db: Tx = prisma): Promise<SettingsBody> {
@@ -304,14 +305,17 @@ async function saleInTx(
   });
   const byId = new Map(variants.map((v) => [v.id, v]));
 
-  let overLine = false;
   const items = body.lines.map((line) => {
     const v = byId.get(line.variantId);
     if (!v || !v.isActive || !v.product.isActive) throw new HttpError(409, "A product in the bill is not available");
-    const price = line.unitPrice ?? v.price;
-    if (price > v.mrp) throw new HttpError(400, `Price of ${v.sku} cannot be above its MRP`);
-    // Off the list price, as a percentage: price overrides and line discounts both count.
-    if ((v.price - price) * 100 > v.price * settings.maxLineDiscountPct) overLine = true;
+    // A line starts at MRP; the biller may lower it to the selling price, never below it nor above MRP.
+    // Without an MRP above the selling price, the price is fixed at the selling price.
+    const mrp = v.mrp > v.price ? v.mrp : v.price;
+    const price = line.unitPrice ?? mrp;
+    if (price < v.price || price > mrp) {
+      const range = mrp > v.price ? `between ${rupees(v.price)} and ${rupees(mrp)}` : `${rupees(v.price)}`;
+      throw new HttpError(400, `Price of ${v.sku} must be ${range}`);
+    }
     return {
       variantId: v.id,
       productId: v.product.id,
@@ -321,8 +325,8 @@ async function saleInTx(
       price,
       mrp: v.mrp,
       qty: line.qty,
-      // Kept so a return can take back the discount given on the units (a price above the list price is not one).
-      lineDiscount: Math.max(0, v.price - price),
+      // Discount off MRP per unit, so a return values the units at MRP and can take back the whole saving.
+      lineDiscount: mrp - price,
     };
   });
 
@@ -332,11 +336,11 @@ async function saleInTx(
   if (discount > subtotal) throw new HttpError(400, "Discount cannot be more than the bill");
   const overBill = discount * 100 > subtotal * settings.maxBillDiscountPct;
 
-  const needsApproval = !hasFullAccess(staff.role) && (overLine || overBill);
+  const needsApproval = !hasFullAccess(staff.role) && overBill;
   if (needsApproval && !approver) {
     throw new HttpError(
       403,
-      `Discounts above ${settings.maxLineDiscountPct}% a line or ${settings.maxBillDiscountPct}% a bill need owner approval`,
+      `Bill discounts above ${settings.maxBillDiscountPct}% need owner approval`,
       { needsApproval: true },
     );
   }
@@ -423,7 +427,7 @@ async function saleInTx(
         action: "pos.discount_approved",
         targetType: "Order",
         targetId: orderNo,
-        fields: [...(overLine ? ["linePrice"] : []), ...(overBill ? ["billDiscount"] : [])],
+        fields: ["billDiscount"],
         ip,
       },
     });
@@ -666,13 +670,16 @@ export function billDiscountShares(lines: DiscountLine[], discount: number) {
 }
 
 /**
- * Discount the customer got on units `from`..`to` of a line (counted in return order): the line discount per unit plus
- * the line's bill-discount share spread over its units. Cumulative, so all returns of a line add up to its whole
- * discount and a later return can never take back more than is left.
+ * Discount of a bill still left to take back on a return: the line discounts on every unit plus the bill discount,
+ * less what earlier returns took back. Never below zero.
  */
-export function unitsDiscount(line: DiscountLine, billShare: number, from: number, to: number) {
-  const shareUpTo = (n: number) => (line.qty === 0 ? 0 : Math.floor((billShare * n) / line.qty));
-  return line.lineDiscount * (to - from) + shareUpTo(to) - shareUpTo(from);
+export function discountLeft(
+  items: Pick<DiscountLine, "qty" | "lineDiscount">[],
+  billDiscount: number,
+  returns: { discountTakenBack: number }[],
+) {
+  const given = items.reduce((sum, i) => sum + i.lineDiscount * i.qty, 0) + billDiscount;
+  return Math.max(0, given - returns.reduce((sum, r) => sum + r.discountTakenBack, 0));
 }
 
 /**
@@ -689,7 +696,7 @@ async function returnInTx(tx: Tx, orderNo: string, body: ReturnBody, staff: Staf
     include: {
       posSale: { select: { locationId: true } },
       items: { include: { posReturnItems: { select: { qty: true } } } },
-      posReturns: { select: { refundAmount: true } },
+      posReturns: { select: { refundAmount: true, discountTakenBack: true } },
     },
   });
   if (!order.posSale) throw new HttpError(404, "Sale not found");
@@ -720,35 +727,49 @@ async function returnInTx(tx: Tx, orderNo: string, body: ReturnBody, staff: Staf
     }
   }
 
-  // Worked out from the stored sale, never from the till: the return value is the price before discounts, and the
-  // discount given on those units is taken back from it.
-  const shares = billDiscountShares(order.items, order.discount);
-  const counted = new Map(order.items.map((i) => [i.id, i.qty - (remaining.get(i.id) ?? 0)]));
+  // Worked out from the stored sale, never from the till: the return value is the price before discounts. The cashier
+  // chooses how much of the bill's discount to take back from it, up to what is left of the discount given.
   const lines = [...groups.values()].map(({ orderItemId, condition, qty }) => {
     const item = order.items.find((i) => i.id === orderItemId)!;
     if (condition === "RESTOCK" && item.variantId === null) {
       throw new HttpError(409, `${item.sku} no longer exists and cannot be restocked`);
     }
-    const from = counted.get(orderItemId)!;
-    counted.set(orderItemId, from + qty);
-    const value = (item.price + item.lineDiscount) * qty;
-    const discountShare = unitsDiscount(item, shares.get(orderItemId) ?? 0, from, from + qty);
-    return { orderItemId, variantId: item.variantId, condition, qty, value, discountShare, amount: value - discountShare };
+    return { orderItemId, variantId: item.variantId, condition, qty, value: (item.price + item.lineDiscount) * qty, discountShare: 0, amount: 0 };
   });
+  const returnValue = lines.reduce((sum, l) => sum + l.value, 0);
+  const left = discountLeft(order.items, order.discount, order.posReturns);
+  if (body.discountTakeBack > left) {
+    throw new HttpError(409, `Only ${rupees(left)} of this bill's discount is left to take back`);
+  }
+  if (body.discountTakeBack > returnValue) {
+    throw new HttpError(400, "The discount taken back is more than the returned items are worth");
+  }
 
   const refundedBefore = order.posReturns.reduce((sum, r) => sum + r.refundAmount, 0);
   const refundable = order.total - refundedBefore;
   const returnsAll = [...remaining].every(([id, left]) => left === (wanted.get(id) ?? 0));
-  const discountTakenBack = lines.reduce((sum, l) => sum + l.discountShare, 0);
-  let refundAmount = lines.reduce((sum, l) => sum + l.amount, 0);
+  let discountTakenBack = body.discountTakeBack;
+  let refundAmount = returnValue - discountTakenBack;
+  if (refundAmount > refundable) {
+    // Never pay back more than was paid: the excess is taken back as discount.
+    discountTakenBack = returnValue - refundable;
+    refundAmount = refundable;
+  }
   let roundOff = 0;
-  if (returnsAll || refundAmount > refundable) {
-    // Rounding leftovers go to the last return so the refunds never exceed what was paid. Returning the last units
-    // also refunds the sale's round-off, so the refunds add up to exactly what was paid.
+  if (returnsAll && refundAmount < refundable) {
+    // Returning the last units refunds whatever is left of what was paid, so the refunds add up to exactly that.
     roundOff = refundable - refundAmount;
     refundAmount = refundable;
-    lines[lines.length - 1].amount += roundOff;
   }
+  const shares = billDiscountShares(
+    lines.map((l) => ({ id: l.orderItemId, price: l.value, qty: 1, lineDiscount: 0 })),
+    discountTakenBack,
+  );
+  for (const l of lines) {
+    l.discountShare = shares.get(l.orderItemId) ?? 0;
+    l.amount = l.value - l.discountShare;
+  }
+  lines[lines.length - 1].amount += roundOff;
 
   const number = `POSR-${pad(await nextNumber(tx, "pos-return"))}`;
   const created = await tx.posReturn.create({
@@ -787,7 +808,6 @@ async function returnInTx(tx: Tx, orderNo: string, body: ReturnBody, staff: Staf
       userId: staff.id,
     });
   }
-  const returnValue = lines.reduce((sum, l) => sum + l.value, 0);
   return { id: created.id, number, refundAmount, returnValue, discountTakenBack, roundOff, locationId };
 }
 

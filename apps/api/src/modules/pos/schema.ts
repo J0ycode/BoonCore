@@ -36,7 +36,7 @@ export const saleBody = z.object({
       z.object({
         variantId: positiveId,
         qty: z.number().int().min(1).max(999),
-        /** Selling price per unit in paise; defaults to the variant price and may not exceed its MRP. */
+        /** Charged price per unit in paise; defaults to MRP and must lie between the selling price and MRP. */
         unitPrice: paise.optional(),
       }),
     )
@@ -75,6 +75,11 @@ export const returnBody = z.object({
   /** The cashier ticked that every item is unused and undamaged. Not asked for a damaged-when-bought return. */
   unusedConfirmed: z.boolean().optional(),
   reason: optionalText(200),
+  /**
+   * Paise of the bill's discount the cashier takes back from this return, from 0 up to what is left of the discount
+   * given on the bill (line discounts plus the bill discount, less earlier returns). Checked server-side.
+   */
+  discountTakeBack: z.number().int().min(0).max(100_000_000).default(0),
 }).superRefine((b, ctx) => {
   if (!b.damaged && b.unusedConfirmed !== true) {
     ctx.addIssue({ code: "custom", path: ["unusedConfirmed"], message: "Confirm the items are unused and undamaged" });

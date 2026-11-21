@@ -23,7 +23,7 @@ async function cleanup() {
   const shop = await prisma.location.findUnique({ where: { code: SHOP_CODE } });
   if (shop) {
     const orders = await prisma.posSale.findMany({ where: { locationId: shop.id }, select: { orderId: true } });
-    await prisma.securityAlert.deleteMany({ where: { kind: "pos-damaged-refund", summary: { contains: shop.name } } });
+    await prisma.securityAlert.deleteMany({ where: { kind: { in: ["pos-damaged-refund", "pos-return"] }, summary: { contains: shop.name } } });
     await prisma.posReturn.deleteMany({ where: { locationId: shop.id } });
     await prisma.order.deleteMany({ where: { id: { in: orders.map((o) => o.orderId) } } });
   }
@@ -45,13 +45,15 @@ beforeAll(async () => {
       name: "posret Test Romper",
       slug: SLUG,
       description: "test",
-      price: 60_000,
-      mrp: 70_000,
+      price: 50_000,
+      mrp: 60_000,
       categoryId: category.id,
       variants: {
         create: [
-          { sku: "posret-test-a", label: "A", price: 60_000, mrp: 70_000, sortOrder: 0 },
-          { sku: "posret-test-b", label: "B", price: 40_000, mrp: 40_000, sortOrder: 1 },
+          // Lines start at MRP and may come down to the selling price; the saving off MRP is the line discount.
+          { sku: "posret-test-a", label: "A", price: 50_000, mrp: 60_000, sortOrder: 0 },
+          { sku: "posret-test-b", label: "B", price: 35_000, mrp: 40_000, sortOrder: 1 },
+          // No MRP above the selling price: fixed at the selling price.
           { sku: "posret-test-c", label: "C", price: 30_000, mrp: 30_000, sortOrder: 2 },
         ],
       },
@@ -81,8 +83,8 @@ const sell = async (lines: Line[], discount: number, cash: number) => {
   return { orderNo: res.body.orderNo as string, line };
 };
 // Straight returns are exchange only; the one refund the till gives is for items damaged when bought, which keeps the maths.
-const giveBack = (orderNo: string, lines: { orderItemId: number; qty: number }[]) =>
-  agent.post(`/api/admin/pos/sales/${orderNo}/returns`).send({ lines, damaged: true, reason: "Torn seam when bought" });
+const giveBack = (orderNo: string, lines: { orderItemId: number; qty: number }[], discountTakeBack?: number) =>
+  agent.post(`/api/admin/pos/sales/${orderNo}/returns`).send({ lines, damaged: true, reason: "Torn seam when bought", discountTakeBack });
 const stored = (number: string) =>
   prisma.posReturn.findUniqueOrThrow({ where: { number }, include: { items: { orderBy: { id: "asc" } } } });
 
@@ -98,10 +100,10 @@ describe("billDiscountShares", () => {
   });
 });
 
-describe("pos returns take back the discount", () => {
-  it("line discount only: credits the list price and takes back the line discount", async () => {
+describe("pos returns take back the discount the cashier chooses", () => {
+  it("line discount only: credits the list price and takes back the chosen amount", async () => {
     const { orderNo, line } = await sell([{ variantId: v.a, qty: 2, unitPrice: 54_000 }], 0, 108_000);
-    const res = await giveBack(orderNo, [{ orderItemId: line("posret-test-a"), qty: 1 }]).expect(201);
+    const res = await giveBack(orderNo, [{ orderItemId: line("posret-test-a"), qty: 1 }], 6_000).expect(201);
     expect(res.body.receipt.returns[0]).toMatchObject({ returnValue: 60_000, discountTakenBack: 6_000, roundOff: 0, refundAmount: 54_000 });
     const row = await stored(res.body.number);
     expect(row.items.map((i) => [i.qty, i.amount, i.discountShare])).toEqual([[1, 54_000, 6_000]]);
@@ -125,20 +127,62 @@ describe("pos returns take back the discount", () => {
     ]);
   });
 
-  it("a partial return then the rest never takes back more discount than the bill had", async () => {
+  it("a partial amount, then a second return can only take what is left of the bill's discount", async () => {
     const { orderNo, line } = await sell([{ variantId: v.b, qty: 3 }, { variantId: v.c, qty: 1 }], 10_000, 140_000);
     const b = line("posret-test-b");
-    const first = await giveBack(orderNo, [{ orderItemId: b, qty: 1 }]).expect(201);
-    expect(first.body.receipt.returns[0]).toMatchObject({ returnValue: 40_000, discountTakenBack: 2_666, refundAmount: 37_334 });
-    const second = await giveBack(orderNo, [
+    const first = await giveBack(orderNo, [{ orderItemId: b, qty: 1 }], 2_000).expect(201);
+    expect(first.body.receipt.returns[0]).toMatchObject({ returnValue: 40_000, discountTakenBack: 2_000, refundAmount: 38_000 });
+    const rest = [
       { orderItemId: b, qty: 2 },
       { orderItemId: line("posret-test-c"), qty: 1 },
-    ]).expect(201);
-    expect(second.body.receipt.returns[1]).toMatchObject({ returnValue: 110_000, discountTakenBack: 7_334, refundAmount: 102_666 });
+    ];
+    const over = await giveBack(orderNo, rest, 8_001);
+    expect(over.status).toBe(409);
+    expect(over.body.error).toBe("Only ₹80 of this bill's discount is left to take back");
+    const second = await giveBack(orderNo, rest, 8_000).expect(201);
+    expect(second.body.receipt.returns[1]).toMatchObject({ returnValue: 110_000, discountTakenBack: 8_000, roundOff: 0, refundAmount: 102_000 });
+    const shares = (await stored(second.body.number)).items.map((i) => [i.discountShare, i.amount]);
+    expect(shares).toEqual([
+      [5_818, 74_182],
+      [2_182, 27_818],
+    ]);
     const rows = await prisma.posReturnItem.findMany({ where: { return: { order: { orderNo } } } });
     expect(rows.reduce((s, r) => s + r.discountShare, 0)).toBe(10_000);
     expect(rows.reduce((s, r) => s + r.amount, 0)).toBe(140_000);
     expect((await giveBack(orderNo, [{ orderItemId: b, qty: 1 }])).status).toBe(409);
+  });
+
+  it("takes nothing back by default: refunds the price before discounts, capped at what is left of the paid amount", async () => {
+    const { orderNo, line } = await sell([{ variantId: v.a, qty: 2, unitPrice: 54_000 }], 0, 108_000);
+    const a = line("posret-test-a");
+    const first = await giveBack(orderNo, [{ orderItemId: a, qty: 1 }]).expect(201);
+    expect(first.body.receipt.returns[0]).toMatchObject({ returnValue: 60_000, discountTakenBack: 0, roundOff: 0, refundAmount: 60_000 });
+    // Only 480 of the 1,080 paid is left, so the last unit refunds exactly that and the rest counts as discount taken back.
+    const second = await giveBack(orderNo, [{ orderItemId: a, qty: 1 }]).expect(201);
+    expect(second.body.receipt.returns[1]).toMatchObject({ returnValue: 60_000, discountTakenBack: 12_000, roundOff: 0, refundAmount: 48_000 });
+  });
+
+  it("fixes a no-MRP item at its selling price, and values a lowered item at MRP on return", async () => {
+    const send = (lines: Line[], amount: number) =>
+      agent.post("/api/admin/pos/sales").send({ locationId: shopId, lines, payments: [{ method: "CASH", amount }] });
+    expect((await send([{ variantId: v.c, qty: 1, unitPrice: 29_999 }], 29_999)).status).toBe(400);
+    expect((await send([{ variantId: v.c, qty: 1, unitPrice: 30_001 }], 30_001)).status).toBe(400);
+    const { orderNo, line } = await sell([{ variantId: v.c, qty: 1 }, { variantId: v.b, qty: 1, unitPrice: 35_000 }], 0, 65_000);
+    const receipt = await agent.get(`/api/admin/pos/sales/${orderNo}/receipt`).expect(200);
+    const byS = (sku: string) => receipt.body.items.find((i: { sku: string }) => i.sku === sku);
+    expect(byS("posret-test-c")).toMatchObject({ price: 30_000, lineDiscount: 0 });
+    expect(byS("posret-test-b")).toMatchObject({ price: 35_000, mrp: 40_000, lineDiscount: 5_000 });
+    // B returns at its MRP; the cashier takes back its 50 off MRP.
+    const res = await giveBack(orderNo, [{ orderItemId: line("posret-test-b"), qty: 1 }], 5_000).expect(201);
+    expect(res.body.receipt.returns[0]).toMatchObject({ returnValue: 40_000, discountTakenBack: 5_000, refundAmount: 35_000 });
+  });
+
+  it("refuses taking back more discount than the returned items are worth", async () => {
+    const { orderNo, line } = await sell([{ variantId: v.b, qty: 1 }, { variantId: v.c, qty: 1 }], 40_000, 30_000);
+    const res = await giveBack(orderNo, [{ orderItemId: line("posret-test-c"), qty: 1 }], 35_000);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe("The discount taken back is more than the returned items are worth");
+    expect(await prisma.posReturn.count({ where: { order: { orderNo } } })).toBe(0);
   });
 
   it("exchange for more: pays new items less what was paid for the returned ones", async () => {
@@ -187,10 +231,10 @@ describe("pos returns take back the discount", () => {
     const day = await agent.get("/api/admin/pos/day").query({ locationId: shopId }).expect(200);
     const returns = await prisma.posReturn.findMany({ where: { locationId: shopId } });
     const paidOut = returns.reduce((s, r) => s + r.refundAmount - r.exchangeAmount, 0);
-    // 54,000 + 120,000 + 37,334 + 102,666 + 0 + 40,000 paid back in cash.
-    expect(paidOut).toBe(354_000);
+    // 54,000 + 120,000 + 38,000 + 102,000 + 60,000 + 48,000 + 35,000 + 0 + 40,000 paid back in cash.
+    expect(paidOut).toBe(497_000);
     expect(day.body.report).toMatchObject({
-      returnCount: 6,
+      returnCount: 9,
       refunds: returns.reduce((s, r) => s + r.refundAmount, 0),
       cashRefunds: paidOut,
       exchangeCredit: 54_000 + 30_000,
@@ -205,7 +249,7 @@ describe("pos returns are exchange only", () => {
   const alertFor = (returnNumber: string) =>
     prisma.posReturn
       .findUniqueOrThrow({ where: { number: returnNumber } })
-      .then((r) => prisma.securityAlert.findUnique({ where: { dedupeKey: `pos-damaged-refund-${r.id}` } }));
+      .then((r) => prisma.securityAlert.findUnique({ where: { dedupeKey: `pos-return-${r.id}` } }));
 
   it("rejects a straight return that is not damaged, and a damaged one without a note", async () => {
     const { orderNo, line } = await sell([{ variantId: v.a, qty: 1 }], 0, 60_000);
@@ -227,8 +271,9 @@ describe("pos returns are exchange only", () => {
     expect(await stock(v.c)).toBe(before);
     await vi.waitFor(async () => {
       const alert = await alertFor(res.body.number);
-      expect(alert).toMatchObject({ category: "SALE", kind: "pos-damaged-refund" });
-      expect(alert!.summary).toContain(`₹300 on bill ${orderNo} (1 x posret-test-c). Reason: Torn seam when bought.`);
+      expect(alert).toMatchObject({ category: "SALE", kind: "pos-return" });
+      expect(alert!.summary).toContain(`Damaged-item return ${res.body.number} at `);
+      expect(alert!.summary).toContain(`on bill ${orderNo} (1 x posret-test-c); items ₹300, discount taken back ₹0, return value ₹300; cash refund ₹300; reason: Torn seam when bought; by `);
     });
   });
 
@@ -261,6 +306,10 @@ describe("pos returns are exchange only", () => {
     expect(res.body).toMatchObject({ returnedValue: 30_000, total: 40_000, netPayable: 10_000, netRefund: 0 });
     expect(res.body.receipt.exchangeReturn).toMatchObject({ damagedRefund: 0 });
     expect((await stored(res.body.returnNumber)).items.map((i) => i.condition)).toEqual(["DAMAGED"]);
-    expect(await alertFor(res.body.returnNumber)).toBeNull();
+    await vi.waitFor(async () => {
+      const alert = await alertFor(res.body.returnNumber);
+      expect(alert!.summary).toContain(`return value ₹300; exchanged for ${res.body.orderNo} (₹400); reason: Stain when bought`);
+      expect(alert!.summary).not.toContain("cash refund");
+    });
   });
 });

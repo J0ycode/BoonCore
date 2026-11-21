@@ -67,7 +67,7 @@ beforeAll(async () => {
       variants: {
         create: [
           { sku: "pos-test-a", label: "A", price: 50_000, mrp: 60_000, barcode: "pos-test-8901", sortOrder: 0, stock: 7 },
-          { sku: "pos-test-b", label: "B", price: 30_000, mrp: 30_000, sortOrder: 1 },
+          { sku: "pos-test-b", label: "B", price: 25_000, mrp: 30_000, sortOrder: 1 },
         ],
       },
     },
@@ -140,7 +140,7 @@ describe("pos", () => {
   it("sells from the shop stock only, with a split payment and cash change", async () => {
     const res = await sale({
       lines: [
-        { variantId: v.a, qty: 2 },
+        { variantId: v.a, qty: 2, unitPrice: 50_000 },
         { variantId: v.b, qty: 1, unitPrice: 25_000 },
       ],
       discount: { type: "PERCENT", value: 10 },
@@ -192,9 +192,9 @@ describe("pos", () => {
   });
 
   it("reuses one walk-in customer for sales without a phone", async () => {
-    const one = await sale({ lines: [{ variantId: v.a, qty: 1 }], payments: [{ method: "CARD", amount: 50_000 }] }).expect(201);
+    const one = await sale({ lines: [{ variantId: v.a, qty: 1, unitPrice: 50_000 }], payments: [{ method: "CARD", amount: 50_000 }] }).expect(201);
     const two = await sale({
-      lines: [{ variantId: v.a, qty: 1 }],
+      lines: [{ variantId: v.a, qty: 1, unitPrice: 50_000 }],
       discount: { type: "FLAT", value: 5_000 },
       payments: [{ method: "CASH", amount: 45_000 }],
     }).expect(201);
@@ -217,7 +217,9 @@ describe("pos", () => {
         lines: [{ orderItemId: lineA.id, qty: 1 }],
         reason: "Wrong size",
         unusedConfirmed: true,
-        sale: { locationId: shopId, lines: [{ variantId: v.a, qty: 1 }], payments: [{ method: "CASH", amount: 5_000 }] },
+        // A is valued at its MRP (600); the cashier takes back its 100 off MRP and its 50 share of the 10% bill discount.
+        discountTakeBack: 15_000,
+        sale: { locationId: shopId, lines: [{ variantId: v.a, qty: 1, unitPrice: 50_000 }], payments: [{ method: "CASH", amount: 5_000 }] },
       })
       .expect(201);
     expect(res.body.returnNumber).toMatch(/^POSR-\d{6}$/);
@@ -323,39 +325,60 @@ describe("pos v2", () => {
   });
 
   it("enforces the staff discount cap server-side and records the approver", async () => {
-    const overLine = { lines: [{ variantId: v.a, qty: 1, unitPrice: 35_000 }], payments: [{ method: "CASH", amount: 35_000 }] };
-    const blocked = await sale(overLine);
-    expect(blocked.status).toBe(403);
-    expect(blocked.body.needsApproval).toBe(true);
-    const overBill = await sale({
-      lines: [{ variantId: v.a, qty: 1 }],
-      discount: { type: "PERCENT", value: 15 },
-      payments: [{ method: "CASH", amount: 42_500 }],
-    });
+    // Line prices have no staff cap: any price from the selling price up to MRP needs no approval.
+    const atFloor = await sale({ lines: [{ variantId: v.a, qty: 1, unitPrice: 50_000 }], payments: [{ method: "CASH", amount: 50_000 }] });
+    expect(atFloor.status).toBe(201);
+    const overBillBody = {
+      lines: [{ variantId: v.a, qty: 1, unitPrice: 50_000 }],
+      discount: { type: "PERCENT" as const, value: 15 },
+      payments: [{ method: "CASH" as const, amount: 42_500 }],
+    };
+    const overBill = await sale(overBillBody);
+    expect(overBill.body.needsApproval).toBe(true);
     expect(overBill.status).toBe(403);
-    expect(await levelOf(v.a, shopId)).toBe(20);
+    expect(await levelOf(v.a, shopId)).toBe(19);
 
-    const wrong = await sale({ ...overLine, approval: { username: ownerName, password: "not-the-password" } });
+    const wrong = await sale({ ...overBillBody, approval: { username: ownerName, password: "not-the-password" } });
     expect(wrong.status).toBe(403);
     expect(wrong.body.approvalFailed).toBe(true);
-    const selfApproved = await sale({ ...overLine, approval: { username, password } });
+    const selfApproved = await sale({ ...overBillBody, approval: { username, password } });
     expect(selfApproved.status).toBe(403);
-    expect(await levelOf(v.a, shopId)).toBe(20);
+    expect(await levelOf(v.a, shopId)).toBe(19);
 
-    const ok = await sale({ ...overLine, approval }).expect(201);
+    const ok = await sale({ ...overBillBody, approval }).expect(201);
     expect(ok.body.approverName).toBe("POS Owner");
     const posSale = await prisma.posSale.findFirstOrThrow({ where: { order: { orderNo: ok.body.orderNo } } });
     expect(posSale).toMatchObject({ approverId: ownerId, approverName: "POS Owner" });
     const log = await prisma.auditLog.findFirst({ where: { action: "pos.discount_approved", targetId: ok.body.orderNo } });
-    expect(log).toMatchObject({ actorId: ownerId, fields: ["linePrice"] });
+    expect(log).toMatchObject({ actorId: ownerId, fields: ["billDiscount"] });
 
     // Owners are not capped.
     const ownerSale = await owner
       .post("/api/admin/pos/sales")
-      .send({ locationId: shopId, ...overLine })
+      .send({ locationId: shopId, ...overBillBody })
       .expect(201);
     const ownerPos = await prisma.posSale.findFirstOrThrow({ where: { order: { orderNo: ownerSale.body.orderNo } } });
     expect(ownerPos.approverId).toBeNull();
+  });
+
+  it("starts a line at MRP and only lets the price move between the selling price and MRP", async () => {
+    const atMrp = await sale({ lines: [{ variantId: v.a, qty: 2 }], payments: [{ method: "CASH", amount: 120_000 }] }).expect(201);
+    expect(await receiptLine(atMrp.body.orderNo, "pos-test-a")).toMatchObject({ price: 60_000, mrp: 60_000, lineDiscount: 0 });
+    const lowered = await sale({ lines: [{ variantId: v.a, qty: 2, unitPrice: 55_000 }], payments: [{ method: "CASH", amount: 110_000 }] }).expect(201);
+    // lineDiscount is the saving off MRP per unit.
+    expect(await receiptLine(lowered.body.orderNo, "pos-test-a")).toMatchObject({ price: 55_000, mrp: 60_000, lineDiscount: 5_000 });
+    const before = await levelOf(v.a, shopId);
+    const below = await sale({ lines: [{ variantId: v.a, qty: 1, unitPrice: 49_999 }], payments: [{ method: "CASH", amount: 49_999 }] });
+    expect(below.status).toBe(400);
+    expect(below.body.error).toMatch(/between/);
+    const above = await sale({ lines: [{ variantId: v.a, qty: 1, unitPrice: 60_001 }], payments: [{ method: "CASH", amount: 60_001 }] });
+    expect(above.status).toBe(400);
+    // Owners cannot go below the selling price either.
+    const ownerBelow = await owner
+      .post("/api/admin/pos/sales")
+      .send({ locationId: shopId, lines: [{ variantId: v.a, qty: 1, unitPrice: 40_000 }], payments: [{ method: "CASH", amount: 40_000 }] });
+    expect(ownerBelow.status).toBe(400);
+    expect(await levelOf(v.a, shopId)).toBe(before);
   });
 
   it("takes back only unused items: an unticked confirmation is refused", async () => {
@@ -386,7 +409,7 @@ describe("pos v2", () => {
       .send({
         lines: [{ orderItemId: lineB.id, qty: 1 }],
         unusedConfirmed: true,
-        sale: { locationId: shopId, lines: [{ variantId: v.a, qty: 1 }], payments: [{ method: "CASH", amount: 20_000 }] },
+        sale: { locationId: shopId, lines: [{ variantId: v.a, qty: 1, unitPrice: 50_000 }], payments: [{ method: "CASH", amount: 20_000 }] },
       })
       .expect(201);
     expect(up.body).toMatchObject({ returnedValue: 30_000, total: 50_000, netPayable: 20_000, netRefund: 0 });

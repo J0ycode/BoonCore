@@ -45,10 +45,7 @@ function CapsCard() {
         {save.isError && <Banner tone="critical">{errorMessage(save.error)}</Banner>}
         {save.isSuccess && !draft && <Banner tone="success">Saved.</Banner>}
         <div className="flex flex-wrap gap-4">
-          <Field label="Line discount cap (%)" help="Off a product's list price, including price changes.">
-            <Input type="number" min={0} max={100} step={1} value={form.maxLineDiscountPct} onChange={(e) => setDraft({ ...form, maxLineDiscountPct: pct(e.target.value) })} />
-          </Field>
-          <Field label="Bill discount cap (%)" help="Off the bill subtotal.">
+          <Field label="Bill discount cap (%)" help="Off the bill subtotal. Item prices need no approval: the till keeps them between the selling price and MRP.">
             <Input type="number" min={0} max={100} step={1} value={form.maxBillDiscountPct} onChange={(e) => setDraft({ ...form, maxBillDiscountPct: pct(e.target.value) })} />
           </Field>
         </div>

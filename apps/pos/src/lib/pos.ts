@@ -56,8 +56,8 @@ export type ReturnCondition = 'RESTOCK' | 'DAMAGED'
  * bought, with a reason of at least 5 characters) may stand alone and is refunded in cash; the API enforces both.
  */
 export type ReturnInput =
-  | { lines: { orderItemId: number; qty: number }[]; damaged?: false; unusedConfirmed: true; reason?: string }
-  | { lines: { orderItemId: number; qty: number }[]; damaged: true; reason: string }
+  | { lines: { orderItemId: number; qty: number }[]; damaged?: false; unusedConfirmed: true; reason?: string; discountTakeBack: number }
+  | { lines: { orderItemId: number; qty: number }[]; damaged: true; reason: string; discountTakeBack: number }
 
 export type PosSettings = { maxLineDiscountPct: number; maxBillDiscountPct: number; roundOff: boolean }
 

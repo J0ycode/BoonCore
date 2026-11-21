@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Banner, Button, Dialog, Field, Input, LoadingState } from '@boon/ui'
 import { Receipt } from '../../components/Receipt.tsx'
-import { MAX_QTY, unitNet, type BillLine } from '../../lib/bill.ts'
+import { MAX_QTY, maxPrice, priceAdjustable, priceInRange, type BillLine } from '../../lib/bill.ts'
 import { formatPaise, parseRupees } from '../../lib/format.ts'
 import { errorMessage } from '../../lib/forms.ts'
 import type { HeldBill } from '../../lib/heldBills.ts'
@@ -106,7 +106,10 @@ export type LineField = 'qty' | 'price' | 'discount'
 
 const rupeesText = (paise: number) => (paise / 100).toFixed(2).replace(/\.00$/, '')
 
-/** F4 qty, F5 price, F6 line discount (₹ or % per unit), and an optional line note. */
+/**
+ * F4 qty, F5 price, F6 discount off MRP (₹ or % per unit, which sets the price), and an optional line note. The price
+ * stays between the selling price and MRP, as the API enforces.
+ */
 export function LineEditDialog({
   line,
   field,
@@ -129,28 +132,35 @@ function LineEditForm({ line, field, onSave, onClose }: { line: BillLine; field:
   const [qty, setQty] = useState(String(line.qty))
   const [price, setPrice] = useState(rupeesText(line.price))
   const [discType, setDiscType] = useState<'FLAT' | 'PERCENT'>('FLAT')
-  const [disc, setDisc] = useState(line.discountPerUnit ? rupeesText(line.discountPerUnit) : '')
+  const [disc, setDisc] = useState('')
   const [note, setNote] = useState(line.note)
 
+  const mrp = maxPrice(line)
+  const adjustable = priceAdjustable(line)
   const qtyN = Number(qty)
   const qtyOk = Number.isInteger(qtyN) && qtyN >= 1 && qtyN <= MAX_QTY
   const priceN = parseRupees(price)
-  const priceOk = priceN !== null && priceN <= line.mrp
-  const discN =
-    disc.trim() === ''
-      ? 0
-      : discType === 'FLAT'
-        ? parseRupees(disc)
-        : Number.isFinite(Number(disc)) && Number(disc) >= 0 && Number(disc) <= 100
-          ? Math.round(((priceN ?? 0) * Number(disc)) / 100)
+  const priceOk = priceN !== null && priceInRange(line, priceN)
+  const ok = qtyOk && priceOk
+  const range = adjustable ? `MRP ${formatPaise(mrp)} · Min ${formatPaise(line.listPrice)}` : `Fixed at ${formatPaise(mrp)}`
+
+  /** A discount off MRP sets the price; anything beyond the selling price shows as an out-of-range price. */
+  const applyDiscount = (text: string, type: 'FLAT' | 'PERCENT') => {
+    setDisc(text)
+    if (text.trim() === '') return setPrice(rupeesText(mrp))
+    const off =
+      type === 'FLAT'
+        ? parseRupees(text)
+        : Number.isFinite(Number(text)) && Number(text) >= 0 && Number(text) <= 100
+          ? Math.round((mrp * Number(text)) / 100)
           : null
-  const discOk = discN !== null && priceN !== null && discN <= priceN
-  const ok = qtyOk && priceOk && discOk
+    setPrice(off === null ? '' : rupeesText(mrp - off))
+  }
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
     if (!ok) return
-    onSave({ ...line, qty: qtyN, price: priceN!, discountPerUnit: discN!, note: note.trim() })
+    onSave({ ...line, qty: qtyN, price: priceN!, note: note.trim() })
   }
 
   return (
@@ -159,29 +169,54 @@ function LineEditForm({ line, field, onSave, onClose }: { line: BillLine; field:
         <Field label="Quantity (F4)" error={qtyOk ? undefined : `1 to ${MAX_QTY}`}>
           <Input value={qty} onChange={(e) => setQty(e.target.value)} inputMode="numeric" autoFocus={field === 'qty'} className="h-12 w-full text-lg" />
         </Field>
-        <Field label="Price per unit, ₹ (F5)" help={`List ${formatPaise(line.listPrice)} · MRP ${formatPaise(line.mrp)}`} error={priceOk ? undefined : 'Not above MRP'}>
-          <Input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" autoFocus={field === 'price'} className="h-12 w-full text-lg" />
+        <Field
+          label="Price per unit, ₹ (F5)"
+          help={range}
+          error={priceOk ? undefined : adjustable ? `${formatPaise(line.listPrice)} to ${formatPaise(mrp)}` : `Fixed at ${formatPaise(mrp)}`}
+        >
+          <Input
+            value={price}
+            onChange={(e) => {
+              setPrice(e.target.value)
+              setDisc('')
+            }}
+            inputMode="decimal"
+            readOnly={!adjustable}
+            autoFocus={field === 'price'}
+            className="h-12 w-full text-lg"
+          />
         </Field>
       </div>
-      <div className="flex items-start gap-2">
-        <Field label="Line discount per unit (F6)" error={discOk ? undefined : 'Discount cannot be more than the price'} className="flex-1">
-          <Input value={disc} onChange={(e) => setDisc(e.target.value)} inputMode="decimal" placeholder="0" autoFocus={field === 'discount'} className="h-12 w-full text-lg" />
-        </Field>
-        <div role="group" aria-label="Discount type" className="mt-6 flex overflow-hidden rounded-lg border border-line-strong">
-          {(['FLAT', 'PERCENT'] as const).map((t) => (
-            <button key={t} type="button" aria-pressed={discType === t} onClick={() => setDiscType(t)} className={`h-12 w-12 font-semibold ${discType === t ? 'bg-night text-on-night' : 'bg-surface'}`}>
-              {t === 'FLAT' ? '₹' : '%'}
-            </button>
-          ))}
+      {adjustable && (
+        <div className="flex items-start gap-2">
+          <Field label="Discount off MRP per unit (F6)" help={`Up to ${formatPaise(mrp - line.listPrice)}`} className="flex-1">
+            <Input value={disc} onChange={(e) => applyDiscount(e.target.value, discType)} inputMode="decimal" placeholder="0" autoFocus={field === 'discount'} className="h-12 w-full text-lg" />
+          </Field>
+          <div role="group" aria-label="Discount type" className="mt-6 flex overflow-hidden rounded-lg border border-line-strong">
+            {(['FLAT', 'PERCENT'] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                aria-pressed={discType === t}
+                onClick={() => {
+                  setDiscType(t)
+                  applyDiscount(disc, t)
+                }}
+                className={`h-12 w-12 font-semibold ${discType === t ? 'bg-night text-on-night' : 'bg-surface'}`}
+              >
+                {t === 'FLAT' ? '₹' : '%'}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
       <Field label="Line note (optional)">
         <Input value={note} maxLength={120} onChange={(e) => setNote(e.target.value)} className="h-11 w-full" />
       </Field>
       {ok && (
         <p className="text-sm text-ink/70" aria-live="polite">
-          {qtyN} × {formatPaise(unitNet({ ...line, price: priceN!, discountPerUnit: discN! }))} ={' '}
-          <strong>{formatPaise(unitNet({ ...line, price: priceN!, discountPerUnit: discN! }) * qtyN)}</strong>
+          {qtyN} × {formatPaise(priceN!)} = <strong>{formatPaise(priceN! * qtyN)}</strong>
+          {mrp > priceN! && <> · You save {formatPaise((mrp - priceN!) * qtyN)}</>}
         </p>
       )}
       <div className="flex justify-end gap-2">

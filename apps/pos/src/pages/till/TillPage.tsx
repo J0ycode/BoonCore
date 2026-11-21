@@ -14,10 +14,10 @@ import {
   MAX_QTY,
   needsOwnerApproval,
   NO_RETURN,
+  discountLeft,
   returnBreakdown,
   settle,
   shortfallMessage,
-  unitNet,
   type BillDiscount,
   type BillLine,
   type ReturnPick,
@@ -128,6 +128,8 @@ export function TillPage() {
   const [unusedConfirmed, setUnusedConfirmed] = useState(false)
   // The one refund the till gives: items damaged when bought, paid back in cash.
   const [damaged, setDamaged] = useState(false)
+  // Rupees of the bill's discount the cashier takes back on this return; '' means none.
+  const [takeBackText, setTakeBackText] = useState('')
 
   const [assistedBy, setAssistedByState] = useState(readAssistedBy)
   const setAssistedBy = (id: number | null) => {
@@ -166,7 +168,8 @@ export function TillPage() {
   const user = me.data
   const discount = parseDiscount(discountType, discountText)
   const totals = billTotals(lines, discount.value, settings?.roundOff ?? true)
-  const returned = returnMode ? (returnReceipt.data ? returnBreakdown(returnReceipt.data, picks) : NO_RETURN) : null
+  const takeBack = takeBackText.trim() ? parseRupees(takeBackText) : 0
+  const returned = returnMode ? (returnReceipt.data ? returnBreakdown(returnReceipt.data, picks, takeBack ?? 0) : NO_RETURN) : null
   const split = exchangeSplit(totals.total, returned?.net ?? null)
   const due = split.due
   // Returns are exchange only: money goes back only for a damaged-when-bought return.
@@ -174,7 +177,7 @@ export function TillPage() {
   const shortfall = exchangeShortfall(totals.total, returned?.net ?? null, damaged)
   const settlement = settle(toPayState(pay), due)
   const capped = user?.role === 'STAFF' || user?.role === 'STORE_STAFF'
-  const approvalNeeded = !!settings && needsOwnerApproval(lines, totals, settings, capped)
+  const approvalNeeded = !!settings && needsOwnerApproval(totals, settings, capped)
   const selectedIndex = Math.max(0, lines.findIndex((l) => l.variantId === selectedId))
   const activePicks = picks.filter((p) => p.qty > 0)
 
@@ -192,6 +195,7 @@ export function TillPage() {
     setReason('')
     setUnusedConfirmed(false)
     setDamaged(false)
+    setTakeBackText('')
     setReturnOrderNo(null)
     setNotice(null)
   }
@@ -285,7 +289,7 @@ export function TillPage() {
 
   const saleInput = (approval?: Approval): SaleInput => ({
     locationId: shop.id,
-    lines: lines.map((l) => ({ variantId: l.variantId, qty: l.qty, unitPrice: unitNet(l) })),
+    lines: lines.map((l) => ({ variantId: l.variantId, qty: l.qty, unitPrice: l.price })),
     discount: discount.value ?? undefined,
     customer: phoneValid(phone) ? { phone: cleanPhone(phone), name: customerName.trim() || undefined } : undefined,
     payments: settlement.payments,
@@ -299,8 +303,8 @@ export function TillPage() {
       if (returnMode && returnReceipt.data) {
         const original = returnReceipt.data.orderNo
         const ret: ReturnInput = damaged
-          ? { lines: activePicks, damaged: true, reason: reason.trim() }
-          : { lines: activePicks, unusedConfirmed: true, reason: reason.trim() || undefined }
+          ? { lines: activePicks, damaged: true, reason: reason.trim(), discountTakeBack: takeBack ?? 0 }
+          : { lines: activePicks, unusedConfirmed: true, reason: reason.trim() || undefined, discountTakeBack: takeBack ?? 0 }
         if (lines.length === 0) {
           const r = await createReturn(original, ret)
           return { orderNo: original, receipt: r.receipt, change: 0, refund: r.receipt.returns.at(-1)?.refundAmount ?? 0, refundMethod: 'CASH' }
@@ -337,6 +341,10 @@ export function TillPage() {
       if (!returnReceipt.data) return 'Find the bill being returned.'
       if (activePicks.length === 0) return 'Choose the items coming back.'
       if (returnBlocked(returnReceipt.data, capped)) return 'This bill is past the 3-day return window.'
+      if (takeBack === null) return 'Enter the discount to take back in rupees.'
+      const left = discountLeft(returnReceipt.data)
+      if (takeBack > left) return `Only ${formatPaise(left)} of the bill's discount is left to take back.`
+      if (returned && takeBack > returned.value) return 'The discount taken back is more than the returned items are worth.'
       if (damaged && reason.trim().length < 5) return 'Write a short note on the damage (at least 5 characters).'
       if (!damaged && !unusedConfirmed) return 'Tick that the items are unused and undamaged.'
       if (shortfall > 0) return shortfallMessage(shortfall)
@@ -365,6 +373,7 @@ export function TillPage() {
     if (returnMode) {
       setReturnMode(false)
       setPicks([])
+      setTakeBackText('')
       setReturnOrderNo(null)
     } else {
       setDone(null)
@@ -479,6 +488,7 @@ export function TillPage() {
                 setPicks([])
                 setUnusedConfirmed(false)
                 setDamaged(false)
+                setTakeBackText('')
               }}
               limited={capped}
               unusedConfirmed={unusedConfirmed}
@@ -492,6 +502,8 @@ export function TillPage() {
               onPicks={setPicks}
               reason={reason}
               onReason={setReason}
+              takeBackText={takeBackText}
+              onTakeBackText={setTakeBackText}
             />
           )}
           <ScanBar shopId={shop.id} term={term} onTermChange={setTerm} onAdd={addItem} inputRef={scanRef} />
@@ -509,7 +521,7 @@ export function TillPage() {
               onSelect={(i) => setSelectedId(lines[i]?.variantId ?? null)}
               onQty={setQty}
               onRemove={removeLine}
-              onEdit={(i) => openLineEdit('qty', i)}
+              onEdit={(i, field) => openLineEdit(field ?? 'qty', i)}
             />
           </div>
           {!returnMode && lines.length >= 4 && (

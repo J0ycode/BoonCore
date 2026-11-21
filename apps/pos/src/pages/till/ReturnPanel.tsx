@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Banner, Button, LoadingState } from '@boon/ui'
-import { remainingQty, type ReturnPick } from '../../lib/bill.ts'
+import { billDiscountGiven, discountLeft, remainingQty, type ReturnPick } from '../../lib/bill.ts'
 import { formatPaise } from '../../lib/format.ts'
 import { errorMessage, fieldClass } from '../../lib/forms.ts'
 import { formatIst, type Receipt } from '../../lib/pos.ts'
@@ -45,6 +45,8 @@ export function ReturnPanel({
   onUnusedConfirmed,
   damaged,
   onDamaged,
+  takeBackText,
+  onTakeBackText,
 }: {
   orderNo: string | null
   onOrderNo: (orderNo: string | null) => void
@@ -62,6 +64,9 @@ export function ReturnPanel({
   /** Damaged when bought: the only return refunded (in cash); recorded as damaged, not put back into stock. */
   damaged: boolean
   onDamaged: (damaged: boolean) => void
+  /** Rupees of the bill's discount the cashier takes back on this return; '' means none. */
+  takeBackText: string
+  onTakeBackText: (text: string) => void
 }) {
   const [lookup, setLookup] = useState('')
   const [lookupError, setLookupError] = useState<string | null>(null)
@@ -75,6 +80,8 @@ export function ReturnPanel({
   }
 
   const blocked = returnBlocked(receipt, limited)
+  const given = receipt ? billDiscountGiven(receipt) : 0
+  const discLeft = receipt ? discountLeft(receipt) : 0
   const pickFor = (id: number) => picks.find((p) => p.orderItemId === id)
   const setPick = (id: number, qty: number) =>
     onPicks([...picks.filter((p) => p.orderItemId !== id), ...(qty > 0 ? [{ orderItemId: id, qty, condition: 'RESTOCK' as const }] : [])])
@@ -167,6 +174,42 @@ export function ReturnPanel({
               )
             })}
           </ul>}
+          {!blocked && (
+            <div className="rounded-lg bg-surface px-3 py-2 text-sm">
+              <p className="font-medium">Discount given on this bill: {formatPaise(given)}</p>
+              {given - discLeft > 0 && (
+                <p className="text-xs text-ink/70">{formatPaise(given - discLeft)} already taken back on earlier returns</p>
+              )}
+              {discLeft > 0 ? (
+                <label className="mt-2 block">
+                  <span className="mb-1 block font-medium">Take back from the discount</span>
+                  <span className="flex gap-2">
+                    <input
+                      value={takeBackText}
+                      onChange={(e) => onTakeBackText(e.target.value)}
+                      inputMode="decimal"
+                      autoComplete="off"
+                      placeholder="0"
+                      aria-describedby="take-back-help"
+                      className={`${fieldClass} h-11 w-full`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => onTakeBackText((discLeft / 100).toFixed(2).replace(/\.00$/, ''))}
+                      className="min-h-11 shrink-0 rounded-lg border border-line-strong px-3 font-medium hover:border-night"
+                    >
+                      All {formatPaise(discLeft)}
+                    </button>
+                  </span>
+                  <span id="take-back-help" className="mt-1 block text-xs text-ink/70">
+                    Up to {formatPaise(discLeft)}
+                  </span>
+                </label>
+              ) : (
+                <p className="text-xs text-ink/70">No discount left to take back</p>
+              )}
+            </div>
+          )}
           {!blocked && (
             <label className="flex min-h-11 items-start gap-2 rounded-lg bg-surface px-3 py-2 text-sm">
               <input type="checkbox" checked={damaged} onChange={(e) => onDamaged(e.target.checked)} className="mt-0.5 size-5" />

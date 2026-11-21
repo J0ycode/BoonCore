@@ -1,6 +1,7 @@
 import { Icon } from '@boon/ui'
-import { lineAmount, MAX_QTY, overStock, type BillLine } from '../../lib/bill.ts'
+import { lineAmount, lineSaving, MAX_QTY, maxPrice, overStock, priceAdjustable, type BillLine } from '../../lib/bill.ts'
 import { formatPaise } from '../../lib/format.ts'
+import type { LineField } from './dialogs.tsx'
 
 const stepClass =
   'inline-flex size-12 items-center justify-center rounded-lg border border-line-strong bg-surface text-xl font-semibold hover:border-night disabled:opacity-40'
@@ -24,7 +25,7 @@ export function BillGrid({
   onSelect: (index: number) => void
   onQty: (index: number, qty: number) => void
   onRemove: (index: number) => void
-  onEdit: (index: number) => void
+  onEdit: (index: number, field?: LineField) => void
 }) {
   if (lines.length === 0) {
     return (
@@ -48,9 +49,7 @@ export function BillGrid({
       <ol aria-label="Bill lines. Use the arrow keys to select a line." className="min-h-0 flex-1 divide-y divide-line overflow-y-auto overscroll-contain">
         {lines.map((l, i) => {
           const isSelected = i === selected
-          const lineDiscount = l.discountPerUnit * l.qty
-          // Product discount: MRP less selling price. Our line discount comes on top of it.
-          const productDiscount = Math.max(0, l.mrp - l.price) * l.qty
+          const saving = lineSaving(l)
           return (
             <li
               key={l.variantId}
@@ -66,11 +65,28 @@ export function BillGrid({
                 <p className="mt-0.5 flex flex-wrap gap-x-2 text-[13px] text-ink/70 tabular-nums">
                   <span className="font-mono text-xs leading-5">{l.sku}</span>
                   <span>
-                    {formatPaise(l.price)} each
-                    {l.mrp > l.price && <span className="ml-1 text-ink/50 line-through">{formatPaise(l.mrp)}</span>}
+                    {priceAdjustable(l) ? `MRP ${formatPaise(maxPrice(l))} · Min ${formatPaise(l.listPrice)}` : 'Fixed price'}
                   </span>
-                  {productDiscount > 0 && <span className="font-medium text-success">−{formatPaise(productDiscount)} on MRP</span>}
-                  {lineDiscount > 0 && <span className="font-medium text-success">−{formatPaise(lineDiscount)} our discount</span>}
+                </p>
+                <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[13px] tabular-nums">
+                  {priceAdjustable(l) ? (
+                    <button
+                      type="button"
+                      aria-label={`Price ${formatPaise(l.price)} each. Change price of ${l.productName}`}
+                      onClick={(e) => { e.stopPropagation(); onEdit(i, 'price') }}
+                      className="rounded-md border border-line-strong px-2 py-0.5 font-semibold hover:border-night"
+                    >
+                      Price {formatPaise(l.price)}
+                    </button>
+                  ) : (
+                    <span className="font-semibold">Price {formatPaise(l.price)}</span>
+                  )}
+                  {saving > 0 && (
+                    <span className="font-medium text-success">
+                      You save {formatPaise(saving)}
+                      {l.qty > 1 && ` (${formatPaise(saving / l.qty)} × ${l.qty})`}
+                    </span>
+                  )}
                 </p>
                 {overStock(l) && <p className="text-xs font-semibold text-warning">Only {l.stock} in stock here</p>}
                 {l.note && <p className="text-xs text-ink/60 [overflow-wrap:anywhere]">Note: {l.note}</p>}

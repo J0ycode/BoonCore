@@ -48,7 +48,7 @@ export function notificationChips(audience: NotificationAudience, unreadByCatego
 }
 
 /** SALE notifications raised by the shop till; they open on the POS tab. */
-const POS_KINDS = new Set(['pos-sale', 'pos-withdrawal', 'pos-damaged-refund'])
+const POS_KINDS = new Set(['pos-sale', 'pos-withdrawal', 'pos-damaged-refund', 'pos-return'])
 
 /** Where a notification opens in the ops app. */
 export function notificationHref(n: Pick<StaffNotification, 'category' | 'kind'>, opsOrigin: string) {

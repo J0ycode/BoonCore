@@ -2,12 +2,19 @@ import { describe, expect, it } from 'vitest'
 import {
   addHit,
   DAMAGED_REFUND_LABEL,
+  billDiscountGiven,
   billTotals,
+  discountLeft,
   emptyPay,
   exchangeRows,
   exchangeShortfall,
   exchangeSplit,
+  itemSaving,
+  lineSaving,
   needsOwnerApproval,
+  priceAdjustable,
+  priceInRange,
+  receiptSavings,
   receiptTotalRows,
   returnBreakdown,
   returnRows,
@@ -33,7 +40,7 @@ const hit = (over: Partial<ProductHit> = {}): ProductHit => ({
   ...over,
 })
 
-const settings = { maxLineDiscountPct: 20, maxBillDiscountPct: 10, roundOff: true }
+const settings = { maxLineDiscountPct: 5, maxBillDiscountPct: 10, roundOff: true }
 
 describe('bill math', () => {
   it('merges repeated scans into one line', () => {
@@ -44,19 +51,37 @@ describe('bill math', () => {
     expect(two.index).toBe(0)
   })
 
-  it('totals MRP savings, line discounts, bill discount and round-off', () => {
+  it('starts a line at MRP, or at the selling price when there is no MRP above it', () => {
+    expect(addHit([], hit()).lines[0]).toMatchObject({ price: 60_000, listPrice: 50_000, mrp: 60_000 })
+    const noMrp = addHit([], hit({ price: 30_000, mrp: 30_000 })).lines[0]
+    expect(noMrp.price).toBe(30_000)
+    expect(priceAdjustable(noMrp)).toBe(false)
+    // MRP below the selling price is bad data: still fixed at the selling price.
+    expect(addHit([], hit({ price: 30_000, mrp: 0 })).lines[0].price).toBe(30_000)
+  })
+
+  it('keeps the price between the selling price and MRP', () => {
+    const l = addHit([], hit()).lines[0]
+    expect([49_999, 50_000, 55_000, 60_000, 60_001].map((p) => priceInRange(l, p))).toEqual([false, true, true, true, false])
+    const noMrp = addHit([], hit({ price: 30_000, mrp: 30_000 })).lines[0]
+    expect([29_999, 30_000, 30_001].map((p) => priceInRange(noMrp, p))).toEqual([false, true, false])
+  })
+
+  it('totals the discount on items off MRP, bill discount, savings and round-off', () => {
     const lines: BillLine[] = [
-      { ...addHit([], hit()).lines[0], qty: 2, discountPerUnit: 1_000 },
+      { ...addHit([], hit()).lines[0], qty: 2, price: 55_000 },
       { ...addHit([], hit({ variantId: 2, price: 29_950, mrp: 29_950 })).lines[0] },
     ]
+    expect(lineSaving(lines[0])).toBe(10_000)
     const t = billTotals(lines, { type: 'PERCENT', value: 10 }, true)
-    expect(t).toMatchObject({ itemCount: 2, totalQty: 3, mrpTotal: 149_950, itemSavings: 20_000, lineDiscounts: 2_000 })
-    expect(t.subtotal).toBe(127_950)
-    expect(t.billDiscount).toBe(12_795)
-    // 115,155 paise rounds to 115,200.
+    expect(t).toMatchObject({ itemCount: 2, totalQty: 3, mrpTotal: 149_950, itemSavings: 10_000 })
+    expect(t.subtotal).toBe(139_950)
+    expect(t.billDiscount).toBe(13_995)
+    expect(t.totalSavings).toBe(23_995)
+    // 125,955 paise rounds to 126,000.
     expect(t.roundOff).toBe(45)
-    expect(t.total).toBe(115_200)
-    expect(billTotals(lines, { type: 'PERCENT', value: 10 }, false)).toMatchObject({ roundOff: 0, total: 115_155 })
+    expect(t.total).toBe(126_000)
+    expect(billTotals(lines, { type: 'PERCENT', value: 10 }, false)).toMatchObject({ roundOff: 0, total: 125_955 })
   })
 
   it('rounds 50 paise up and 49 down', () => {
@@ -66,24 +91,22 @@ describe('bill math', () => {
   })
 
   it('flags a flat discount bigger than the bill instead of going negative', () => {
-    const t = billTotals(addHit([], hit()).lines, { type: 'FLAT', value: 60_000 }, true)
-    expect(t).toMatchObject({ discountTooBig: true, billDiscount: 0, total: 50_000 })
+    const t = billTotals(addHit([], hit()).lines, { type: 'FLAT', value: 70_000 }, true)
+    expect(t).toMatchObject({ discountTooBig: true, billDiscount: 0, total: 60_000 })
   })
 
-  it('asks for approval only for capped staff beyond either limit', () => {
-    const base = addHit([], hit()).lines
-    const overLine = [{ ...base[0], price: 39_000 }]
-    expect(needsOwnerApproval(overLine, billTotals(overLine, null, true), settings, true)).toBe(true)
-    expect(needsOwnerApproval(overLine, billTotals(overLine, null, true), settings, false)).toBe(false)
-    const atCap = [{ ...base[0], price: 40_000 }]
-    expect(needsOwnerApproval(atCap, billTotals(atCap, null, true), settings, true)).toBe(false)
-    const overBill = billTotals(base, { type: 'PERCENT', value: 11 }, true)
-    expect(needsOwnerApproval(base, overBill, settings, true)).toBe(true)
+  it('asks for approval only for capped staff beyond the bill limit; line prices never need it', () => {
+    const atFloor = [{ ...addHit([], hit()).lines[0], price: 50_000 }]
+    expect(needsOwnerApproval(billTotals(atFloor, null, true), settings, true)).toBe(false)
+    const overBill = billTotals(atFloor, { type: 'PERCENT', value: 11 }, true)
+    expect(needsOwnerApproval(overBill, settings, true)).toBe(true)
+    expect(needsOwnerApproval(overBill, settings, false)).toBe(false)
+    expect(needsOwnerApproval(billTotals(atFloor, { type: 'PERCENT', value: 10 }, true), settings, true)).toBe(false)
   })
 })
 
 describe('returnBreakdown', () => {
-  // Bill: 2 x 500 (after a 50 line discount each) + 1 x 250, bill discount 125 shared by value: 100 and 25.
+  // Bill: 2 x 500 (MRP 550, so 50 off MRP each) + 1 x 250, bill discount 125. Discount given: 100 + 125 = 225.
   const receipt = {
     subtotal: 125_000,
     discount: 12_500,
@@ -94,14 +117,20 @@ describe('returnBreakdown', () => {
     ],
     returns: [],
   } as unknown as Receipt
+  const one = [{ orderItemId: 1, qty: 1, condition: 'RESTOCK' as const }]
 
-  it('credits the price before discounts and takes back the line discount plus the bill-discount share', () => {
-    expect(returnBreakdown(receipt, [{ orderItemId: 1, qty: 1, condition: 'RESTOCK' }])).toEqual({
-      value: 55_000,
-      takenBack: 10_000,
-      roundOff: 0,
-      net: 45_000,
-    })
+  it('credits the price before discounts and takes back nothing by default', () => {
+    expect(returnBreakdown(receipt, one)).toEqual({ value: 55_000, takenBack: 0, roundOff: 0, net: 55_000 })
+    expect(returnBreakdown(receipt, []).net).toBe(0)
+  })
+
+  it('takes back the amount the cashier chose', () => {
+    expect(returnBreakdown(receipt, one, 4_000)).toEqual({ value: 55_000, takenBack: 4_000, roundOff: 0, net: 51_000 })
+  })
+
+  it('never refunds more than is left of the paid amount', () => {
+    const late = { ...receipt, returns: [{ refundAmount: 70_000, discountTakenBack: 0 }] } as unknown as Receipt
+    expect(returnBreakdown(late, one, 1_000)).toEqual({ value: 55_000, takenBack: 12_500, roundOff: 0, net: 42_500 })
   })
 
   it('refunds exactly what is left when everything comes back', () => {
@@ -109,25 +138,33 @@ describe('returnBreakdown', () => {
       { orderItemId: 1, qty: 2, condition: 'RESTOCK' as const },
       { orderItemId: 2, qty: 1, condition: 'RESTOCK' as const },
     ]
-    expect(returnBreakdown(receipt, picks)).toEqual({ value: 135_000, takenBack: 22_500, roundOff: 0, net: 112_500 })
-    expect(returnBreakdown(receipt, []).net).toBe(0)
+    expect(returnBreakdown(receipt, picks, 22_500)).toEqual({ value: 135_000, takenBack: 22_500, roundOff: 0, net: 112_500 })
+    expect(returnBreakdown(receipt, picks, 10_000)).toEqual({ value: 135_000, takenBack: 22_500, roundOff: 0, net: 112_500 })
+    const odd = { ...receipt, total: 112_550 } as unknown as Receipt
+    expect(returnBreakdown(odd, picks, 22_500)).toEqual({ value: 135_000, takenBack: 22_500, roundOff: 50, net: 112_550 })
+  })
+})
+
+describe('discountLeft', () => {
+  // 4 items, 400, 40 discount on the bill.
+  const receipt = {
+    discount: 4_000,
+    total: 36_000,
+    items: [{ id: 1, price: 10_000, lineDiscount: 0, qty: 4, returnedQty: 0 }],
+    returns: [],
+  } as unknown as Receipt
+
+  it('is the line discounts plus the bill discount, less what earlier returns took back', () => {
+    const lined = { ...receipt, items: [{ ...receipt.items[0], lineDiscount: 500 }] } as unknown as Receipt
+    expect(billDiscountGiven(lined)).toBe(6_000)
+    expect(discountLeft(receipt)).toBe(4_000)
+    const after = { ...receipt, returns: [{ refundAmount: 9_000, discountTakenBack: 1_000 }] } as unknown as Receipt
+    expect(discountLeft(after)).toBe(3_000)
   })
 
-  it('takes back only the discount left on a line after an earlier return, refunding the round-off last', () => {
-    const odd = {
-      ...receipt,
-      subtotal: 120_000,
-      discount: 10_050,
-      total: 110_000,
-      items: [{ id: 1, price: 40_000, lineDiscount: 0, qty: 3, returnedQty: 1 }],
-      returns: [{ refundAmount: 36_650 }],
-    } as unknown as Receipt
-    expect(returnBreakdown(odd, [{ orderItemId: 1, qty: 2, condition: 'RESTOCK' }])).toEqual({
-      value: 80_000,
-      takenBack: 6_700,
-      roundOff: 50,
-      net: 73_350,
-    })
+  it('never goes below zero', () => {
+    const over = { ...receipt, returns: [{ refundAmount: 0, discountTakenBack: 5_000 }] } as unknown as Receipt
+    expect(discountLeft(over)).toBe(0)
   })
 })
 
@@ -176,14 +213,36 @@ describe('exchangeShortfall (returns are exchange only)', () => {
 })
 
 describe('receiptTotalRows', () => {
-  const base = { subtotal: 260_000, discount: 10_000, roundOff: 0, total: 250_000, exchangeCredit: 0, exchangedFrom: null }
+  const base = { items: [], subtotal: 260_000, discount: 10_000, roundOff: 0, total: 250_000, exchangeCredit: 0, exchangedFrom: null }
+  const saved = (paise: number) => ({ label: 'You saved', value: formatPaise(paise), strong: true })
   const rows = (over: Partial<Receipt>) => receiptTotalRows({ ...base, ...over } as unknown as Receipt)
 
-  it('ends a plain bill at Total, as before', () => {
+  it('ends a plain bill at Total, then what the customer saved', () => {
     expect(rows({})).toEqual([
       { label: 'Subtotal', value: formatPaise(260_000) },
-      { label: 'Discount', value: `−${formatPaise(10_000)}` },
+      { label: 'Bill discount', value: `−${formatPaise(10_000)}` },
       { label: 'Total', value: formatPaise(250_000), strong: true },
+      saved(10_000),
+    ])
+    expect(rows({ discount: 0, total: 260_000 }).at(-1)).toEqual({ label: 'Total', value: formatPaise(260_000), strong: true })
+  })
+
+  it('shows the discount on items off MRP below a subtotal at MRP, then the bill discount and the total saved', () => {
+    // 2 x MRP 1,000 sold at 950, 1 x 400 with no MRP above its price; old bills work too, as MRP is stored per item.
+    const items = [
+      { id: 1, price: 95_000, mrp: 100_000, qty: 2 },
+      { id: 2, price: 40_000, mrp: 40_000, qty: 1 },
+    ]
+    const r = { ...base, items, subtotal: 230_000, discount: 5_000, total: 225_000 } as unknown as Receipt
+    expect(itemSaving(r.items[0])).toEqual({ unit: 5_000, total: 10_000 })
+    expect(itemSaving(r.items[1])).toEqual({ unit: 0, total: 0 })
+    expect(receiptSavings(r)).toEqual({ itemSavings: 10_000, totalSavings: 15_000 })
+    expect(receiptTotalRows(r)).toEqual([
+      { label: 'Subtotal (at MRP)', value: formatPaise(240_000) },
+      { label: 'Discount on items (off MRP)', value: `−${formatPaise(10_000)}` },
+      { label: 'Bill discount', value: `−${formatPaise(5_000)}` },
+      { label: 'Total', value: formatPaise(225_000), strong: true },
+      saved(15_000),
     ])
   })
 
@@ -191,17 +250,18 @@ describe('receiptTotalRows', () => {
     const exchangeReturn = { returnValue: 130_000, discountTakenBack: 11_000, roundOff: 0, netReturn: 119_000 }
     expect(rows({ exchangeCredit: 119_000, exchangedFrom: 'R-0007', exchangeReturn })).toEqual([
       { label: 'Subtotal', value: formatPaise(260_000) },
-      { label: 'Discount', value: `−${formatPaise(10_000)}` },
+      { label: 'Bill discount', value: `−${formatPaise(10_000)}` },
       { label: 'Total of new items', value: formatPaise(250_000) },
       { label: 'Less: Return value (R-0007)', value: `−${formatPaise(130_000)}` },
       { label: 'Add: Discount taken back on returned items', value: `+${formatPaise(11_000)}` },
       { label: 'Total amount to pay', value: formatPaise(131_000), strong: true },
+      saved(10_000),
     ])
   })
 
   it('old bills: still ends at the refund when the return was worth more than the new items', () => {
     const exchangeReturn = { returnValue: 300_000, discountTakenBack: 30_000, roundOff: 0, netReturn: 270_000 }
-    expect(rows({ exchangeCredit: 250_000, exchangeReturn }).slice(-3)).toEqual([
+    expect(rows({ exchangeCredit: 250_000, exchangeReturn }).slice(-4, -1)).toEqual([
       { label: 'Less: Return value', value: `−${formatPaise(300_000)}` },
       { label: 'Add: Discount taken back on returned items', value: `+${formatPaise(30_000)}` },
       { label: 'Refund to customer', value: formatPaise(20_000), strong: true },
@@ -210,7 +270,7 @@ describe('receiptTotalRows', () => {
 
   it('names a damaged-when-bought cash refund on the bill', () => {
     const exchangeReturn = { returnValue: 300_000, discountTakenBack: 30_000, roundOff: 0, netReturn: 270_000, damagedRefund: 20_000 }
-    expect(rows({ exchangeCredit: 250_000, exchangeReturn }).at(-1)).toEqual({
+    expect(rows({ exchangeCredit: 250_000, exchangeReturn }).at(-2)).toEqual({
       label: 'Damaged item — cash refund',
       value: formatPaise(20_000),
       strong: true,
@@ -218,7 +278,7 @@ describe('receiptTotalRows', () => {
   })
 
   it('shows nothing to pay when the return covered the whole bill', () => {
-    expect(rows({ exchangeCredit: 250_000 }).slice(-2)).toEqual([
+    expect(rows({ exchangeCredit: 250_000 }).slice(-3, -1)).toEqual([
       { label: 'Less: Return value', value: `−${formatPaise(250_000)}` },
       { label: 'Total amount to pay', value: formatPaise(0), strong: true },
     ])

@@ -137,36 +137,53 @@ export async function notifyPosWithdrawal(entryId: number) {
   });
 }
 
-/** A cash refund for items damaged when bought (the only refund the till gives), so the owners hear about each one. */
-export async function notifyPosDamagedRefund(returnNumber: string) {
+/**
+ * Every POS return or exchange, with its amounts: items' price before discounts, the discount the cashier took back,
+ * the return value, the new bill it went to and any cash paid back (items damaged when bought). Reads the stored return.
+ */
+export async function notifyPosReturn(returnNumber: string) {
   const r = await prisma.posReturn.findUnique({
     where: { number: returnNumber },
     select: {
       id: true,
       refundAmount: true,
+      discountTakenBack: true,
+      roundOff: true,
       exchangeAmount: true,
       reason: true,
       cashierId: true,
       cashierName: true,
       createdAt: true,
       order: { select: { orderNo: true } },
+      exchangeOrderId: true,
       location: { select: { name: true } },
       items: { select: { qty: true, condition: true, orderItem: { select: { sku: true } } } },
     },
   });
-  const paidOut = r ? r.refundAmount - r.exchangeAmount : 0;
-  if (!r || paidOut <= 0 || r.items.some((i) => i.condition !== "DAMAGED")) return false;
+  if (!r) return false;
+  const exchangeOrder = r.exchangeOrderId
+    ? await prisma.order.findUnique({ where: { id: r.exchangeOrderId }, select: { orderNo: true, total: true } })
+    : null;
+  const damaged = r.items.length > 0 && r.items.every((i) => i.condition === "DAMAGED");
   const items = r.items.map((i) => `${i.qty} x ${i.orderItem.sku}`).join(", ");
+  const value = r.refundAmount + r.discountTakenBack - r.roundOff;
+  const paidOut = r.refundAmount - r.exchangeAmount;
+  const parts = [
+    `${damaged ? "Damaged-item return" : "Return"} ${returnNumber} at ${r.location.name} on bill ${r.order.orderNo} (${items})`,
+    `items ${rupees(value)}, discount taken back ${rupees(r.discountTakenBack)}, return value ${rupees(r.refundAmount)}`,
+    exchangeOrder ? `exchanged for ${exchangeOrder.orderNo} (${rupees(exchangeOrder.total)})` : null,
+    paidOut > 0 ? `cash refund ${rupees(paidOut)}` : null,
+    r.reason ? `reason: ${r.reason}` : null,
+    `by ${r.cashierName} at ${istTime(r.createdAt)}`,
+  ].filter(Boolean);
   return createNotification({
     category: "SALE",
-    kind: "pos-damaged-refund",
-    key: `damaged-refund-${returnNumber}`,
-    summary:
-      `Damaged item cash refund at ${r.location.name}: ${rupees(paidOut)} on bill ${r.order.orderNo} (${items}). ` +
-      `Reason: ${r.reason ?? "none given"}. By ${r.cashierName} at ${istTime(r.createdAt)}`,
+    kind: "pos-return",
+    key: `return-${returnNumber}`,
+    summary: parts.join("; "),
     app: "pos",
     actorUserId: r.cashierId,
-    dedupeKey: `pos-damaged-refund-${r.id}`,
+    dedupeKey: `pos-return-${r.id}`,
     path: "/dashboard?category=pos",
   });
 }
