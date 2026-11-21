@@ -49,16 +49,15 @@ export type SaleInput = {
   assistedById?: number
 }
 
-/** DAMAGED stays readable on old returns; new returns take back unused, undamaged items only (RESTOCK). */
+/** RESTOCK: unused items, back into stock. DAMAGED: damaged when bought, recorded only and refunded in cash. */
 export type ReturnCondition = 'RESTOCK' | 'DAMAGED'
-export type ReturnInput = {
-  lines: { orderItemId: number; qty: number; condition: 'RESTOCK' }[]
-  /** The cashier ticked that every item is unused and undamaged; the API refuses the return without it. */
-  unusedConfirmed: true
-  refundMethod: PaymentMethod
-  refundReference?: string
-  reason?: string
-}
+/**
+ * Returns are exchange only, no refunds. Unused items need `unusedConfirmed`. A return ticked `damaged` (damaged when
+ * bought, with a reason of at least 5 characters) may stand alone and is refunded in cash; the API enforces both.
+ */
+export type ReturnInput =
+  | { lines: { orderItemId: number; qty: number }[]; damaged?: false; unusedConfirmed: true; reason?: string }
+  | { lines: { orderItemId: number; qty: number }[]; damaged: true; reason: string }
 
 export type PosSettings = { maxLineDiscountPct: number; maxBillDiscountPct: number; roundOff: boolean }
 
@@ -81,7 +80,14 @@ export type Receipt = {
   exchangeCredit: number
   exchangedFrom: string | null
   /** Exchange bills: the return applied to this bill. netReturn is what was paid for the returned units. */
-  exchangeReturn: { returnValue: number; discountTakenBack: number; roundOff: number; netReturn: number } | null
+  exchangeReturn: {
+    returnValue: number
+    discountTakenBack: number
+    roundOff: number
+    netReturn: number
+    /** Cash paid back for items damaged when bought. Missing on bills from older servers. */
+    damagedRefund?: number
+  } | null
   payments: { method: PaymentMethod | null; amount: number; reference: string | null }[]
   cashTendered: number
   changeGiven: number
@@ -95,6 +101,8 @@ export type Receipt = {
     discountTakenBack: number
     roundOff: number
     exchangeAmount: number
+    /** Damaged when bought, refunded in cash. Missing on bills from older servers. */
+    damaged?: boolean
     refundReference: string | null
     reason: string | null
     items: { orderItemId: number; qty: number; amount: number; discountShare: number; condition: ReturnCondition }[]

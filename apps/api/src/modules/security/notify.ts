@@ -137,6 +137,40 @@ export async function notifyPosWithdrawal(entryId: number) {
   });
 }
 
+/** A cash refund for items damaged when bought (the only refund the till gives), so the owners hear about each one. */
+export async function notifyPosDamagedRefund(returnNumber: string) {
+  const r = await prisma.posReturn.findUnique({
+    where: { number: returnNumber },
+    select: {
+      id: true,
+      refundAmount: true,
+      exchangeAmount: true,
+      reason: true,
+      cashierId: true,
+      cashierName: true,
+      createdAt: true,
+      order: { select: { orderNo: true } },
+      location: { select: { name: true } },
+      items: { select: { qty: true, condition: true, orderItem: { select: { sku: true } } } },
+    },
+  });
+  const paidOut = r ? r.refundAmount - r.exchangeAmount : 0;
+  if (!r || paidOut <= 0 || r.items.some((i) => i.condition !== "DAMAGED")) return false;
+  const items = r.items.map((i) => `${i.qty} x ${i.orderItem.sku}`).join(", ");
+  return createNotification({
+    category: "SALE",
+    kind: "pos-damaged-refund",
+    key: `damaged-refund-${returnNumber}`,
+    summary:
+      `Damaged item cash refund at ${r.location.name}: ${rupees(paidOut)} on bill ${r.order.orderNo} (${items}). ` +
+      `Reason: ${r.reason ?? "none given"}. By ${r.cashierName} at ${istTime(r.createdAt)}`,
+    app: "pos",
+    actorUserId: r.cashierId,
+    dedupeKey: `pos-damaged-refund-${r.id}`,
+    path: "/dashboard?category=pos",
+  });
+}
+
 /** A website order that became PAID. Idempotent per order: Cashfree retries and the return-page sync both land here. */
 export async function notifyOrderPaid(orderNo: string) {
   const order = await prisma.order.findUnique({ where: { orderNo }, select: { id: true, total: true, shipCity: true, status: true } });

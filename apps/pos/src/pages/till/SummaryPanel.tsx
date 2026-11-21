@@ -1,5 +1,13 @@
 import type { ReactNode, RefObject } from 'react'
-import { exchangeRows, exchangeSplit, type BillTotals, type ReturnBreakdown } from '../../lib/bill.ts'
+import {
+  DAMAGED_REFUND_LABEL,
+  exchangeRows,
+  exchangeShortfall,
+  exchangeSplit,
+  shortfallMessage,
+  type BillTotals,
+  type ReturnBreakdown,
+} from '../../lib/bill.ts'
 import { formatPaise } from '../../lib/format.ts'
 import { fieldClass } from '../../lib/forms.ts'
 import type { PosSettings } from '../../lib/pos.ts'
@@ -26,6 +34,7 @@ export function SummaryPanel({
   onDiscountText,
   discountRef,
   returned,
+  damaged,
 }: {
   totals: BillTotals
   settings: PosSettings | undefined
@@ -37,9 +46,15 @@ export function SummaryPanel({
   discountRef: RefObject<HTMLInputElement | null>
   /** Set in return mode: the lines being returned, priced as the API does. */
   returned: ReturnBreakdown | null
+  /** The return was ticked as damaged when bought: what the new items do not use is refunded in cash. */
+  damaged: boolean
 }) {
-  const { due, refund } = exchangeSplit(totals.total, returned?.net ?? null)
-  const bigLabel = returned === null ? 'Grand total' : refund > 0 ? 'Refund to customer' : 'Total amount to pay'
+  const split = exchangeSplit(totals.total, returned?.net ?? null)
+  // Returns are exchange only: anything else must be covered by new items, so nothing is shown as paid back.
+  const refund = damaged ? split.refund : 0
+  const due = split.due
+  const short = exchangeShortfall(totals.total, returned?.net ?? null, damaged)
+  const bigLabel = returned === null ? 'Grand total' : refund > 0 ? DAMAGED_REFUND_LABEL : 'Total amount to pay'
   return (
     <section aria-labelledby="summary-heading" className="rounded-xl border border-line bg-surface p-3">
       <h2 id="summary-heading" className="sr-only">
@@ -92,7 +107,7 @@ export function SummaryPanel({
           <Row label="Round off" value={`${totals.roundOff > 0 ? '+' : '−'}${formatPaise(Math.abs(totals.roundOff))}`} tone="muted" />
         )}
         {returned !== null &&
-          exchangeRows(totals.total, returned)
+          exchangeRows(totals.total, returned, null, damaged ? DAMAGED_REFUND_LABEL : null)
             .slice(0, -1)
             .map((r) => <Row key={r.label} label={r.label} value={r.value} />)}
       </dl>
@@ -100,6 +115,11 @@ export function SummaryPanel({
         <span className="text-sm font-medium tracking-wide uppercase">{bigLabel}</span>
         <span className="font-display text-4xl font-bold tabular-nums xl:text-5xl">{formatPaise(refund > 0 ? refund : due)}</span>
       </div>
+      {short > 0 && (
+        <p role="status" className="mt-2 rounded-lg bg-critical-bg px-3 py-2 text-sm font-semibold text-critical">
+          {shortfallMessage(short)}
+        </p>
+      )}
     </section>
   )
 }

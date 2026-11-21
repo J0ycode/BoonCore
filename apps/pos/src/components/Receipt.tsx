@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { receiptTotalRows, returnRows } from '../lib/bill.ts'
+import { DAMAGED_REFUND_LABEL, receiptTotalRows, returnRows } from '../lib/bill.ts'
 import { formatPaise } from '../lib/format.ts'
 import {
   formatIst,
@@ -89,7 +89,7 @@ export function Receipt({ data, printable = true }: { data: ReceiptData; printab
           {data.returns.flatMap((r) =>
             returnRows(
               r,
-              `Return ${r.number} · ${r.exchangeAmount > 0 ? 'Exchange' : methodLabel(r.refundMethod)}${r.items.some((i) => i.condition === 'DAMAGED') ? ' · damaged' : ''}`,
+              `Return ${r.number} · ${r.exchangeAmount > 0 ? 'Exchange' : r.damaged ? DAMAGED_REFUND_LABEL : methodLabel(r.refundMethod)}${r.items.some((i) => i.condition === 'DAMAGED') ? ' · damaged' : ''}`,
             ).map((row) => <Row key={`${r.number}-${row.label}`} label={row.label} value={row.value} strong={row.strong} />),
           )}
         </dl>

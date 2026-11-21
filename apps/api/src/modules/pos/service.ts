@@ -26,6 +26,7 @@ const IST_OFFSET_MS = 330 * 60_000;
 const METHODS: PaymentMethod[] = ["CASH", "CARD", "UPI"];
 
 const pad = (n: number) => String(n).padStart(6, "0");
+const rupees = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 const istYmd = (at = new Date()) => new Date(istDayStart(at).getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
 const dayRange = (day: string) => {
   const start = istDateStart(day);
@@ -469,10 +470,20 @@ const receiptInclude = {
 type ReceiptOrder = Prisma.OrderGetPayload<{ include: typeof receiptInclude }>;
 
 /** The return an exchange bill was settled against, as its bill shows it. */
-type ExchangeReturn = { number: string; refundAmount: number; discountTakenBack: number; roundOff: number };
+type ExchangeReturn = {
+  number: string;
+  refundAmount: number;
+  discountTakenBack: number;
+  roundOff: number;
+  exchangeAmount: number;
+  items: { condition: "RESTOCK" | "DAMAGED" }[];
+};
+
+/** Items damaged when bought: the only returns whose unused part is paid back (in cash). */
+const isDamagedReturn = (r: Pick<ExchangeReturn, "items">) => r.items.length > 0 && r.items.every((i) => i.condition === "DAMAGED");
 
 /** Return value is the price of the returned units before discounts; refundAmount is what was paid for them. */
-const returnValueOf = (r: Omit<ExchangeReturn, "number">) => r.refundAmount + r.discountTakenBack - r.roundOff;
+const returnValueOf = (r: Pick<ExchangeReturn, "refundAmount" | "discountTakenBack" | "roundOff">) => r.refundAmount + r.discountTakenBack - r.roundOff;
 
 function toReceipt(order: ReceiptOrder, brand: string, exchange: ExchangeReturn | null) {
   const sale = order.posSale!;
@@ -511,6 +522,8 @@ function toReceipt(order: ReceiptOrder, brand: string, exchange: ExchangeReturn 
       discountTakenBack: exchange.discountTakenBack,
       roundOff: exchange.roundOff,
       netReturn: exchange.refundAmount,
+      /** Part of the return the new bill did not use, paid back in cash (damaged-when-bought returns only). */
+      damagedRefund: isDamagedReturn(exchange) ? exchange.refundAmount - exchange.exchangeAmount : 0,
     },
     payments: order.payments,
     cashTendered: sale.cashTendered,
@@ -524,6 +537,7 @@ function toReceipt(order: ReceiptOrder, brand: string, exchange: ExchangeReturn 
       discountTakenBack: r.discountTakenBack,
       roundOff: r.roundOff,
       exchangeAmount: r.exchangeAmount,
+      damaged: isDamagedReturn(r),
       refundReference: r.refundReference,
       reason: r.reason,
       items: r.items,
@@ -568,7 +582,14 @@ export async function getReceipt(orderNo: string) {
   const from = order.posSale.exchangeCredit
     ? await prisma.posReturn.findFirst({
         where: { exchangeOrderId: order.id },
-        select: { number: true, refundAmount: true, discountTakenBack: true, roundOff: true },
+        select: {
+          number: true,
+          refundAmount: true,
+          discountTakenBack: true,
+          roundOff: true,
+          exchangeAmount: true,
+          items: { select: { condition: true } },
+        },
       })
     : null;
   return toReceipt(order, await brandName(), from);
@@ -654,7 +675,10 @@ export function unitsDiscount(line: DiscountLine, billShare: number, from: numbe
   return line.lineDiscount * (to - from) + shareUpTo(to) - shareUpTo(from);
 }
 
-/** Records a return inside `tx`. RESTOCK lines go back to the shop stock; DAMAGED lines are recorded only. */
+/**
+ * Records a return inside `tx`. Unused items are RESTOCK lines and go back to the shop stock; a return ticked as
+ * damaged when bought records every line DAMAGED, which is never restocked.
+ */
 async function returnInTx(tx: Tx, orderNo: string, body: ReturnBody, staff: Staff) {
   const found = await tx.order.findUnique({ where: { orderNo }, select: { id: true, channel: true } });
   if (!found || found.channel !== "POS") throw new HttpError(404, "Sale not found");
@@ -680,10 +704,11 @@ async function returnInTx(tx: Tx, orderNo: string, body: ReturnBody, staff: Staf
   );
   const wanted = new Map<number, number>();
   const groups = new Map<string, { orderItemId: number; condition: "RESTOCK" | "DAMAGED"; qty: number }>();
+  const condition = body.damaged ? "DAMAGED" : "RESTOCK";
   for (const line of body.lines) {
     wanted.set(line.orderItemId, (wanted.get(line.orderItemId) ?? 0) + line.qty);
-    const key = `${line.orderItemId}:${line.condition}`;
-    const group = groups.get(key) ?? { orderItemId: line.orderItemId, condition: line.condition, qty: 0 };
+    const key = `${line.orderItemId}:${condition}`;
+    const group = groups.get(key) ?? { orderItemId: line.orderItemId, condition, qty: 0 };
     group.qty += line.qty;
     groups.set(key, group);
   }
@@ -731,11 +756,11 @@ async function returnInTx(tx: Tx, orderNo: string, body: ReturnBody, staff: Staf
       number,
       orderId: order.id,
       locationId,
-      refundMethod: body.refundMethod,
+      // Exchange only: any part the new bill does not use is a damaged-item refund, and those are paid in cash.
+      refundMethod: "CASH",
       refundAmount,
       discountTakenBack,
       roundOff,
-      refundReference: body.refundReference ?? null,
       reason: body.reason ?? null,
       cashierId: staff.id,
       cashierName: staff.name,
@@ -767,13 +792,17 @@ async function returnInTx(tx: Tx, orderNo: string, body: ReturnBody, staff: Staf
 }
 
 export async function createReturn(orderNo: string, body: ReturnBody, staff: Staff) {
+  if (!body.damaged) {
+    throw new HttpError(400, "Returns are exchange only — no refunds. Add the new items the customer is taking.");
+  }
   const { number } = await prisma.$transaction((tx) => returnInTx(tx, orderNo, body, staff));
   return { number, receipt: await getReceipt(orderNo) };
 }
 
 /**
  * A return plus a new bill at the same shop, in one transaction. The returned value pays for the new bill first:
- * netPayable is what the customer still pays (sale.payments must equal it); netRefund is paid back by refundMethod.
+ * netPayable is what the customer still pays (sale.payments must equal it); netRefund is paid back in cash, and only
+ * for a return ticked as damaged when bought. Otherwise the new bill must use the whole return.
  */
 export async function createExchange(orderNo: string, body: ExchangeBody, staff: Staff, ip: string | null = null) {
   const approver = body.sale.approval ? await verifyApprover(body.sale.approval) : null;
@@ -781,6 +810,9 @@ export async function createExchange(orderNo: string, body: ExchangeBody, staff:
     const ret = await returnInTx(tx, orderNo, body, staff);
     if (body.sale.locationId !== ret.locationId) throw new HttpError(400, "Exchange items at the shop they were sold at");
     const sale = await saleInTx(tx, body.sale, staff, approver, ip, ret.refundAmount);
+    if (!body.damaged && sale.credit < ret.refundAmount) {
+      throw new HttpError(400, `No refunds — add items worth at least ${rupees(ret.refundAmount - sale.credit)} more`);
+    }
     await tx.posReturn.update({ where: { id: ret.id }, data: { exchangeOrderId: sale.orderId, exchangeAmount: sale.credit } });
     return { ret, sale };
   });
@@ -788,6 +820,7 @@ export async function createExchange(orderNo: string, body: ExchangeBody, staff:
     returnNumber: ret.number,
     orderNo: sale.orderNo,
     returnedValue: ret.refundAmount,
+    damaged: body.damaged,
     total: sale.total,
     netPayable: sale.total - sale.credit,
     netRefund: ret.refundAmount - sale.credit,

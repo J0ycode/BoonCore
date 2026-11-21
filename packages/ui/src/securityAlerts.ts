@@ -47,12 +47,15 @@ export function notificationChips(audience: NotificationAudience, unreadByCatego
   ]
 }
 
+/** SALE notifications raised by the shop till; they open on the POS tab. */
+const POS_KINDS = new Set(['pos-sale', 'pos-withdrawal', 'pos-damaged-refund'])
+
 /** Where a notification opens in the ops app. */
 export function notificationHref(n: Pick<StaffNotification, 'category' | 'kind'>, opsOrigin: string) {
   if (n.category === 'SECURITY') return `${opsOrigin}/dashboard?severity=SECURITY`
   if (n.category === 'LOGIN') return `${opsOrigin}/dashboard?category=auth`
   if (n.category === 'APPROVAL') return `${opsOrigin}/shop-access`
-  return `${opsOrigin}/dashboard?category=${n.kind === 'pos-sale' || n.kind === 'pos-withdrawal' ? 'pos' : 'orders'}`
+  return `${opsOrigin}/dashboard?category=${POS_KINDS.has(n.kind) ? 'pos' : 'orders'}`
 }
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {

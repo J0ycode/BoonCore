@@ -1,6 +1,6 @@
 import argon2 from "argon2";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../../app.js";
 import { prisma } from "../../lib/prisma.js";
 import { loginIpLimiter } from "../admin/routes.js";
@@ -23,6 +23,7 @@ async function cleanup() {
   const shop = await prisma.location.findUnique({ where: { code: SHOP_CODE } });
   if (shop) {
     const orders = await prisma.posSale.findMany({ where: { locationId: shop.id }, select: { orderId: true } });
+    await prisma.securityAlert.deleteMany({ where: { kind: "pos-damaged-refund", summary: { contains: shop.name } } });
     await prisma.posReturn.deleteMany({ where: { locationId: shop.id } });
     await prisma.order.deleteMany({ where: { id: { in: orders.map((o) => o.orderId) } } });
   }
@@ -79,8 +80,9 @@ const sell = async (lines: Line[], discount: number, cash: number) => {
   const line = (sku: string) => receipt.body.items.find((i: { sku: string }) => i.sku === sku).id as number;
   return { orderNo: res.body.orderNo as string, line };
 };
+// Straight returns are exchange only; the one refund the till gives is for items damaged when bought, which keeps the maths.
 const giveBack = (orderNo: string, lines: { orderItemId: number; qty: number }[]) =>
-  agent.post(`/api/admin/pos/sales/${orderNo}/returns`).send({ lines, refundMethod: "CASH", unusedConfirmed: true });
+  agent.post(`/api/admin/pos/sales/${orderNo}/returns`).send({ lines, damaged: true, reason: "Torn seam when bought" });
 const stored = (number: string) =>
   prisma.posReturn.findUniqueOrThrow({ where: { number }, include: { items: { orderBy: { id: "asc" } } } });
 
@@ -143,7 +145,6 @@ describe("pos returns take back the discount", () => {
     const { orderNo, line } = await sell([{ variantId: v.a, qty: 1 }], 6_000, 54_000);
     const body = (amount: number) => ({
       lines: [{ orderItemId: line("posret-test-a"), qty: 1 }],
-      refundMethod: "CASH",
       unusedConfirmed: true,
       sale: { locationId: shopId, lines: [{ variantId: v.b, qty: 2 }], payments: [{ method: "CASH", amount }] },
     });
@@ -158,20 +159,28 @@ describe("pos returns take back the discount", () => {
     });
   });
 
-  it("exchange for less: refunds what was paid for the returned items less the new items", async () => {
+  it("exchange for less: no refund, unless the items were damaged when bought (then the rest is paid in cash)", async () => {
     const { orderNo, line } = await sell([{ variantId: v.b, qty: 2, unitPrice: 36_000 }], 2_000, 70_000);
+    const body = {
+      lines: [{ orderItemId: line("posret-test-b"), qty: 2 }],
+      unusedConfirmed: true,
+      sale: { locationId: shopId, lines: [{ variantId: v.c, qty: 1 }], payments: [] },
+    };
+    const short = await agent.post(`/api/admin/pos/sales/${orderNo}/exchange`).send(body);
+    expect(short.status).toBe(400);
+    expect(short.body.error).toBe("No refunds — add items worth at least ₹400 more");
+    expect(await prisma.posReturn.count({ where: { order: { orderNo } } })).toBe(0);
     const res = await agent
       .post(`/api/admin/pos/sales/${orderNo}/exchange`)
-      .send({
-        lines: [{ orderItemId: line("posret-test-b"), qty: 2 }],
-        refundMethod: "CASH",
-        unusedConfirmed: true,
-        sale: { locationId: shopId, lines: [{ variantId: v.c, qty: 1 }], payments: [] },
-      })
+      .send({ ...body, unusedConfirmed: undefined, damaged: true, reason: "Zip broken when bought" })
       .expect(201);
     expect(res.body).toMatchObject({ returnedValue: 70_000, total: 30_000, netPayable: 0, netRefund: 40_000 });
     expect(res.body.receipt.exchangeReturn).toMatchObject({ returnValue: 80_000, discountTakenBack: 10_000, netReturn: 70_000 });
-    expect(await prisma.posReturn.findUniqueOrThrow({ where: { number: res.body.returnNumber } })).toMatchObject({ exchangeAmount: 30_000 });
+    expect(res.body.receipt.exchangeReturn).toMatchObject({ damagedRefund: 40_000 });
+    expect(await prisma.posReturn.findUniqueOrThrow({ where: { number: res.body.returnNumber } })).toMatchObject({
+      exchangeAmount: 30_000,
+      refundMethod: "CASH",
+    });
   });
 
   it("totals the day's refunds at what was paid, so the expected cash stays right", async () => {
@@ -187,5 +196,71 @@ describe("pos returns take back the discount", () => {
       exchangeCredit: 54_000 + 30_000,
     });
     expect(day.body.report.cashInDrawer).toBe(day.body.report.cashSales - paidOut);
+  });
+});
+
+describe("pos returns are exchange only", () => {
+  const stock = async (variantId: number) =>
+    (await prisma.inventoryLevel.findFirstOrThrow({ where: { variantId, locationId: shopId } })).quantity;
+  const alertFor = (returnNumber: string) =>
+    prisma.posReturn
+      .findUniqueOrThrow({ where: { number: returnNumber } })
+      .then((r) => prisma.securityAlert.findUnique({ where: { dedupeKey: `pos-damaged-refund-${r.id}` } }));
+
+  it("rejects a straight return that is not damaged, and a damaged one without a note", async () => {
+    const { orderNo, line } = await sell([{ variantId: v.a, qty: 1 }], 0, 60_000);
+    const lines = [{ orderItemId: line("posret-test-a"), qty: 1 }];
+    const plain = await agent.post(`/api/admin/pos/sales/${orderNo}/returns`).send({ lines, unusedConfirmed: true });
+    expect(plain.status).toBe(400);
+    expect(plain.body.error).toBe("Returns are exchange only — no refunds. Add the new items the customer is taking.");
+    const noNote = await agent.post(`/api/admin/pos/sales/${orderNo}/returns`).send({ lines, damaged: true, reason: "bad" });
+    expect(noNote.status).toBe(400);
+    expect(await prisma.posReturn.count({ where: { order: { orderNo } } })).toBe(0);
+  });
+
+  it("damaged when bought: cash refund on its own, recorded DAMAGED, not restocked, owners notified", async () => {
+    const { orderNo, line } = await sell([{ variantId: v.c, qty: 1 }], 0, 30_000);
+    const before = await stock(v.c);
+    const res = await giveBack(orderNo, [{ orderItemId: line("posret-test-c"), qty: 1 }]).expect(201);
+    expect(res.body.receipt.returns[0]).toMatchObject({ refundMethod: "CASH", refundAmount: 30_000, damaged: true });
+    expect((await stored(res.body.number)).items.map((i) => i.condition)).toEqual(["DAMAGED"]);
+    expect(await stock(v.c)).toBe(before);
+    await vi.waitFor(async () => {
+      const alert = await alertFor(res.body.number);
+      expect(alert).toMatchObject({ category: "SALE", kind: "pos-damaged-refund" });
+      expect(alert!.summary).toContain(`₹300 on bill ${orderNo} (1 x posret-test-c). Reason: Torn seam when bought.`);
+    });
+  });
+
+  it("equal amounts: the new bill is fully paid by the return, ₹0 to pay, items restocked", async () => {
+    const { orderNo, line } = await sell([{ variantId: v.c, qty: 1 }], 0, 30_000);
+    const before = await stock(v.c);
+    const res = await agent
+      .post(`/api/admin/pos/sales/${orderNo}/exchange`)
+      .send({
+        lines: [{ orderItemId: line("posret-test-c"), qty: 1 }],
+        unusedConfirmed: true,
+        sale: { locationId: shopId, lines: [{ variantId: v.c, qty: 1 }], payments: [] },
+      })
+      .expect(201);
+    expect(res.body).toMatchObject({ returnedValue: 30_000, total: 30_000, netPayable: 0, netRefund: 0 });
+    expect(await stock(v.c)).toBe(before);
+  });
+
+  it("a damaged item can still pay towards new items; nothing paid out, so no refund alert", async () => {
+    const { orderNo, line } = await sell([{ variantId: v.c, qty: 1 }], 0, 30_000);
+    const res = await agent
+      .post(`/api/admin/pos/sales/${orderNo}/exchange`)
+      .send({
+        lines: [{ orderItemId: line("posret-test-c"), qty: 1 }],
+        damaged: true,
+        reason: "Stain when bought",
+        sale: { locationId: shopId, lines: [{ variantId: v.b, qty: 1 }], payments: [{ method: "CASH", amount: 10_000 }] },
+      })
+      .expect(201);
+    expect(res.body).toMatchObject({ returnedValue: 30_000, total: 40_000, netPayable: 10_000, netRefund: 0 });
+    expect(res.body.receipt.exchangeReturn).toMatchObject({ damagedRefund: 0 });
+    expect((await stored(res.body.returnNumber)).items.map((i) => i.condition)).toEqual(["DAMAGED"]);
+    expect(await alertFor(res.body.returnNumber)).toBeNull();
   });
 });

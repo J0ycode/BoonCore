@@ -21,7 +21,7 @@ import {
   tallyBody,
 } from "./schema.js";
 import * as pos from "./service.js";
-import { notifyInBackground, notifyPosSale, notifyPosWithdrawal } from "../security/notify.js";
+import { notifyInBackground, notifyPosDamagedRefund, notifyPosSale, notifyPosWithdrawal } from "../security/notify.js";
 import { posAccessRouter } from "../shop-access/routes.js";
 import { customerIdParam, scopedListQuery } from "../customers/schema.js";
 import { getScopedCustomer, listScopedCustomers } from "../customers/service.js";
@@ -146,7 +146,9 @@ posRouter.get("/sales/:orderNo/receipt", async (req, res) => {
 posRouter.post("/sales/:orderNo/returns", async (req, res) => {
   const { orderNo } = orderNoParam.parse(req.params);
   await assertSaleAllowed(req.staff!, orderNo);
-  res.status(201).json(await pos.createReturn(orderNo, returnBody.parse(req.body), req.staff!));
+  const result = await pos.createReturn(orderNo, returnBody.parse(req.body), req.staff!);
+  notifyInBackground(() => notifyPosDamagedRefund(result.number));
+  res.status(201).json(result);
 });
 
 posRouter.post("/sales/:orderNo/exchange", async (req, res) => {
@@ -154,7 +156,9 @@ posRouter.post("/sales/:orderNo/exchange", async (req, res) => {
   const body = exchangeBody.parse(req.body);
   await assertSaleAllowed(req.staff!, orderNo);
   await assertLocationAllowed(req.staff!, body.sale.locationId);
-  res.status(201).json(await pos.createExchange(orderNo, body, req.staff!, req.ip ?? null));
+  const result = await pos.createExchange(orderNo, body, req.staff!, req.ip ?? null);
+  if (result.netRefund > 0) notifyInBackground(() => notifyPosDamagedRefund(result.returnNumber));
+  res.status(201).json(result);
 });
 
 posRouter.get("/day", async (req, res) => {

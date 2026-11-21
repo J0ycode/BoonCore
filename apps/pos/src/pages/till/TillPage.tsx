@@ -8,12 +8,15 @@ import { ApiError, fetchMe, meQueryKey, needsApproval } from '../../lib/api.ts'
 import {
   addHit,
   billTotals,
+  DAMAGED_REFUND_LABEL,
+  exchangeShortfall,
   exchangeSplit,
   MAX_QTY,
   needsOwnerApproval,
   NO_RETURN,
   returnBreakdown,
   settle,
+  shortfallMessage,
   unitNet,
   type BillDiscount,
   type BillLine,
@@ -37,6 +40,7 @@ import {
   type PaymentMethod,
   type ProductHit,
   type Receipt as ReceiptData,
+  type ReturnInput,
   type SaleInput,
 } from '../../lib/pos.ts'
 import { SHORTCUT_HELP, shortcutFor, type FocusContext, type TillAction } from '../../lib/shortcuts.ts'
@@ -122,8 +126,8 @@ export function TillPage() {
   const [picks, setPicks] = useState<ReturnPick[]>([])
   const [reason, setReason] = useState('')
   const [unusedConfirmed, setUnusedConfirmed] = useState(false)
-  const [refundMethod, setRefundMethod] = useState<PaymentMethod>('CASH')
-  const [refundRef, setRefundRef] = useState('')
+  // The one refund the till gives: items damaged when bought, paid back in cash.
+  const [damaged, setDamaged] = useState(false)
 
   const [assistedBy, setAssistedByState] = useState(readAssistedBy)
   const setAssistedBy = (id: number | null) => {
@@ -163,7 +167,11 @@ export function TillPage() {
   const discount = parseDiscount(discountType, discountText)
   const totals = billTotals(lines, discount.value, settings?.roundOff ?? true)
   const returned = returnMode ? (returnReceipt.data ? returnBreakdown(returnReceipt.data, picks) : NO_RETURN) : null
-  const { due, refund } = exchangeSplit(totals.total, returned?.net ?? null)
+  const split = exchangeSplit(totals.total, returned?.net ?? null)
+  const due = split.due
+  // Returns are exchange only: money goes back only for a damaged-when-bought return.
+  const refund = damaged ? split.refund : 0
+  const shortfall = exchangeShortfall(totals.total, returned?.net ?? null, damaged)
   const settlement = settle(toPayState(pay), due)
   const capped = user?.role === 'STAFF' || user?.role === 'STORE_STAFF'
   const approvalNeeded = !!settings && needsOwnerApproval(lines, totals, settings, capped)
@@ -183,8 +191,7 @@ export function TillPage() {
     setPicks([])
     setReason('')
     setUnusedConfirmed(false)
-    setRefundRef('')
-    setRefundMethod('CASH')
+    setDamaged(false)
     setReturnOrderNo(null)
     setNotice(null)
   }
@@ -291,19 +298,15 @@ export function TillPage() {
     mutationFn: async (approval?: Approval): Promise<Done> => {
       if (returnMode && returnReceipt.data) {
         const original = returnReceipt.data.orderNo
-        const ret = {
-          lines: activePicks,
-          unusedConfirmed: true as const,
-          refundMethod,
-          refundReference: refundRef.trim() || undefined,
-          reason: reason.trim() || undefined,
-        }
+        const ret: ReturnInput = damaged
+          ? { lines: activePicks, damaged: true, reason: reason.trim() }
+          : { lines: activePicks, unusedConfirmed: true, reason: reason.trim() || undefined }
         if (lines.length === 0) {
           const r = await createReturn(original, ret)
-          return { orderNo: original, receipt: r.receipt, change: 0, refund: r.receipt.returns.at(-1)?.refundAmount ?? 0, refundMethod }
+          return { orderNo: original, receipt: r.receipt, change: 0, refund: r.receipt.returns.at(-1)?.refundAmount ?? 0, refundMethod: 'CASH' }
         }
         const x = await createExchange(original, { ...ret, sale: saleInput(approval) })
-        return { orderNo: x.orderNo, receipt: x.receipt, change: x.changeGiven, refund: x.netRefund, refundMethod }
+        return { orderNo: x.orderNo, receipt: x.receipt, change: x.changeGiven, refund: x.netRefund, refundMethod: 'CASH' }
       }
       const sale = await createSale(saleInput(approval))
       // The sale is saved; a failed receipt load must not look like a failed sale (a retry would bill twice).
@@ -334,7 +337,9 @@ export function TillPage() {
       if (!returnReceipt.data) return 'Find the bill being returned.'
       if (activePicks.length === 0) return 'Choose the items coming back.'
       if (returnBlocked(returnReceipt.data, capped)) return 'This bill is past the 3-day return window.'
-      if (!unusedConfirmed) return 'Tick that the items are unused and undamaged.'
+      if (damaged && reason.trim().length < 5) return 'Write a short note on the damage (at least 5 characters).'
+      if (!damaged && !unusedConfirmed) return 'Tick that the items are unused and undamaged.'
+      if (shortfall > 0) return shortfallMessage(shortfall)
     } else if (lines.length === 0) return 'Add items to the bill.'
     if (discount.error) return discount.error
     if (totals.discountTooBig) return 'The bill discount is more than the bill.'
@@ -473,10 +478,13 @@ export function TillPage() {
                 setReturnOrderNo(no)
                 setPicks([])
                 setUnusedConfirmed(false)
+                setDamaged(false)
               }}
               limited={capped}
               unusedConfirmed={unusedConfirmed}
               onUnusedConfirmed={setUnusedConfirmed}
+              damaged={damaged}
+              onDamaged={setDamaged}
               receipt={returnReceipt.data}
               loading={returnReceipt.isFetching}
               error={returnReceipt.error}
@@ -527,7 +535,7 @@ export function TillPage() {
                 )}
                 {done.refund > 0 && (
                   <p className="flex items-baseline justify-between rounded-lg bg-critical-bg px-3 py-2">
-                    <span className="font-medium">Pay back by {methodLabel(done.refundMethod)}</span>
+                    <span className="font-medium">{DAMAGED_REFUND_LABEL} — pay back by {methodLabel(done.refundMethod)}</span>
                     <span className="font-display text-5xl font-bold tabular-nums text-critical">{formatPaise(done.refund)}</span>
                   </p>
                 )}
@@ -562,6 +570,7 @@ export function TillPage() {
                 onDiscountText={setDiscountText}
                 discountRef={discountRef}
                 returned={returned}
+                damaged={damaged}
               />
               {approvalNeeded && <Banner tone="info">This bill needs owner approval at payment.</Banner>}
               {completeError && !approvalError && <Banner title="Not completed">{errorMessage(completeError)}</Banner>}
@@ -571,10 +580,6 @@ export function TillPage() {
                 pay={pay}
                 onPay={setPay}
                 settlement={settlement}
-                refundMethod={refundMethod}
-                onRefundMethod={setRefundMethod}
-                refundRef={refundRef}
-                onRefundRef={setRefundRef}
                 blocker={blocker}
                 completing={complete.isPending}
                 completeLabel={returnMode ? (lines.length > 0 ? 'Complete exchange' : 'Complete return') : 'Complete sale'}

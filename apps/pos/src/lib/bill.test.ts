@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
   addHit,
+  DAMAGED_REFUND_LABEL,
   billTotals,
   emptyPay,
+  exchangeRows,
+  exchangeShortfall,
   exchangeSplit,
   needsOwnerApproval,
   receiptTotalRows,
@@ -10,6 +13,7 @@ import {
   returnRows,
   roundOffFor,
   settle,
+  shortfallMessage,
   type BillLine,
 } from './bill.ts'
 import { formatPaise } from './format.ts'
@@ -142,6 +146,35 @@ describe('exchangeSplit', () => {
   })
 })
 
+describe('exchangeShortfall (returns are exchange only)', () => {
+  it('blocks new items worth less than the net return, with the amount still to add', () => {
+    expect(exchangeShortfall(30_000, 50_000, false)).toBe(20_000)
+    expect(exchangeShortfall(0, 50_000, false)).toBe(50_000)
+    expect(shortfallMessage(20_000)).toBe(`No refunds — add items worth at least ${formatPaise(20_000)} more`)
+  })
+
+  it('lets equal or larger new bills through: equal amounts leave ₹0 to pay', () => {
+    expect(exchangeShortfall(50_000, 50_000, false)).toBe(0)
+    expect(exchangeSplit(50_000, 50_000)).toEqual({ credit: 50_000, due: 0, refund: 0 })
+    expect(exchangeShortfall(80_000, 50_000, false)).toBe(0)
+  })
+
+  it('never blocks a damaged-when-bought return (the rest is a cash refund) or a plain sale', () => {
+    expect(exchangeShortfall(0, 50_000, true)).toBe(0)
+    expect(exchangeShortfall(30_000, null, false)).toBe(0)
+  })
+
+  it('reads ₹0 to pay, not a refund, on the till when refunds are not allowed', () => {
+    const ret = { value: 50_000, takenBack: 0, roundOff: 0, net: 50_000 }
+    expect(exchangeRows(30_000, ret, null, null).at(-1)).toEqual({ label: 'Total amount to pay', value: formatPaise(0), strong: true })
+    expect(exchangeRows(30_000, ret, null, DAMAGED_REFUND_LABEL).at(-1)).toEqual({
+      label: 'Damaged item — cash refund',
+      value: formatPaise(20_000),
+      strong: true,
+    })
+  })
+})
+
 describe('receiptTotalRows', () => {
   const base = { subtotal: 260_000, discount: 10_000, roundOff: 0, total: 250_000, exchangeCredit: 0, exchangedFrom: null }
   const rows = (over: Partial<Receipt>) => receiptTotalRows({ ...base, ...over } as unknown as Receipt)
@@ -166,13 +199,22 @@ describe('receiptTotalRows', () => {
     ])
   })
 
-  it('ends at the refund when the return is worth more than the new items', () => {
+  it('old bills: still ends at the refund when the return was worth more than the new items', () => {
     const exchangeReturn = { returnValue: 300_000, discountTakenBack: 30_000, roundOff: 0, netReturn: 270_000 }
     expect(rows({ exchangeCredit: 250_000, exchangeReturn }).slice(-3)).toEqual([
       { label: 'Less: Return value', value: `−${formatPaise(300_000)}` },
       { label: 'Add: Discount taken back on returned items', value: `+${formatPaise(30_000)}` },
       { label: 'Refund to customer', value: formatPaise(20_000), strong: true },
     ])
+  })
+
+  it('names a damaged-when-bought cash refund on the bill', () => {
+    const exchangeReturn = { returnValue: 300_000, discountTakenBack: 30_000, roundOff: 0, netReturn: 270_000, damagedRefund: 20_000 }
+    expect(rows({ exchangeCredit: 250_000, exchangeReturn }).at(-1)).toEqual({
+      label: 'Damaged item — cash refund',
+      value: formatPaise(20_000),
+      strong: true,
+    })
   })
 
   it('shows nothing to pay when the return covered the whole bill', () => {
@@ -194,6 +236,11 @@ describe('returnRows', () => {
       { label: 'Less: Discount taken back', value: `−${formatPaise(6_000)}` },
       { label: 'Refund amount', value: `−${formatPaise(54_000)}`, strong: true },
     ])
+  })
+
+  it('names a damaged-when-bought refund; old refunds keep their label', () => {
+    const damaged = { ...ret, damaged: true } as Receipt['returns'][number]
+    expect(returnRows(damaged, heading).at(-1)).toEqual({ label: 'Damaged item — cash refund', value: `−${formatPaise(54_000)}`, strong: true })
   })
 
   it('keeps one line for a return with no discount to take back', () => {

@@ -63,17 +63,25 @@ export const returnBody = z.object({
       z.object({
         orderItemId: positiveId,
         qty: z.number().int().min(1).max(999),
-        /** Only unused, undamaged items are taken back, and they go back into stock. Old DAMAGED rows stay readable. */
-        condition: z.literal("RESTOCK", { error: "Damaged items cannot be returned" }).default("RESTOCK"),
       }),
     )
     .min(1)
     .max(200),
-  /** The cashier ticked that every item is unused and undamaged. */
-  unusedConfirmed: z.literal(true, { error: "Confirm the items are unused and undamaged" }),
-  refundMethod: method,
-  refundReference: optionalText(80),
+  /**
+   * Returns are exchange only, no refunds. The one exception: the cashier ticks that the items were damaged when bought.
+   * Then every line is recorded DAMAGED (not restocked) and whatever the new bill does not use is paid back in cash.
+   */
+  damaged: z.boolean().default(false),
+  /** The cashier ticked that every item is unused and undamaged. Not asked for a damaged-when-bought return. */
+  unusedConfirmed: z.boolean().optional(),
   reason: optionalText(200),
+}).superRefine((b, ctx) => {
+  if (!b.damaged && b.unusedConfirmed !== true) {
+    ctx.addIssue({ code: "custom", path: ["unusedConfirmed"], message: "Confirm the items are unused and undamaged" });
+  }
+  if (b.damaged && (b.reason ?? "").length < 5) {
+    ctx.addIssue({ code: "custom", path: ["reason"], message: "Write a short note on the damage (at least 5 characters)" });
+  }
 });
 
 export const salesQuery = z.object({
@@ -85,7 +93,7 @@ export const salesQuery = z.object({
 });
 
 /** A return plus a new bill in one go; the returned value pays for the new bill first. */
-export const exchangeBody = returnBody.extend({ sale: saleBody });
+export const exchangeBody = returnBody.and(z.object({ sale: saleBody }));
 
 export const settingsBody = z.object({
   maxLineDiscountPct: percent,

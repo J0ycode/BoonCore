@@ -43,6 +43,8 @@ export function ReturnPanel({
   limited,
   unusedConfirmed,
   onUnusedConfirmed,
+  damaged,
+  onDamaged,
 }: {
   orderNo: string | null
   onOrderNo: (orderNo: string | null) => void
@@ -57,6 +59,9 @@ export function ReturnPanel({
   limited: boolean
   unusedConfirmed: boolean
   onUnusedConfirmed: (confirmed: boolean) => void
+  /** Damaged when bought: the only return refunded (in cash); recorded as damaged, not put back into stock. */
+  damaged: boolean
+  onDamaged: (damaged: boolean) => void
 }) {
   const [lookup, setLookup] = useState('')
   const [lookupError, setLookupError] = useState<string | null>(null)
@@ -109,8 +114,8 @@ export function ReturnPanel({
           {lookupError && <p role="alert" className="mt-1 text-sm text-critical">{lookupError}</p>}
           <p id="return-rule" className="mt-2 text-xs text-ink/70">
             {limited
-              ? `Returns and exchanges need the bill number and are taken up to ${RETURN_DAYS} days after the sale day. Unused, undamaged items only.`
-              : 'Returns need the bill number. Owners can take a return on any day. Unused, undamaged items only.'}
+              ? `Returns are exchange only — no refunds. They need the bill number and are taken up to ${RETURN_DAYS} days after the sale day. Unused, undamaged items only.`
+              : 'Returns are exchange only — no refunds. They need the bill number. Owners can take a return on any day. Unused, undamaged items only.'}
           </p>
         </>
       )}
@@ -164,6 +169,15 @@ export function ReturnPanel({
           </ul>}
           {!blocked && (
             <label className="flex min-h-11 items-start gap-2 rounded-lg bg-surface px-3 py-2 text-sm">
+              <input type="checkbox" checked={damaged} onChange={(e) => onDamaged(e.target.checked)} className="mt-0.5 size-5" />
+              <span>
+                <span className="font-medium">Item was damaged when bought — give cash refund</span>
+                <span className="block text-xs text-ink/70">Write a note on the damage below. Damaged items do not go back into stock.</span>
+              </span>
+            </label>
+          )}
+          {!blocked && !damaged && (
+            <label className="flex min-h-11 items-start gap-2 rounded-lg bg-surface px-3 py-2 text-sm">
               <input
                 type="checkbox"
                 checked={unusedConfirmed}
@@ -177,10 +191,19 @@ export function ReturnPanel({
             </label>
           )}
           <label className="block text-sm">
-            <span className="mb-1 block font-medium">Reason (optional)</span>
-            <input value={reason} maxLength={200} onChange={(e) => onReason(e.target.value)} className={`${fieldClass} h-11 w-full`} />
+            <span className="mb-1 block font-medium">{damaged ? 'Note on the damage (required)' : 'Reason (optional)'}</span>
+            <input
+              value={reason}
+              maxLength={200}
+              required={damaged}
+              minLength={damaged ? 5 : undefined}
+              onChange={(e) => onReason(e.target.value)}
+              className={`${fieldClass} h-11 w-full`}
+            />
           </label>
-          <p className="text-xs text-ink/70">Scan or add new items below to make this an exchange.</p>
+          <p className="text-xs text-ink/70">
+            Returns are exchange only — no refunds. Scan or add new items below worth at least the return value.
+          </p>
         </div>
       )}
     </section>

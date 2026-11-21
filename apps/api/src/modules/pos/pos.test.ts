@@ -207,49 +207,61 @@ describe("pos", () => {
   it("restocks a return at the shop and never returns more than was sold", async () => {
     const receipt = await agent.get(`/api/admin/pos/sales/${orderNo}/receipt`).expect(200);
     const lineA = receipt.body.items.find((i: { sku: string }) => i.sku === "pos-test-a");
-    const res = await agent
+    const straight = await agent
       .post(`/api/admin/pos/sales/${orderNo}/returns`)
-      .send({ lines: [{ orderItemId: lineA.id, qty: 1 }], refundMethod: "CASH", reason: "Wrong size", unusedConfirmed: true })
+      .send({ lines: [{ orderItemId: lineA.id, qty: 1 }], reason: "Wrong size", unusedConfirmed: true });
+    expect(straight.status).toBe(400);
+    const res = await agent
+      .post(`/api/admin/pos/sales/${orderNo}/exchange`)
+      .send({
+        lines: [{ orderItemId: lineA.id, qty: 1 }],
+        reason: "Wrong size",
+        unusedConfirmed: true,
+        sale: { locationId: shopId, lines: [{ variantId: v.a, qty: 1 }], payments: [{ method: "CASH", amount: 5_000 }] },
+      })
       .expect(201);
-    expect(res.body.number).toMatch(/^POSR-\d{6}$/);
-    expect(res.body.receipt.returns[0]).toMatchObject({ refundMethod: "CASH", refundAmount: 45_000 });
-    expect(await levelOf(v.a, shopId)).toBe(2);
+    expect(res.body.returnNumber).toMatch(/^POSR-\d{6}$/);
+    expect(res.body).toMatchObject({ returnedValue: 45_000, netPayable: 5_000, netRefund: 0 });
+    // One A back into the shop stock, one A out on the new bill.
+    expect(await levelOf(v.a, shopId)).toBe(1);
     expect(await levelOf(v.a, webId)).toBe(7);
 
     const tooMany = await agent
       .post(`/api/admin/pos/sales/${orderNo}/returns`)
-      .send({ lines: [{ orderItemId: lineA.id, qty: 2 }], refundMethod: "CASH", unusedConfirmed: true });
+      .send({ lines: [{ orderItemId: lineA.id, qty: 2 }], damaged: true, reason: "Torn when bought" });
     expect(tooMany.status).toBe(409);
-    expect(await levelOf(v.a, shopId)).toBe(2);
+    expect(await levelOf(v.a, shopId)).toBe(1);
   });
 
   it("totals the day by payment method and saves the tally again", async () => {
     const day = await agent.get("/api/admin/pos/day").query({ locationId: shopId }).expect(200);
     expect(day.body.closed).toBeNull();
     expect(day.body.report).toMatchObject({
-      saleCount: 3,
-      grossSales: 225_000,
+      saleCount: 4,
+      grossSales: 275_000,
       discounts: 17_500,
-      netSales: 207_500,
-      cashSales: 95_000,
+      netSales: 257_500,
+      cashSales: 100_000,
       cardSales: 50_000,
       upiSales: 62_500,
       returnCount: 1,
       refunds: 45_000,
-      cashRefunds: 45_000,
-      cashInDrawer: 50_000,
+      // The return went to the exchange bill, so no cash left the drawer.
+      cashRefunds: 0,
+      exchangeCredit: 45_000,
+      cashInDrawer: 100_000,
     });
     await agent.post("/api/admin/pos/day/open").send({ locationId: shopId, openingFloat: 100_000 }).expect(201);
-    // Expected cash = float 1,000 + cash sales 950 - cash refunds 450 = 1,500. Counted: 2x500 + 4x100 + 5x20 + 0.50 coins.
-    const denominations = { "500": 2, "200": 0, "100": 4, "50": 0, "20": 5, "10": 0, coins: 50 };
+    // Expected cash = float 1,000 + cash sales 1,000 - cash refunds 0 = 2,000. Counted: 3x500 + 4x100 + 5x20 + 0.50 coins.
+    const denominations = { "500": 3, "200": 0, "100": 4, "50": 0, "20": 5, "10": 0, coins: 50 };
     const closed = await agent.post("/api/admin/pos/day/tally").send({ locationId: shopId, denominations, note: "pos test" }).expect(201);
     expect(closed.body.closed).toMatchObject({
-      netSales: 207_500,
+      netSales: 257_500,
       lastSavedByName: "POS Cashier",
       saveCount: 1,
       openingFloat: 100_000,
-      expectedCash: 150_000,
-      countedCash: 150_050,
+      expectedCash: 200_000,
+      countedCash: 200_050,
       variance: 50,
       denominations,
     });
@@ -346,23 +358,22 @@ describe("pos v2", () => {
     expect(ownerPos.approverId).toBeNull();
   });
 
-  it("takes back only unused items: damaged lines and an unticked confirmation are refused", async () => {
+  it("takes back only unused items: an unticked confirmation is refused", async () => {
     const sold = await sale({ lines: [{ variantId: v.b, qty: 2 }], payments: [{ method: "CASH", amount: 60_000 }] }).expect(201);
     const line = await receiptLine(sold.body.orderNo, "pos-test-b");
     const before = await levelOf(v.b, shopId);
-    const url = `/api/admin/pos/sales/${sold.body.orderNo}/returns`;
-    const damaged = await agent.post(url).send({ lines: [{ orderItemId: line.id, qty: 1, condition: "DAMAGED" }], refundMethod: "CASH", unusedConfirmed: true });
-    expect(damaged.status).toBe(400);
-    const unticked = await agent.post(url).send({ lines: [{ orderItemId: line.id, qty: 1 }], refundMethod: "CASH" });
+    const url = `/api/admin/pos/sales/${sold.body.orderNo}/exchange`;
+    const newBill = { locationId: shopId, lines: [{ variantId: v.b, qty: 2 }], payments: [] };
+    const unticked = await agent.post(url).send({ lines: [{ orderItemId: line.id, qty: 1 }], sale: newBill });
     expect(unticked.status).toBe(400);
     expect(await levelOf(v.b, shopId)).toBe(before);
     const res = await agent
       .post(url)
-      .send({ lines: [{ orderItemId: line.id, qty: 2, condition: "RESTOCK" }], refundMethod: "CASH", unusedConfirmed: true })
+      .send({ lines: [{ orderItemId: line.id, qty: 2 }], unusedConfirmed: true, sale: newBill })
       .expect(201);
-    expect(res.body.receipt.returns[0].refundAmount).toBe(60_000);
-    expect(await levelOf(v.b, shopId)).toBe(before + 2);
-    const items = await prisma.posReturnItem.findMany({ where: { return: { number: res.body.number } } });
+    expect(res.body).toMatchObject({ netPayable: 0, netRefund: 0 });
+    expect(await levelOf(v.b, shopId)).toBe(before);
+    const items = await prisma.posReturnItem.findMany({ where: { return: { number: res.body.returnNumber } } });
     expect(items.map((i) => [i.condition, i.qty])).toEqual([["RESTOCK", 2]]);
   });
 
@@ -374,7 +385,6 @@ describe("pos v2", () => {
       .post(`/api/admin/pos/sales/${sold.body.orderNo}/exchange`)
       .send({
         lines: [{ orderItemId: lineB.id, qty: 1 }],
-        refundMethod: "CASH",
         unusedConfirmed: true,
         sale: { locationId: shopId, lines: [{ variantId: v.a, qty: 1 }], payments: [{ method: "CASH", amount: 20_000 }] },
       })
@@ -389,8 +399,8 @@ describe("pos v2", () => {
       .post(`/api/admin/pos/sales/${up.body.orderNo}/exchange`)
       .send({
         lines: [{ orderItemId: lineA.id, qty: 1 }],
-        refundMethod: "CASH",
-        unusedConfirmed: true,
+        damaged: true,
+        reason: "Button missing when bought",
         sale: { locationId: shopId, lines: [{ variantId: v.b, qty: 1 }], payments: [] },
       })
       .expect(201);
@@ -411,8 +421,8 @@ describe("pos v2", () => {
     };
     const ret = (orderItemId: number, extra: Record<string, unknown> = {}) => ({
       lines: [{ orderItemId, qty: 1 }],
-      refundMethod: "CASH",
-      unusedConfirmed: true,
+      damaged: true,
+      reason: "Torn when bought",
       ...extra,
     });
 

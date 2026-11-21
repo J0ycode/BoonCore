@@ -1,5 +1,5 @@
 import { Button } from '@boon/ui'
-import type { PayMode, PayState, Settlement } from '../../lib/bill.ts'
+import { DAMAGED_REFUND_LABEL, type PayMode, type PayState, type Settlement } from '../../lib/bill.ts'
 import { formatPaise, parseRupees } from '../../lib/format.ts'
 import { fieldClass } from '../../lib/forms.ts'
 import { paymentMethods, type PaymentMethod } from '../../lib/pos.ts'
@@ -31,7 +31,7 @@ const quickClass = 'min-h-12 rounded-lg border border-line-strong bg-surface px-
 
 /**
  * Inline payment: Cash / UPI / Card / Split, amounts typed on the keyboard (Enter completes), quick-cash buttons and
- * the change due. In a return with nothing to pay it asks how the refund is paid instead.
+ * the change due. Returns are exchange only; a damaged-when-bought return with nothing to pay shows the cash refund.
  */
 export function PaymentPanel({
   due,
@@ -39,10 +39,6 @@ export function PaymentPanel({
   pay,
   onPay,
   settlement,
-  refundMethod,
-  onRefundMethod,
-  refundRef,
-  onRefundRef,
   blocker,
   completing,
   completeLabel,
@@ -53,10 +49,6 @@ export function PaymentPanel({
   pay: PayText
   onPay: (pay: PayText) => void
   settlement: Settlement
-  refundMethod: PaymentMethod
-  onRefundMethod: (m: PaymentMethod) => void
-  refundRef: string
-  onRefundRef: (ref: string) => void
   /** Why Complete is unavailable, shown next to it; null when ready. */
   blocker: string | null
   completing: boolean
@@ -178,32 +170,10 @@ export function PaymentPanel({
       )}
 
       {due === 0 && refund > 0 && (
-        <>
-          <div role="radiogroup" aria-label="Refund method" className="grid grid-cols-3 gap-1 rounded-lg bg-mist p-1">
-            {paymentMethods.map((m) => (
-              <button
-                key={m.value}
-                type="button"
-                role="radio"
-                aria-checked={refundMethod === m.value}
-                onClick={() => onRefundMethod(m.value)}
-                className={`min-h-11 rounded-md text-sm font-semibold ${refundMethod === m.value ? 'bg-surface shadow-card' : 'text-ink/70 hover:bg-surface/60'}`}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
-          {refundMethod !== 'CASH' && (
-            <label className="block text-sm">
-              <span className="mb-1 block font-medium">Refund reference (optional)</span>
-              <input value={refundRef} maxLength={80} onChange={(e) => onRefundRef(e.target.value)} className={`${fieldClass} h-11 w-full`} />
-            </label>
-          )}
-          <p aria-live="polite" className="flex items-baseline justify-between rounded-lg bg-mist px-3 py-2 text-sm font-medium">
-            <span>Pay back</span>
-            <span className="font-display text-4xl font-bold tabular-nums text-critical">{formatPaise(refund)}</span>
-          </p>
-        </>
+        <p aria-live="polite" className="flex items-baseline justify-between rounded-lg bg-mist px-3 py-2 text-sm font-medium">
+          <span>{DAMAGED_REFUND_LABEL}</span>
+          <span className="font-display text-4xl font-bold tabular-nums text-critical">{formatPaise(refund)}</span>
+        </p>
       )}
 
       {/* Stays at the bottom of the scrolling payment column on tablets and desktops, so Complete never scrolls away. */}
