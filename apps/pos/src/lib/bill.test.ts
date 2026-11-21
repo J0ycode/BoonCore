@@ -3,6 +3,7 @@ import {
   addHit,
   DAMAGED_REFUND_LABEL,
   billTotals,
+  maxCredits,
   emptyPay,
   exchangeRows,
   exchangeShortfall,
@@ -276,5 +277,18 @@ describe('settle', () => {
 
   it('needs no payment when an exchange covers the bill', () => {
     expect(settle(emptyPay(), 0)).toMatchObject({ payments: [], problem: null })
+  })
+})
+
+describe('Boon Credits at the till', () => {
+  it('allows credits only on Rs 2000+ bills, up to the balance and the bill', () => {
+    expect(maxCredits(50, 199_999)).toBe(0)
+    expect(maxCredits(50, 200_000)).toBe(50)
+    expect(maxCredits(1_000, 200_000)).toBe(400)
+  })
+
+  it('takes credits off before round-off', () => {
+    const lines: BillLine[] = [{ ...addHit([], hit({ price: 200_040, mrp: 200_040 })).lines[0] }]
+    expect(billTotals(lines, null, true, 2_000)).toMatchObject({ creditDiscount: 2_000, roundOff: -40, total: 198_000 })
   })
 })

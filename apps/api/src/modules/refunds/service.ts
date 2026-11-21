@@ -1,6 +1,8 @@
 import type { Prisma, RefundMethod, RefundTaskStatus } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
 import { HttpError } from "../../middleware/error.js";
+import { creditsEarnedFor } from "../credits/calc.js";
+import { reduceEarned, reverseOrderCredits } from "../credits/service.js";
 import { createNotification, notifyInBackground } from "../security/notify.js";
 
 type Db = Prisma.TransactionClient | typeof prisma;
@@ -86,6 +88,9 @@ export async function createManualRefund(input: { orderNo: string; amount: numbe
     if (left === 0) throw new HttpError(409, "Nothing left to refund on this order");
     if (input.amount > left) throw new HttpError(400, `At most ${rupees(left)} can still be refunded on this order`);
     const created = await createRefundTask(tx, { orderId: order.id, amount: input.amount, reason: input.reason, source: "RETURN", createdById: userId });
+    // Earned credits fall to what is still paid; a full refund also gives back the credits the order used.
+    if (left - input.amount === 0) await reverseOrderCredits(tx, order.id);
+    else await reduceEarned(tx, order.id, creditsEarnedFor(left - input.amount));
     return created!;
   });
   notifyRefundTask(task, userId);

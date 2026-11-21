@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useParams } from 'react-router'
 import { Card, EmptyState, ErrorState, LoadingState, Page, ResponsiveTable } from '@boon/ui'
-import { customersQueryKey, fetchCustomer } from '../../lib/customers.ts'
+import { customersQueryKey, fetchCustomer, type CreditLedger } from '../../lib/customers.ts'
 import { formatDateTime, formatPaise } from '../../lib/format.ts'
 import { errorMessage } from '../inventory/shared.tsx'
 import { OrderStatusBadge } from '../orders/shared.tsx'
@@ -19,7 +19,7 @@ export function CustomerDetailPage() {
       </Page>
     )
   }
-  const { customer, orders } = detail.data
+  const { customer, orders, credits } = detail.data
 
   return (
     <Page title={customer.name} subtitle={`Customer since ${formatDateTime(customer.createdAt)}`} backTo="/customers" backLabel="Back to customers">
@@ -67,6 +67,49 @@ export function CustomerDetailPage() {
           />
         )}
       </Card>
+      {credits && <CreditsCard credits={credits} />}
     </Page>
+  )
+}
+
+const ENTRY_LABELS: Record<CreditLedger['entries'][number]['type'], string> = {
+  EARN: 'Earned',
+  REDEEM: 'Used',
+  EXPIRE: 'Expired',
+  REVERSE: 'Reversed',
+}
+const orderLabel = (e: { orderNo: string | null; channel: 'ONLINE' | 'POS' | null }) =>
+  e.orderNo ?? (e.channel === 'POS' ? 'Shop bill' : e.channel === 'ONLINE' ? 'Online order' : '—')
+
+/** Boon Credits: one balance across shop and website, then every movement, newest first. */
+function CreditsCard({ credits }: { credits: CreditLedger }) {
+  return (
+    <Card title="Boon Credits" flush>
+      <p className="px-4 pt-3 text-sm">
+        Balance <span className="font-semibold">{credits.balance}</span> ({formatPaise(credits.balance * 500)})
+        {credits.nextExpiry && (
+          <span className="text-ink/60"> · {credits.nextExpiry.credits} expire {formatDateTime(credits.nextExpiry.at)}</span>
+        )}
+      </p>
+      {credits.entries.length === 0 ? (
+        <EmptyState heading="No Boon Credits yet" />
+      ) : (
+        <ResponsiveTable
+          label="Boon Credits ledger"
+          rows={credits.entries}
+          rowKey={(e) => e.id}
+          columns={[
+            { id: 'date', header: 'Date', cell: (e) => formatDateTime(e.createdAt) },
+            { id: 'type', header: 'Type', cell: (e) => ENTRY_LABELS[e.type] },
+            { id: 'order', header: 'Order', cell: (e) => orderLabel(e) },
+            { id: 'credits', header: 'Credits', numeric: true, cell: (e) => (e.credits > 0 ? `+${e.credits}` : String(e.credits)) },
+          ]}
+          card={{
+            primary: (e) => `${ENTRY_LABELS[e.type]} ${e.credits > 0 ? `+${e.credits}` : e.credits}`,
+            secondary: (e) => `${formatDateTime(e.createdAt)} · ${orderLabel(e)}`,
+          }}
+        />
+      )}
+    </Card>
   )
 }

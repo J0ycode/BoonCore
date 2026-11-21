@@ -103,6 +103,7 @@ export function SummaryPanel({
         {totals.itemSavings + totals.lineDiscounts + totals.billDiscount > 0 && (
           <Row label="Total discount" value={minus(totals.itemSavings + totals.lineDiscounts + totals.billDiscount)} tone="save" />
         )}
+        {totals.creditDiscount > 0 && <Row label="Boon Credits" value={minus(totals.creditDiscount)} tone="save" />}
         {totals.roundOff !== 0 && (
           <Row label="Round off" value={`${totals.roundOff > 0 ? '+' : '−'}${formatPaise(Math.abs(totals.roundOff))}`} tone="muted" />
         )}

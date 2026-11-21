@@ -48,9 +48,16 @@ export type Quote = {
   deliveryDays: { min: number; max: number }
   total: number
   coupon: Coupon | null
+  /** Boon Credits balance and how many this order could use (0 below Rs 2000). Missing from older servers. */
+  credits?: { balance: number; usable: number }
 }
 
-export type CheckoutBody = { addressId: number; couponCode?: string; giftWrap?: boolean; giftNote?: string }
+export type CheckoutBody = { addressId: number; couponCode?: string; giftWrap?: boolean; giftNote?: string; useCredits?: boolean }
+
+/** 1 Boon Credit = Rs 5 off; usable on orders of Rs 2000 or more. */
+export const CREDIT_VALUE = 500
+export const CREDIT_MIN_BILL = 200_000
+export type CreditSummary = { balance: number; nextExpiry: { credits: number; at: string } | null }
 export type CheckoutStarted = { orderNo: string; paymentSessionId: string; cashfreeEnv: 'sandbox' | 'production' }
 /** 409 body from quote/checkout when some lines no longer have enough stock. */
 export type StockProblem = { variantId: number; available: number }
@@ -75,6 +82,10 @@ export type OrderDetail = {
   giftWrap: boolean
   giftWrapFee: number
   giftNote: string | null
+  /** Boon Credits used (and the paise they took off) and earned by this order. Missing from older servers. */
+  creditsRedeemed?: number
+  creditDiscount?: number
+  creditsEarned?: number
   paidAt: string | null
   createdAt: string
   /** Pending payment and the stock hold has not run out: "Pay now" can reopen Cashfree. */
@@ -136,6 +147,9 @@ export const useOrders = (page: number) =>
       request<{ items: OrderSummary[]; total: number; page: number; pageCount: number }>('GET', `/orders?page=${page}`),
     placeholderData: keepPreviousData,
   })
+
+export const useCredits = () =>
+  useQuery({ queryKey: ['credits'], queryFn: () => request<CreditSummary>('GET', '/credits') })
 
 export const useOrder = (orderNo: string) =>
   useQuery({

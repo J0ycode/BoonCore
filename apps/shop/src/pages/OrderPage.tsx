@@ -6,8 +6,32 @@ import { PayNowButton } from '../components/PayNowButton.tsx'
 import { ResponsiveImage } from '../components/ResponsiveImage.tsx'
 import { ApiError, formatPrice } from '../lib/api.ts'
 import { SIZES } from '../lib/images.ts'
-import { formatDate, statusLabels, useOrder, useOrders } from '../lib/orders.ts'
+import { CREDIT_MIN_BILL, CREDIT_VALUE, formatDate, statusLabels, useCredits, useOrder, useOrders } from '../lib/orders.ts'
 import { useMe } from '../lib/shop.ts'
+
+/** Boon Credits balance and the soonest expiry, shown above the orders. */
+function BoonCredits() {
+  const credits = useCredits()
+  if (credits.isPending) return <p aria-busy className="mt-2 text-sm text-muted">Loading Boon Credits…</p>
+  if (credits.isError) return <p className="mt-2 text-sm text-muted">Could not load your Boon Credits.</p>
+  const { balance, nextExpiry } = credits.data
+  return (
+    <div className="mt-3 rounded-card border border-line p-4 text-sm">
+      <p>
+        <span className="font-semibold">Boon Credits: {balance}</span> (worth {formatPrice(balance * CREDIT_VALUE)})
+      </p>
+      {nextExpiry && (
+        <p className="mt-1 text-muted">
+          {nextExpiry.credits} {nextExpiry.credits === 1 ? 'credit expires' : 'credits expire'} on {formatDate(nextExpiry.at)}.
+        </p>
+      )}
+      <p className="mt-1 text-muted">
+        Earn 1 credit for every {formatPrice(50_000)} you spend, online or in our shops. Use them on orders of {formatPrice(CREDIT_MIN_BILL)} or
+        more; each credit is {formatPrice(CREDIT_VALUE)} off and lasts 6 months.
+      </p>
+    </div>
+  )
+}
 
 export function MyOrders() {
   const [page, setPage] = useState(1)
@@ -16,6 +40,7 @@ export function MyOrders() {
   return (
     <section id="orders" aria-labelledby="orders-title" className="mt-10 scroll-mt-40">
       <h2 id="orders-title" className="type-h3 text-xl">My orders</h2>
+      <BoonCredits />
       {orders.isPending ? (
         <p aria-busy className="mt-4 text-muted">Loading orders…</p>
       ) : orders.isError ? (
@@ -147,9 +172,16 @@ function OrderDetailView({ orderNo }: { orderNo: string }) {
                 <dd>{o.giftWrapFee === 0 ? 'Free' : formatPrice(o.giftWrapFee)}</dd>
               </>
             )}
+            {!!o.creditDiscount && (
+              <>
+                <dt>Boon Credits ({o.creditsRedeemed})</dt>
+                <dd className="text-leaf-700">−{formatPrice(o.creditDiscount)}</dd>
+              </>
+            )}
             <dt className="mt-2 font-semibold">Total</dt>
             <dd className="mt-2 font-semibold">{formatPrice(o.total)}</dd>
           </dl>
+          {!!o.creditsEarned && <p className="mt-2 text-sm text-muted">You earned {o.creditsEarned} Boon Credits on this order.</p>}
         </section>
         <div className="grid h-fit gap-8">
           <section aria-labelledby="ship-title">

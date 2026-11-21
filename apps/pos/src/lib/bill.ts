@@ -73,10 +73,18 @@ export type BillTotals = {
   billDiscount: number
   discountTooBig: boolean
   roundOff: number
+  /** Taken off by Boon Credits, before round-off. */
+  creditDiscount: number
   total: number
 }
 
-export function billTotals(lines: BillLine[], discount: BillDiscount, roundOff: boolean): BillTotals {
+/** Boon Credits: 1 credit = Rs 5 off, usable only on bills of Rs 2000 or more (after discounts, before credits). */
+export const CREDIT_VALUE = 500
+export const CREDIT_MIN_BILL = 200_000
+export const maxCredits = (balance: number, bill: number) =>
+  bill < CREDIT_MIN_BILL ? 0 : Math.max(0, Math.min(balance, Math.floor(bill / CREDIT_VALUE)))
+
+export function billTotals(lines: BillLine[], discount: BillDiscount, roundOff: boolean, creditDiscount = 0): BillTotals {
   const sum = (pick: (l: BillLine) => number) => lines.reduce((s, l) => s + pick(l), 0)
   const mrpTotal = sum((l) => l.mrp * l.qty)
   const priceTotal = sum((l) => l.price * l.qty)
@@ -85,7 +93,7 @@ export function billTotals(lines: BillLine[], discount: BillDiscount, roundOff: 
   const raw = billDiscountAmount(subtotal, discount)
   const discountTooBig = raw > subtotal
   const billDiscount = discountTooBig ? 0 : raw
-  const payable = subtotal - billDiscount
+  const payable = subtotal - billDiscount - creditDiscount
   const round = roundOffFor(payable, roundOff)
   return {
     itemCount: lines.length,
@@ -97,6 +105,7 @@ export function billTotals(lines: BillLine[], discount: BillDiscount, roundOff: 
     billDiscount,
     discountTooBig,
     roundOff: round,
+    creditDiscount,
     total: payable + round,
   }
 }
@@ -149,7 +158,8 @@ export function billDiscountShares(lines: ShareLine[], discount: number): Map<nu
 export function returnBreakdown(receipt: Receipt, picks: ReturnPick[]): ReturnBreakdown {
   const active = picks.filter((p) => p.qty > 0)
   if (active.length === 0) return NO_RETURN
-  const shares = billDiscountShares(receipt.items, receipt.discount)
+  // Credits used on the bill count as bill discount, as on the server.
+  const shares = billDiscountShares(receipt.items, receipt.discount + (receipt.creditDiscount ?? 0))
   const counted = new Map(receipt.items.map((i) => [i.id, i.returnedQty]))
   let value = 0
   let takenBack = 0
@@ -233,6 +243,7 @@ export function exchangeRows(
 export function receiptTotalRows(r: Receipt): ReceiptRow[] {
   const rows: ReceiptRow[] = [{ label: 'Subtotal', value: formatPaise(r.subtotal) }]
   if (r.discount > 0) rows.push({ label: 'Discount', value: `−${formatPaise(r.discount)}` })
+  if (r.creditDiscount) rows.push({ label: `Boon Credits (${r.creditsRedeemed})`, value: `−${formatPaise(r.creditDiscount)}` })
   if (r.roundOff !== 0) rows.push({ label: 'Round off', value: signed(r.roundOff) })
   if (r.exchangeCredit <= 0) return [...rows, { label: 'Total', value: formatPaise(r.total), strong: true }]
   const x = r.exchangeReturn

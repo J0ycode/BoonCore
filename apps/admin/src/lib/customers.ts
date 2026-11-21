@@ -26,4 +26,31 @@ export function fetchCustomers(filters: { q?: string; page: number }) {
   return request<CustomerPage>('GET', `/customers?${qs}`)
 }
 
-export const fetchCustomer = (id: number) => request<{ customer: WebsiteCustomer; orders: CustomerOrder[] }>('GET', `/customers/${id}`)
+/** Boon Credits: one balance across shop and website. Shop bill numbers come back null to the website admin. */
+export type CreditLedger = {
+  balance: number
+  nextExpiry: { credits: number; at: string } | null
+  lots: {
+    id: number
+    orderNo: string | null
+    channel: 'ONLINE' | 'POS'
+    earned: number
+    reversed: number
+    remaining: number
+    earnedAt: string
+    expiresAt: string
+    expired: boolean
+  }[]
+  entries: {
+    id: number
+    type: 'EARN' | 'REDEEM' | 'EXPIRE' | 'REVERSE'
+    credits: number
+    createdAt: string
+    lotId: number | null
+    orderNo: string | null
+    channel: 'ONLINE' | 'POS' | null
+  }[]
+}
+
+export const fetchCustomer = (id: number) =>
+  request<{ customer: WebsiteCustomer; orders: CustomerOrder[]; credits?: CreditLedger }>('GET', `/customers/${id}`)

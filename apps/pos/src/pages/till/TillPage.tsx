@@ -8,10 +8,12 @@ import { ApiError, fetchMe, meQueryKey, needsApproval } from '../../lib/api.ts'
 import {
   addHit,
   billTotals,
+  CREDIT_VALUE,
   DAMAGED_REFUND_LABEL,
   exchangeShortfall,
   exchangeSplit,
   MAX_QTY,
+  maxCredits,
   needsOwnerApproval,
   NO_RETURN,
   returnBreakdown,
@@ -48,7 +50,7 @@ import { OpeningFloat } from '../day/OpeningFloat.tsx'
 import { AssistedBy, readAssistedBy, saveAssistedBy, staffOptionsQuery } from './AssistedBy.tsx'
 import { BillGrid } from './BillGrid.tsx'
 import { CashDrawerDialog } from './CashDrawer.tsx'
-import { cleanPhone, CustomerBox, phoneValid } from './CustomerBox.tsx'
+import { cleanPhone, CustomerBox, phoneValid, useCustomer } from './CustomerBox.tsx'
 import {
   ApprovalDialog,
   CounterDialog,
@@ -111,6 +113,7 @@ export function TillPage() {
   const [discountText, setDiscountText] = useState(discountToText(initial?.discount ?? null))
   const [phone, setPhone] = useState(initial?.phone ?? '')
   const [customerName, setCustomerName] = useState(initial?.customerName ?? '')
+  const [creditsWanted, setCreditsWanted] = useState(0)
   const [term, setTerm] = useState('')
   const [pay, setPay] = useState(emptyPayText)
   const [held, setHeld] = useState(() => store.loadHeld())
@@ -165,7 +168,11 @@ export function TillPage() {
 
   const user = me.data
   const discount = parseDiscount(discountType, discountText)
-  const totals = billTotals(lines, discount.value, settings?.roundOff ?? true)
+  // Boon Credits: what the cashier asked for, held within what this customer and bill allow right now.
+  const lookedUp = useCustomer(phone).found
+  const beforeCredits = billTotals(lines, discount.value, settings?.roundOff ?? true)
+  const credits = returnMode ? 0 : Math.min(creditsWanted, maxCredits(lookedUp?.credits?.balance ?? 0, beforeCredits.subtotal - beforeCredits.billDiscount))
+  const totals = billTotals(lines, discount.value, settings?.roundOff ?? true, credits * CREDIT_VALUE)
   const returned = returnMode ? (returnReceipt.data ? returnBreakdown(returnReceipt.data, picks) : NO_RETURN) : null
   const split = exchangeSplit(totals.total, returned?.net ?? null)
   const due = split.due
@@ -187,6 +194,7 @@ export function TillPage() {
     setDiscountType('FLAT')
     setPhone('')
     setCustomerName('')
+    setCreditsWanted(0)
     setPay(emptyPayText())
     setPicks([])
     setReason('')
@@ -288,6 +296,7 @@ export function TillPage() {
     lines: lines.map((l) => ({ variantId: l.variantId, qty: l.qty, unitPrice: unitNet(l) })),
     discount: discount.value ?? undefined,
     customer: phoneValid(phone) ? { phone: cleanPhone(phone), name: customerName.trim() || undefined } : undefined,
+    credits: phoneValid(phone) && credits > 0 ? credits : undefined,
     payments: settlement.payments,
     cashTendered: settlement.cashTendered,
     approval,
@@ -558,7 +567,19 @@ export function TillPage() {
             </section>
           ) : (
             <>
-              <CustomerBox phone={phone} name={customerName} onPhone={setPhone} onName={setCustomerName} phoneRef={phoneRef} />
+              <CustomerBox
+                phone={phone}
+                name={customerName}
+                onPhone={(p) => {
+                  setPhone(p)
+                  setCreditsWanted(0)
+                }}
+                onName={setCustomerName}
+                phoneRef={phoneRef}
+                bill={returnMode ? 0 : beforeCredits.subtotal - beforeCredits.billDiscount}
+                credits={credits}
+                onCredits={setCreditsWanted}
+              />
               <AssistedBy value={assistedById ?? null} onChange={setAssistedBy} />
               <SummaryPanel
                 totals={totals}

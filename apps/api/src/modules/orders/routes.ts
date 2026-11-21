@@ -4,6 +4,8 @@ import { cashfreeConfig } from "../../lib/config.js";
 import { prisma } from "../../lib/prisma.js";
 import { limitByIp, RateLimiter } from "../../lib/rateLimit.js";
 import { HttpError } from "../../middleware/error.js";
+import { maxRedeemable } from "../credits/calc.js";
+import { creditSummary } from "../credits/service.js";
 import { quoteCart } from "./pricing.js";
 import { getMyOrder, getMyOrderStatus, listMyOrders, trackOrder } from "./queries.js";
 import { checkoutBody, orderNoParam, ordersQuery, trackBody } from "./schema.js";
@@ -22,13 +24,20 @@ ordersRouter.post("/checkout/quote", requireCustomer, async (req, res) => {
   const address = await prisma.address.findFirst({ where: { id: addressId, customerId: req.customerId }, select: { id: true } });
   if (!address) throw new HttpError(404, "Address not found");
   const { coupon, ...quote } = await quoteCart(prisma, req.customerId!, couponCode, giftWrap);
-  res.json({ ...quote, coupon: coupon && { code: coupon.code, type: coupon.type, value: coupon.value } });
+  const { balance } = await creditSummary(req.customerId!);
+  const credits = { balance, usable: maxRedeemable(balance, quote.total) };
+  res.json({ ...quote, coupon: coupon && { code: coupon.code, type: coupon.type, value: coupon.value }, credits });
 });
 
 ordersRouter.post("/checkout", requireCustomer, async (req, res) => {
   checkoutLimiter.consume(String(req.customerId));
-  const { addressId, couponCode, giftWrap, giftNote } = checkoutBody.parse(req.body);
-  res.status(201).json(await checkout(req.customerId!, addressId, couponCode, { giftWrap, giftNote }));
+  const { addressId, couponCode, giftWrap, giftNote, useCredits } = checkoutBody.parse(req.body);
+  res.status(201).json(await checkout(req.customerId!, addressId, couponCode, { giftWrap, giftNote }, { useCredits }));
+});
+
+/** Boon Credits balance and the soonest expiry, for the account page. */
+ordersRouter.get("/credits", requireCustomer, async (req, res) => {
+  res.json(await creditSummary(req.customerId!));
 });
 
 ordersRouter.get("/orders", requireCustomer, async (req, res) => {

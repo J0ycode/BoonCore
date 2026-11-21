@@ -83,6 +83,7 @@ export async function invoicePdf(orderNo: string): Promise<{ number: string; pdf
   if (order.discount > 0) totals.push([`Discount${order.couponCode ? ` (${order.couponCode})` : ""}`, `- ${amount(order.discount)}`]);
   totals.push(["Delivery", order.deliveryFee > 0 ? amount(order.deliveryFee) : "Free"]);
   if (order.giftWrap) totals.push(["Gift wrap", order.giftWrapFee > 0 ? amount(order.giftWrapFee) : "Free"]);
+  if (order.creditDiscount > 0) totals.push([`Boon Credits (${order.creditsRedeemed})`, `- ${amount(order.creditDiscount)}`]);
   for (const [label, value] of totals) {
     doc.text(label, cols.price - 80, y, { width: 150 });
     doc.text(value, cols.total, y, { width: right - cols.total, align: "right" });
