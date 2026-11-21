@@ -229,7 +229,7 @@ function Checkout({ me }: { me: Customer }) {
           {coupon ? (
             <p className="flex min-h-11 items-center justify-between rounded-xl border border-dashed border-leaf-700 bg-leaf-50 px-4 text-sm">
               <span>
-                <strong>{coupon}</strong> applied
+                <strong>{coupon}</strong> applied{quote.data?.coupon?.type === 'FREE_SHIPPING' && ': free delivery'}
               </span>
               <button type="button" onClick={removeCoupon} className="min-h-11 font-medium text-berry-700 underline underline-offset-4">
                 Remove<span className="sr-only"> coupon {coupon}</span>
@@ -290,8 +290,10 @@ function Checkout({ me }: { me: Customer }) {
                     <dd className="text-leaf-700">−{formatPrice(q.discount)}</dd>
                   </>
                 )}
-                <dt>Delivery</dt>
-                <dd>{q.deliveryFee === 0 ? 'Free' : formatPrice(q.deliveryFee)}</dd>
+                <dt>Delivery{q.coupon?.type === 'FREE_SHIPPING' && ` (${q.coupon.code})`}</dt>
+                <dd className={q.coupon?.type === 'FREE_SHIPPING' ? 'text-leaf-700' : undefined}>
+                  {q.deliveryFee === 0 ? 'Free' : formatPrice(q.deliveryFee)}
+                </dd>
                 {q.giftWrap && (
                   <>
                     <dt>Gift wrap</dt>

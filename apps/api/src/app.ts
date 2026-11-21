@@ -28,6 +28,7 @@ import { authRouter } from "./modules/auth/routes.js";
 import { catalogRouter } from "./modules/catalog/routes.js";
 import { publicSettingsRouter } from "./modules/credentials/routes.js";
 import { adminCmsRouter, cmsRouter } from "./modules/cms/routes.js";
+import { adminCouponsRouter } from "./modules/coupons/routes.js";
 import { metricsMiddleware } from "./modules/dev/metrics.js";
 import { rumRouter } from "./modules/dev/rum.js";
 import { adminDevRouter } from "./modules/dev/routes.js";
@@ -127,6 +128,7 @@ export function createApp() {
   app.use("/api/admin/fulfilment", requireStaff, requireRole(...access.catalog), fulfilmentRouter);
   app.use("/api/admin/settings", requireStaff, requireRole(...access.full), adminSettingsRouter);
   app.use("/api/admin/cms", requireStaff, requireRole(...access.full), adminCmsRouter);
+  app.use("/api/admin/coupons", requireStaff, requireRole(...access.full), adminCouponsRouter);
   app.use("/api/cms", cmsRouter);
   app.use("/api/admin/dashboard", requireStaff, requireRole(...access.full), adminDashboardRouter);
   app.use("/api/admin/ops", requireStaff, requireRole(...access.full), opsRouter);

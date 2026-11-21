@@ -19,7 +19,8 @@ export type Shipment = { courier: string; trackingNo: string | null; trackingUrl
 /** Refunds are paid by hand; the customer sees "being processed" until the owner marks them done. */
 export type RefundState = { status: 'PROCESSING' | 'REFUNDED'; amount: number; refundedAt: string | null }
 
-export type Coupon = { code: string; type: string; value: number }
+/** PERCENT value is whole percent, FLAT value is paise; FREE_SHIPPING takes nothing off the items and waives delivery. */
+export type Coupon = { code: string; type: 'PERCENT' | 'FLAT' | 'FREE_SHIPPING'; value: number }
 
 export type QuoteItem = {
   variantId: number

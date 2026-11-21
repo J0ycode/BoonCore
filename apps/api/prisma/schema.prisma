@@ -343,6 +343,8 @@ enum PaymentStatus {
 enum CouponType {
   PERCENT
   FLAT
+  /// No money off the items; the delivery fee is waived.
+  FREE_SHIPPING
 }
 
 /// orderNo is human readable, e.g. BB-2026-000123. Shipping fields are a snapshot of the address at checkout.
@@ -391,6 +393,7 @@ model Order {
 
   @@index([customerId, createdAt])
   @@index([status, reservedUntil])
+  @@index([couponId])
 }
 
 model OrderItem {
@@ -460,7 +463,7 @@ model ProcessedWebhook {
   @@unique([provider, eventKey])
 }
 
-/// Code is stored uppercase. PERCENT value is whole percent; FLAT value and limits are paise.
+/// Code is stored uppercase. PERCENT value is whole percent; FLAT value and limits are paise; FREE_SHIPPING value is 0.
 model Coupon {
   id               Int        @id @default(autoincrement())
   code             String     @unique
@@ -473,6 +476,12 @@ model Coupon {
   usageLimit       Int?
   /// Max orders per customer with this coupon (non-cancelled, non-expired). Null = unlimited.
   perCustomerLimit Int?
+  /// Minimum number of items (sum of quantities) in the cart. 0 = none. Used instead of minSubtotal, never both.
+  minQuantity      Int        @default(0)
+  /// Only for a customer with no earlier order (cancelled and expired orders do not count).
+  firstOrderOnly   Boolean    @default(false)
+  /// Staff-only note, never shown to customers.
+  note             String?
   usedCount        Int        @default(0)
   active           Boolean    @default(true)
   createdAt        DateTime   @default(now())
