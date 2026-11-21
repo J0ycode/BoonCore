@@ -7,7 +7,7 @@ import { loginIpLimiter } from "../admin/routes.js";
 import { changeStatus } from "../admin-orders/service.js";
 import { markOrderPaid, releaseOrder } from "../orders/service.js";
 import { creditExpiry, creditsEarnedFor, maxRedeemable, planRedeem } from "./calc.js";
-import { creditSummary, earnCredits, redeemCredits } from "./service.js";
+import { creditSummary, creditsOwed, earnCredits, redeemCredits } from "./service.js";
 
 // Integration tests against the dev database. Every row created here is prefixed credits- / CREDITS-TEST and removed
 // again. Bills come to whole rupees, so the round-off setting never changes the figures.
@@ -16,7 +16,7 @@ const username = "credits-owner";
 const password = "credits-correct-horse-battery";
 const SLUG = "credits-test-product";
 const SHOP_CODE = "CREDITS-TEST-SHOP";
-const PHONES = { a: "+919000000771", b: "+919000000772", c: "+919000000773", d: "+919000000774", e: "+919000000775" };
+const PHONES = { a: "+919000000771", b: "+919000000772", c: "+919000000773", d: "+919000000774", e: "+919000000775", f: "+919000000776", g: "+919000000777" };
 type Agent = ReturnType<typeof request.agent>;
 
 let agent: Agent;
@@ -201,6 +201,50 @@ describe("Boon Credits at the till", () => {
       .expect(409);
   });
 
+  it("a return claws back credits already spent from the customer's other lots, soonest-expiring first", async () => {
+    const phone = PHONES.f;
+    const older = (await sell(3, phone).expect(201)).body.orderNo; // Rs 1800: 3 credits
+    const first = (await sell(4, phone).expect(201)).body.orderNo; // Rs 2400: 4 credits
+    // Spend the first bill's 4 (made soonest to expire, so FIFO takes it first) on another bill.
+    await prisma.creditLot.update({ where: { orderId: (await lotOf(first)).orderId }, data: { expiresAt: new Date(Date.now() + 3_600_000) } });
+    await sell(4, phone, 4).expect(201); // earns 4 more
+    expect((await lotOf(first)).remaining).toBe(0);
+    const before = await balanceOf(phone); // 3 + 4
+    const receipt = await agent.get(`/api/admin/pos/sales/${first}/receipt`).expect(200);
+    const ret = await agent
+      .post(`/api/admin/pos/sales/${first}/returns`)
+      .send({ lines: [{ orderItemId: receipt.body.items[0].id, qty: 4 }], damaged: true, reason: "Torn seam when bought" })
+      .expect(201);
+    expect(ret.body.receipt.returns[0].refundAmount).toBe(240_000);
+    expect(await lotOf(first)).toMatchObject({ earned: 4, reversed: 4, remaining: 0 });
+    // The older lot expires sooner than the spending bill's lot, so it pays the 4 first: 3 from it, 1 from the other.
+    expect((await lotOf(older)).remaining).toBe(0);
+    expect(await balanceOf(phone)).toBe(before - 4);
+  });
+
+  it("what other lots cannot cover is owed and paid off first from later credits, never a negative balance", async () => {
+    const phone = PHONES.g;
+    const first = (await sell(4, phone).expect(201)).body.orderNo; // 4 credits
+    await sell(4, phone, 4).expect(201); // spends them, earns 4 (Rs 2380)
+    const spender = await lotOf((await prisma.order.findFirstOrThrow({ where: { customer: { phone }, creditsRedeemed: 4 } })).orderNo);
+    // Spend the second bill's 4 as well, so nothing is left anywhere.
+    await prisma.creditLot.update({ where: { id: spender.id }, data: { remaining: 0 } });
+    await prisma.creditEntry.create({ data: { customerId: spender.customerId, type: "REDEEM", credits: -4, lotId: spender.id } });
+    expect(await balanceOf(phone)).toBe(0);
+    const receipt = await agent.get(`/api/admin/pos/sales/${first}/receipt`).expect(200);
+    await agent
+      .post(`/api/admin/pos/sales/${first}/returns`)
+      .send({ lines: [{ orderItemId: receipt.body.items[0].id, qty: 4 }], damaged: true, reason: "Torn seam when bought" })
+      .expect(201);
+    expect(await balanceOf(phone)).toBe(0);
+    expect(await creditsOwed(prisma, spender.customerId)).toBe(4);
+    // The next bill earns 6 (Rs 3000): 4 pay off what is owed, 2 are left to spend.
+    const next = (await sell(5, phone).expect(201)).body.orderNo;
+    expect(await lotOf(next)).toMatchObject({ earned: 6, remaining: 2 });
+    expect(await creditsOwed(prisma, spender.customerId)).toBe(0);
+    expect(await balanceOf(phone)).toBe(2);
+  });
+
   it("two bills spending the same credits at once: only one goes through", async () => {
     await sell(10, PHONES.d).expect(201); // 12 credits
     const [one, two] = await Promise.all([sell(4, PHONES.d, 10), sell(4, PHONES.d, 10)]);
@@ -248,7 +292,7 @@ describe("Boon Credits on website orders", () => {
     expect(await balanceOf(PHONES.d)).toBe(before);
   });
 
-  it("earns when paid; cancelling restores what it used and takes back what is left of what it earned", async () => {
+  it("earns when paid; cancelling restores what it used and takes back all it earned, spent or not", async () => {
     const before = await balanceOf(PHONES.d);
     const order = await onlineOrder(PHONES.d, 250_000, 2);
     expect(await prisma.$transaction((tx) => markOrderPaid(tx, order.orderNo, 250_000, null))).toBe("paid");
@@ -263,12 +307,13 @@ describe("Boon Credits on website orders", () => {
 
     await changeStatus(order.orderNo, { status: "CANCELLED", reason: "credits test" }, ownerId);
     expect(await prisma.creditLot.findUniqueOrThrow({ where: { id: lot.id } })).toMatchObject({ reversed: 5, remaining: 0 });
-    // Back: the 2 it used. Gone: the 1 still left of its 5 (the other 4 were already spent and are let go).
-    expect(await balanceOf(PHONES.d)).toBe(before);
+    // Back: the 2 it used. Gone: all 5 it earned, the 1 still on its lot and the 4 already spent, clawed back from
+    // the customer's other lots.
+    expect(await balanceOf(PHONES.d)).toBe(before - 4);
     expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).creditsEarned).toBe(0);
-    // The spending order is released too: its 4 came from the cancelled order's lot, so they do not come back.
+    // The spending order is released too: its 4 were already clawed back, so they come back to the lot they left.
     await releaseOrder(spender.id, "CANCELLED");
-    expect(await prisma.creditLot.findUniqueOrThrow({ where: { id: lot.id } })).toMatchObject({ remaining: 0 });
+    expect(await prisma.creditLot.findUniqueOrThrow({ where: { id: lot.id } })).toMatchObject({ remaining: 4 });
     expect(await balanceOf(PHONES.d)).toBe(before);
   });
 });

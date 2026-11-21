@@ -10,6 +10,31 @@ const spendable = (customerId: number, now: Date) =>
   ({ customerId, remaining: { gt: 0 }, expiresAt: { gt: now } }) satisfies Prisma.CreditLotWhereInput;
 const fifo = [{ expiresAt: "asc" }, { id: "asc" }] satisfies Prisma.CreditLotOrderByWithRelationInput[];
 
+/**
+ * Credits a customer owes: earned credits a return or refund took back after they were spent, which no other lot
+ * could cover. They are REVERSE entries with no lot (- owed, + paid off), never shown as a negative balance.
+ */
+export async function creditsOwed(db: Db, customerId: number) {
+  const debt = await db.creditEntry.aggregate({ where: { customerId, type: "REVERSE", lotId: null }, _sum: { credits: true } });
+  return Math.max(0, -(debt._sum.credits ?? 0));
+}
+
+/** Pays what the customer owes out of `lotId` first (new earnings, credits given back). Call with the lots locked. */
+async function payOwed(tx: Tx, customerId: number, lotId: number, now: Date) {
+  const owed = await creditsOwed(tx, customerId);
+  if (owed === 0) return;
+  const lot = await tx.creditLot.findUniqueOrThrow({ where: { id: lotId } });
+  const pay = lot.expiresAt > now ? Math.min(owed, lot.remaining) : 0;
+  if (pay === 0) return;
+  await tx.creditLot.update({ where: { id: lotId }, data: { remaining: { decrement: pay } } });
+  await tx.creditEntry.createMany({
+    data: [
+      { customerId, type: "REVERSE" as const, credits: -pay, orderId: null, lotId },
+      { customerId, type: "REVERSE" as const, credits: pay, orderId: null, lotId: null },
+    ],
+  });
+}
+
 /** Balance (unexpired credits left) and the soonest expiring lot. Expired lots simply stop counting. */
 export async function creditSummary(customerId: number, db: Db = prisma, now = new Date()) {
   const lots = await db.creditLot.findMany({
@@ -54,37 +79,53 @@ export async function earnCredits(tx: Tx, orderId: number, now = new Date()) {
   if (order.creditLot) return 0;
   const credits = creditsEarnedFor(order.total);
   if (credits === 0) return 0;
+  await lockedBalance(tx, order.customerId, now);
   const lot = await tx.creditLot.create({
     data: { customerId: order.customerId, orderId, earned: credits, remaining: credits, earnedAt: now, expiresAt: creditExpiry(now) },
   });
   await tx.creditEntry.create({ data: { customerId: order.customerId, type: "EARN", credits, orderId, lotId: lot.id } });
+  await payOwed(tx, order.customerId, lot.id, now);
   await tx.order.update({ where: { id: orderId }, data: { creditsEarned: credits } });
   return credits;
 }
 
 /**
- * Lowers what an order earned to `target` (returns, refunds, cancellation). Credits already spent cannot be taken
- * back, so only what is left on the lot is removed and the rest is let go. Never raises it again.
+ * Lowers what an order earned to `target` (returns, refunds, cancellation). Never raises it again. What is left on the
+ * order's own lot goes first; credits already spent from it are taken from the customer's other unexpired lots,
+ * soonest-expiring first, and anything still short is owed and paid off first from later credits.
  */
 export async function reduceEarned(tx: Tx, orderId: number, target: number, now = new Date()) {
-  const found = await tx.creditLot.findUnique({ where: { orderId }, select: { id: true } });
+  const found = await tx.creditLot.findUnique({ where: { orderId }, select: { id: true, customerId: true } });
   if (!found) return;
-  await tx.$queryRaw`SELECT "id" FROM "CreditLot" WHERE "id" = ${found.id} FOR UPDATE`;
+  await lockedBalance(tx, found.customerId, now);
   const lot = await tx.creditLot.findUniqueOrThrow({ where: { id: found.id } });
   const net = lot.earned - lot.reversed;
   const delta = net - Math.max(0, target);
   if (delta <= 0) return;
-  // An expired lot no longer counts, so nothing real is taken from it.
+  // An expired lot no longer counts, so nothing real is taken from it; only credits spent from it are clawed back.
   const take = lot.expiresAt > now ? Math.min(delta, lot.remaining) : 0;
+  let short = Math.max(0, delta - lot.remaining);
   await tx.creditLot.update({ where: { id: lot.id }, data: { reversed: { increment: delta }, remaining: { decrement: take } } });
   if (take > 0) await tx.creditEntry.create({ data: { customerId: lot.customerId, type: "REVERSE", credits: -take, orderId, lotId: lot.id } });
+  if (short > 0) {
+    const others = await tx.creditLot.findMany({ where: { ...spendable(lot.customerId, now), id: { not: lot.id } }, orderBy: fifo });
+    for (const other of others) {
+      if (short === 0) break;
+      const claw = Math.min(short, other.remaining);
+      await tx.creditLot.update({ where: { id: other.id }, data: { remaining: { decrement: claw } } });
+      await tx.creditEntry.create({ data: { customerId: lot.customerId, type: "REVERSE", credits: -claw, orderId, lotId: other.id } });
+      short -= claw;
+    }
+    if (short > 0) await tx.creditEntry.create({ data: { customerId: lot.customerId, type: "REVERSE", credits: -short, orderId, lotId: null } });
+  }
   await tx.order.update({ where: { id: orderId }, data: { creditsEarned: net - delta } });
 }
 
 /** Gives back what an order redeemed, to the lots it came from. Idempotent: a second call finds nothing still owed. */
 export async function restoreRedeemed(tx: Tx, orderId: number) {
   const moves = await tx.creditEntry.findMany({
-    where: { orderId, type: { in: ["REDEEM", "REVERSE"] }, lot: { orderId: { not: orderId } } },
+    // Spends and earlier give-backs only: credits this order clawed back from other lots are not given back here.
+    where: { orderId, lot: { orderId: { not: orderId } }, OR: [{ type: "REDEEM" }, { type: "REVERSE", credits: { gt: 0 } }] },
     select: { customerId: true, lotId: true, credits: true },
   });
   const owed = new Map<number, { customerId: number; credits: number }>();
@@ -98,20 +139,22 @@ export async function restoreRedeemed(tx: Tx, orderId: number) {
     if (credits <= 0) continue;
     await tx.$queryRaw`SELECT "id" FROM "CreditLot" WHERE "id" = ${lotId} FOR UPDATE`;
     const lot = await tx.creditLot.findUniqueOrThrow({ where: { id: lotId } });
-    // Spends of this lot by other bills still outstanding once these come back. A lot whose own order took back
-    // earned credits (return, refund) may hold no more than earned - reversed - those spends, so credits that were
-    // let go while spent do not reappear here.
-    const others = await tx.creditEntry.aggregate({
-      where: { lotId, OR: [{ orderId: null }, { orderId: { not: lot.orderId } }] },
-      _sum: { credits: true },
-    });
+    // Spends of this lot by other bills still outstanding once these come back. A lot may hold no more than it
+    // earned, less what its own order took back from it and those spends. Credits its order took back while they
+    // were spent were clawed from other lots or owed instead, so they do come back here.
+    const [others, own] = await Promise.all([
+      tx.creditEntry.aggregate({ where: { lotId, OR: [{ orderId: null }, { orderId: { not: lot.orderId } }] }, _sum: { credits: true } }),
+      tx.creditEntry.aggregate({ where: { lotId, orderId: lot.orderId, type: "REVERSE" }, _sum: { credits: true } }),
+    ]);
     const spentAfter = -(others._sum.credits ?? 0) - credits;
-    const remaining = Math.max(lot.remaining, Math.min(lot.remaining + credits, lot.earned - lot.reversed - spentAfter));
+    const ownTaken = -(own._sum.credits ?? 0);
+    const remaining = Math.max(lot.remaining, Math.min(lot.remaining + credits, lot.earned - ownTaken - spentAfter));
     await tx.creditLot.update({ where: { id: lotId }, data: { remaining } });
     await tx.creditEntry.create({ data: { customerId, type: "REVERSE", credits, orderId, lotId } });
     const kept = credits - (remaining - lot.remaining);
     // The part that cannot come back is booked against the lot's own order, as the take-back it could not make before.
     if (kept > 0) await tx.creditEntry.create({ data: { customerId, type: "REVERSE", credits: -kept, orderId: lot.orderId, lotId } });
+    await payOwed(tx, customerId, lotId, new Date());
   }
 }
 
