@@ -58,8 +58,11 @@ export async function getScopedCustomer(scope: CustomerScope, id: number) {
   ]);
   return {
     customer: { ...customer, ...(stats.get(id) ?? noStats) },
-    /** Boon Credits are one balance across shop and website, so the whole ledger shows in either scope. */
-    credits: await creditLedger(id, scope.kind === "website" ? "ONLINE" : "POS"),
+    /**
+     * Boon Credits are one balance across shop and website, so every entry shows in either scope; order numbers and
+     * lots only for the scope's own orders.
+     */
+    credits: await creditLedger(id, scopedOrders(scope)),
     orders: orders.map(({ _count, posSale, ...o }) => ({ ...o, shop: posSale?.location.name ?? null, itemCount: _count.items })),
   };
 }

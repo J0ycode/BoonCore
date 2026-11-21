@@ -1,4 +1,4 @@
-import type { OrderChannel, Prisma } from "../../generated/prisma/client.js";
+import type { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
 import { HttpError } from "../../middleware/error.js";
 import { creditExpiry, creditsEarnedFor, planRedeem } from "./calc.js";
@@ -165,10 +165,11 @@ export async function reverseOrderCredits(tx: Tx, orderId: number, now = new Dat
 }
 
 /**
- * Admin: balance, lots and the latest ledger entries. `channel` limits which order numbers are shown (the website admin
- * never sees shop bill numbers); other orders still count and show with a null orderNo.
+ * Admin: balance, lots and the latest ledger entries. `visibleOrders` is the viewer's order scope (scopedOrders): an
+ * entry shows its order number and lot only for an order inside it, and lots of other orders are left out. Every
+ * credit still counts, so the balance is the customer's whole balance. Null shows everything.
  */
-export async function creditLedger(customerId: number, channel: OrderChannel | null = null, now = new Date()) {
+export async function creditLedger(customerId: number, visibleOrders: Prisma.OrderWhereInput | null = null, now = new Date()) {
   const [summary, lots, entries] = await Promise.all([
     creditSummary(customerId, prisma, now),
     prisma.creditLot.findMany({
@@ -177,6 +178,7 @@ export async function creditLedger(customerId: number, channel: OrderChannel | n
       take: 50,
       select: {
         id: true,
+        orderId: true,
         earned: true,
         reversed: true,
         remaining: true,
@@ -189,14 +191,21 @@ export async function creditLedger(customerId: number, channel: OrderChannel | n
       where: { customerId },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 100,
-      select: { id: true, type: true, credits: true, createdAt: true, lotId: true, order: { select: { orderNo: true, channel: true } } },
+      select: { id: true, type: true, credits: true, createdAt: true, lotId: true, orderId: true, order: { select: { orderNo: true, channel: true } } },
     }),
   ]);
-  const shown = (order: { orderNo: string; channel: OrderChannel } | null) =>
-    order && (channel === null || order.channel === channel) ? order.orderNo : null;
+  const orderIds = [...new Set([...lots.map((l) => l.orderId), ...entries.flatMap((e) => (e.orderId === null ? [] : [e.orderId]))])];
+  const visible = visibleOrders
+    ? new Set((await prisma.order.findMany({ where: { AND: [visibleOrders, { id: { in: orderIds } }] }, select: { id: true } })).map((o) => o.id))
+    : new Set(orderIds);
   return {
     ...summary,
-    lots: lots.map(({ order, ...l }) => ({ ...l, orderNo: shown(order), channel: order.channel, expired: l.expiresAt <= now })),
-    entries: entries.map(({ order, ...e }) => ({ ...e, orderNo: shown(order), channel: order?.channel ?? null })),
+    lots: lots
+      .filter((l) => visible.has(l.orderId))
+      .map(({ order, orderId: _orderId, ...l }) => ({ ...l, orderNo: order.orderNo, channel: order.channel, expired: l.expiresAt <= now })),
+    entries: entries.map(({ order, orderId, lotId, ...e }) => {
+      const shown = orderId !== null && visible.has(orderId);
+      return { ...e, lotId: shown ? lotId : null, orderNo: shown ? (order?.orderNo ?? null) : null, channel: order?.channel ?? null };
+    }),
   };
 }

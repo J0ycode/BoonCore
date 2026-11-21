@@ -6,6 +6,7 @@ import { prisma } from "../../lib/prisma.js";
 import { cleanupTestCustomers, loginCustomer, testPhone } from "../../test/helpers.js";
 import { loginIpLimiter } from "../admin/routes.js";
 import { WALK_IN_PHONE } from "../pos/service.js";
+import { getScopedCustomer } from "./service.js";
 
 const app = createApp();
 const GROUP = 5;
@@ -142,5 +143,38 @@ describe("customers scoped by channel", () => {
       expect(listed(res.body)).not.toContain(ids.walkIn);
     }
     await agent.get(`/api/admin/pos/customers/${ids.walkIn}`).expect(404);
+  });
+});
+
+describe("Boon Credits ledger by scope", () => {
+  it("shows order numbers and lots only for the scope's own orders, with the whole balance", async () => {
+    const id = await customer(9, "credits-scope");
+    const since = new Date(Date.now() - 86_400_000);
+    const online = await order(id, "ONLINE", 100_000);
+    const atA = await order(id, "POS", 100_000, shops.a);
+    const atB = await order(id, "POS", 100_000, shops.b);
+    const oldA = await order(id, "POS", 100_000, shops.a);
+    await prisma.order.update({ where: { id: oldA.id }, data: { createdAt: new Date(since.getTime() - 86_400_000) } });
+    const expiresAt = new Date(Date.now() + 30 * 86_400_000);
+    for (const o of [online, atA, atB, oldA]) {
+      const lot = await prisma.creditLot.create({ data: { customerId: id, orderId: o.id, earned: 2, remaining: 2, earnedAt: new Date(), expiresAt } });
+      await prisma.creditEntry.create({ data: { customerId: id, type: "EARN", credits: 2, orderId: o.id, lotId: lot.id } });
+    }
+
+    const shop = (await getScopedCustomer({ kind: "shop", locationIds: [shops.a], since }, id)).credits;
+    expect(shop.balance).toBe(8);
+    expect(shop.lots.map((l) => l.orderNo)).toEqual([atA.orderNo]);
+    const byOrder = (no: string | null) => shop.entries.filter((e) => e.orderNo === no);
+    expect(byOrder(atA.orderNo)).toEqual([expect.objectContaining({ credits: 2, lotId: expect.any(Number) })]);
+    // Online, the other shop and the bill from before `since`: shown, but with no order number or lot.
+    const hidden = byOrder(null);
+    expect(hidden).toHaveLength(3);
+    expect(hidden.every((e) => e.lotId === null)).toBe(true);
+    expect(hidden.map((e) => e.channel).sort()).toEqual(["ONLINE", "POS", "POS"]);
+
+    const web = (await getScopedCustomer({ kind: "website" }, id)).credits;
+    expect(web.balance).toBe(8);
+    expect(web.lots.map((l) => l.orderNo)).toEqual([online.orderNo]);
+    expect(web.entries.filter((e) => e.orderNo !== null).map((e) => e.orderNo)).toEqual([online.orderNo]);
   });
 });

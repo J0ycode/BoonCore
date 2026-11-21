@@ -79,7 +79,7 @@ const ENTRY_LABELS: Record<CreditLedger['entries'][number]['type'], string> = {
   REVERSE: 'Reversed',
 }
 const orderLabel = (e: { orderNo: string | null; channel: 'ONLINE' | 'POS' | null }) =>
-  e.orderNo ?? (e.channel === 'POS' ? 'Shop bill' : e.channel === 'ONLINE' ? 'Online order' : '—')
+  e.orderNo ?? (e.channel === 'POS' ? 'Other shop bill' : e.channel === 'ONLINE' ? 'Other order' : '—')
 
 /** Boon Credits: one balance across shop and website, then every movement, newest first. */
 function CreditsCard({ credits }: { credits: CreditLedger }) {
