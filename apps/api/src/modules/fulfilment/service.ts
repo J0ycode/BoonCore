@@ -2,6 +2,7 @@ import PDFDocument from "pdfkit";
 import type { OrderStatus } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
 import { HttpError } from "../../middleware/error.js";
+import { setting } from "../../lib/serviceSettings.js";
 import { getShopSettings } from "../admin-settings/service.js";
 
 /** Website orders the store packs and ships: PAID (to pack) and PACKED (to ship). */
@@ -97,7 +98,11 @@ export async function packingSlipPdf(orderNo: string): Promise<Buffer> {
   const left = 50;
   const right = doc.page.width - 50;
   doc.font("Helvetica-Bold").fontSize(20).text(shop.shopName, left, 50);
-  if (shop.phone) doc.font("Helvetica").fontSize(10).text(`Phone: ${shop.phone}`);
+  // Our return address, so the courier can send an undelivered parcel back.
+  const from = setting("brand.address")?.trim();
+  doc.font("Helvetica").fontSize(10);
+  if (from) doc.text(from, left, doc.y, { width: 280 });
+  if (shop.phone) doc.text(`Phone: ${shop.phone}`);
   doc.font("Helvetica-Bold").fontSize(14).text("PACKING SLIP", left, 50, { align: "right" });
   doc.font("Helvetica").fontSize(10);
   doc.text(`Order no: ${order.orderNo}`, { align: "right" });

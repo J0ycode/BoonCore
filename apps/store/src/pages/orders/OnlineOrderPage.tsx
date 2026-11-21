@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { useParams } from 'react-router'
-import { Badge, Banner, Button, CameraScanButton, Card, CardSection, ErrorState, Field, Input, LoadingState, Page, Sheet, badgesKey } from '@boon/ui'
+import { Badge, Banner, Button, CameraScanButton, Card, CardSection, ErrorState, Field, Icon, Input, LoadingState, Page, Sheet, badgesKey, buttonClass } from '@boon/ui'
 import {
   allPicked,
   applyScan,
@@ -183,7 +183,8 @@ function PickList({ order }: { order: PickOrder }) {
         {order.status === 'PACKED' && (
           <Button variant="primary" onClick={() => setShipping(true)}>Add courier and ship</Button>
         )}
-        <a href={packingSlipUrl(order.orderNo)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center px-3 text-sm font-medium underline">
+        <a href={packingSlipUrl(order.orderNo)} target="_blank" rel="noopener noreferrer" className={buttonClass('secondary')}>
+          <Icon name="receipt" className="size-4" />
           Print packing slip<span className="sr-only"> (opens a PDF)</span>
         </a>
       </div>
