@@ -2,6 +2,7 @@ import type { z } from "zod";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
 import { HttpError } from "../../middleware/error.js";
+import { creditLedger } from "../credits/service.js";
 import { SOLD_STATUSES } from "../ops/customers.js";
 import type { scopedListQuery } from "./schema.js";
 import { customerInScope, customerSearch, scopedOrders, type CustomerScope } from "./scope.js";
@@ -57,6 +58,8 @@ export async function getScopedCustomer(scope: CustomerScope, id: number) {
   ]);
   return {
     customer: { ...customer, ...(stats.get(id) ?? noStats) },
+    /** Boon Credits are one balance across shop and website, so the whole ledger shows in either scope. */
+    credits: await creditLedger(id, scope.kind === "website" ? "ONLINE" : "POS"),
     orders: orders.map(({ _count, posSale, ...o }) => ({ ...o, shop: posSale?.location.name ?? null, itemCount: _count.items })),
   };
 }

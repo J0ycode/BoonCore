@@ -12,6 +12,8 @@ export const checkoutBody = z.object({
   addressId: z.number().int().positive(),
   couponCode,
   giftWrap: z.boolean().default(false),
+  /** Spend as many Boon Credits as the order allows. The server works out how many. */
+  useCredits: z.boolean().default(false),
   /** Printed on the packing slip; only kept when gift wrap is chosen. */
   giftNote: z
     .string()

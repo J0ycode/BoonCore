@@ -5,6 +5,7 @@ import {
   billDiscountGiven,
   billTotals,
   discountLeft,
+  maxCredits,
   emptyPay,
   exchangeRows,
   exchangeShortfall,
@@ -165,6 +166,14 @@ describe('discountLeft', () => {
   it('never goes below zero', () => {
     const over = { ...receipt, returns: [{ refundAmount: 0, discountTakenBack: 5_000 }] } as unknown as Receipt
     expect(discountLeft(over)).toBe(0)
+  })
+
+  it('counts Boon Credits used on the bill as discount given, as the API does', () => {
+    const withCredits = { ...receipt, creditDiscount: 2_500, total: 33_500 } as unknown as Receipt
+    expect(billDiscountGiven(withCredits)).toBe(6_500)
+    expect(discountLeft(withCredits)).toBe(6_500)
+    const net = returnBreakdown(withCredits, [{ orderItemId: 1, qty: 4, condition: 'RESTOCK' }], 6_500)
+    expect(net).toMatchObject({ value: 40_000, takenBack: 6_500, roundOff: 0, net: 33_500 })
   })
 })
 
@@ -336,5 +345,18 @@ describe('settle', () => {
 
   it('needs no payment when an exchange covers the bill', () => {
     expect(settle(emptyPay(), 0)).toMatchObject({ payments: [], problem: null })
+  })
+})
+
+describe('Boon Credits at the till', () => {
+  it('allows credits only on Rs 2000+ bills, up to the balance and the bill', () => {
+    expect(maxCredits(50, 199_999)).toBe(0)
+    expect(maxCredits(50, 200_000)).toBe(50)
+    expect(maxCredits(1_000, 200_000)).toBe(400)
+  })
+
+  it('takes credits off before round-off', () => {
+    const lines: BillLine[] = [{ ...addHit([], hit({ price: 200_040, mrp: 200_040 })).lines[0] }]
+    expect(billTotals(lines, null, true, 2_000)).toMatchObject({ creditDiscount: 2_000, roundOff: -40, total: 198_000 })
   })
 })

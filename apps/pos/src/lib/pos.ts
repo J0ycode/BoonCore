@@ -33,6 +33,8 @@ export type Customer = {
   lastVisit: { at: string; shop: string } | null
   totalSpend: number
   recent: { orderNo: string; createdAt: string; total: number; channel: string }[]
+  /** Boon Credits balance and the soonest expiry. Missing from older servers. */
+  credits?: { balance: number; nextExpiry: { credits: number; at: string } | null }
 }
 
 export type Approval = { username: string; password: string }
@@ -42,6 +44,8 @@ export type SaleInput = {
   lines: { variantId: number; qty: number; unitPrice?: number }[]
   discount?: { type: 'FLAT' | 'PERCENT'; value: number }
   customer?: { phone: string; name?: string }
+  /** Boon Credits to spend; the API checks the balance and the Rs 2000 minimum. */
+  credits?: number
   payments: { method: PaymentMethod; amount: number; reference?: string }[]
   cashTendered?: number
   approval?: Approval
@@ -78,6 +82,11 @@ export type Receipt = {
   roundOff: number
   total: number
   exchangeCredit: number
+  /** Boon Credits used (and the paise they took off), earned by this bill, and the customer's balance now. */
+  creditsRedeemed?: number
+  creditDiscount?: number
+  creditsEarned?: number
+  creditBalance?: number | null
   exchangedFrom: string | null
   /** Exchange bills: the return applied to this bill. netReturn is what was paid for the returned units. */
   exchangeReturn: {

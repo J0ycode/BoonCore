@@ -7,6 +7,8 @@ import { RateLimiter } from "../../lib/rateLimit.js";
 import { nextNumber } from "../../lib/sequence.js";
 import { applyStockChange } from "../../lib/stock.js";
 import { HttpError } from "../../middleware/error.js";
+import { CREDIT_VALUE, creditsEarnedFor, maxRedeemable } from "../credits/calc.js";
+import { creditSummary, earnCredits, lockedBalance, redeemCredits, reduceEarned } from "../credits/service.js";
 import { dayCash, expectedCashFor, openingSuggestion } from "./cash.js";
 import type { Approval, Denominations, ExchangeBody, OpenBody, ReturnBody, SaleBody, SalesQuery, SettingsBody } from "./schema.js";
 
@@ -278,6 +280,8 @@ export async function findCustomer(phone: string, billsSince?: Date) {
     /** Everything paid, shop and website, less refunds on returns. */
     totalSpend: (spend._sum.total ?? 0) - (refunds._sum.refundAmount ?? 0),
     recent,
+    /** Boon Credits balance and the soonest expiry. */
+    credits: await creditSummary(customer.id),
   };
 }
 
@@ -345,7 +349,19 @@ async function saleInTx(
     );
   }
 
-  const payable = subtotal - discount;
+  // Boon Credits: only for a real customer, on a bill of Rs 2000+ (after discounts, before credits), checked against
+  // the locked balance. They come off before round-off, and credits are then earned on what is left to pay.
+  const credits = body.credits ?? 0;
+  if (credits > 0) {
+    if (!body.customer || body.customer.phone === WALK_IN_PHONE) throw new HttpError(400, "Boon Credits need the customer's phone number");
+    const holder = await tx.customer.findUnique({ where: { phone: body.customer.phone }, select: { id: true } });
+    const usable = holder ? maxRedeemable(await lockedBalance(tx, holder.id), subtotal - discount) : 0;
+    if (credits > usable) {
+      throw new HttpError(409, usable === 0 ? "Boon Credits can be used only on bills of ₹2000 or more, up to the balance" : `At most ${usable} Boon Credits can be used on this bill`, { usableCredits: usable });
+    }
+  }
+  const creditDiscount = credits * CREDIT_VALUE;
+  const payable = subtotal - discount - creditDiscount;
   const roundOff = roundOffFor(payable, settings.roundOff);
   const total = payable + roundOff;
   const credit = Math.min(creditAvailable, total);
@@ -389,6 +405,8 @@ async function saleInTx(
       subtotal,
       discount,
       total,
+      creditsRedeemed: credits,
+      creditDiscount,
       paidAt: now,
       items: { create: items },
       payments: {
@@ -433,6 +451,9 @@ async function saleInTx(
     });
   }
 
+  // Walk-in bills neither spend nor earn credits.
+  const creditsEarned = body.customer && customer.phone !== WALK_IN_PHONE ? await settleCredits(tx, customer.id, order.id, credits, now) : 0;
+
   for (const item of items) {
     await applyStockChange(tx, {
       variantId: item.variantId,
@@ -444,7 +465,22 @@ async function saleInTx(
       userId: staff.id,
     });
   }
-  return { orderId: order.id, orderNo, total, roundOff, credit, changeGiven: cashTendered - cash, approverName: approvedBy?.name ?? null };
+  return {
+    orderId: order.id,
+    orderNo,
+    total,
+    roundOff,
+    credit,
+    changeGiven: cashTendered - cash,
+    approverName: approvedBy?.name ?? null,
+    creditsRedeemed: credits,
+    creditsEarned,
+  };
+}
+
+async function settleCredits(tx: Tx, customerId: number, orderId: number, redeem: number, now: Date) {
+  await redeemCredits(tx, { customerId, orderId, credits: redeem }, now);
+  return earnCredits(tx, orderId, now);
 }
 
 export async function createSale(body: SaleBody, staff: Staff, ip: string | null = null) {
@@ -457,6 +493,8 @@ export async function createSale(body: SaleBody, staff: Staff, ip: string | null
     roundOff: sale.roundOff,
     changeGiven: sale.changeGiven,
     approverName: sale.approverName,
+    creditsRedeemed: sale.creditsRedeemed,
+    creditsEarned: sale.creditsEarned,
   };
 }
 
@@ -489,7 +527,7 @@ const isDamagedReturn = (r: Pick<ExchangeReturn, "items">) => r.items.length > 0
 /** Return value is the price of the returned units before discounts; refundAmount is what was paid for them. */
 const returnValueOf = (r: Pick<ExchangeReturn, "refundAmount" | "discountTakenBack" | "roundOff">) => r.refundAmount + r.discountTakenBack - r.roundOff;
 
-function toReceipt(order: ReceiptOrder, brand: string, exchange: ExchangeReturn | null) {
+function toReceipt(order: ReceiptOrder, brand: string, exchange: ExchangeReturn | null, creditBalance: number | null) {
   const sale = order.posSale!;
   const walkIn = order.customer.phone === WALK_IN_PHONE;
   return {
@@ -519,6 +557,11 @@ function toReceipt(order: ReceiptOrder, brand: string, exchange: ExchangeReturn 
     roundOff: sale.roundOff,
     total: order.total,
     exchangeCredit: sale.exchangeCredit,
+    /** Boon Credits: used on this bill (and the paise they took off), earned by it now, and the customer's balance. */
+    creditsRedeemed: order.creditsRedeemed,
+    creditDiscount: order.creditDiscount,
+    creditsEarned: order.creditsEarned,
+    creditBalance: walkIn ? null : creditBalance,
     exchangedFrom: exchange?.number ?? null,
     /** Exchange bills: the return applied to this bill. netReturn is what was paid for the returned units. */
     exchangeReturn: exchange && {
@@ -596,7 +639,8 @@ export async function getReceipt(orderNo: string) {
         },
       })
     : null;
-  return toReceipt(order, await brandName(), from);
+  const creditBalance = order.customer.phone === WALK_IN_PHONE ? null : (await creditSummary(order.customerId)).balance;
+  return toReceipt(order, await brandName(), from, creditBalance);
 }
 
 export async function listSales({ locationId, day, q, method, returned }: SalesQuery) {
@@ -729,6 +773,7 @@ async function returnInTx(tx: Tx, orderNo: string, body: ReturnBody, staff: Staf
 
   // Worked out from the stored sale, never from the till: the return value is the price before discounts. The cashier
   // chooses how much of the bill's discount to take back from it, up to what is left of the discount given.
+  // Credits used on the bill count as bill discount here, so the refund is never more than was paid for the units.
   const lines = [...groups.values()].map(({ orderItemId, condition, qty }) => {
     const item = order.items.find((i) => i.id === orderItemId)!;
     if (condition === "RESTOCK" && item.variantId === null) {
@@ -737,7 +782,7 @@ async function returnInTx(tx: Tx, orderNo: string, body: ReturnBody, staff: Staf
     return { orderItemId, variantId: item.variantId, condition, qty, value: (item.price + item.lineDiscount) * qty, discountShare: 0, amount: 0 };
   });
   const returnValue = lines.reduce((sum, l) => sum + l.value, 0);
-  const left = discountLeft(order.items, order.discount, order.posReturns);
+  const left = discountLeft(order.items, order.discount + order.creditDiscount, order.posReturns);
   if (body.discountTakeBack > left) {
     throw new HttpError(409, `Only ${rupees(left)} of this bill's discount is left to take back`);
   }
@@ -808,6 +853,8 @@ async function returnInTx(tx: Tx, orderNo: string, body: ReturnBody, staff: Staf
       userId: staff.id,
     });
   }
+  // Credits earned on the bill fall to what the amount still paid would earn (credits it used are not given back).
+  await reduceEarned(tx, order.id, creditsEarnedFor(refundable - refundAmount));
   return { id: created.id, number, refundAmount, returnValue, discountTakenBack, roundOff, locationId };
 }
 

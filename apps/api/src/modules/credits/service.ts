@@ -1,0 +1,159 @@
+import type { OrderChannel, Prisma } from "../../generated/prisma/client.js";
+import { prisma } from "../../lib/prisma.js";
+import { HttpError } from "../../middleware/error.js";
+import { creditExpiry, creditsEarnedFor, planRedeem } from "./calc.js";
+
+type Tx = Prisma.TransactionClient;
+type Db = Tx | typeof prisma;
+
+const spendable = (customerId: number, now: Date) =>
+  ({ customerId, remaining: { gt: 0 }, expiresAt: { gt: now } }) satisfies Prisma.CreditLotWhereInput;
+const fifo = [{ expiresAt: "asc" }, { id: "asc" }] satisfies Prisma.CreditLotOrderByWithRelationInput[];
+
+/** Balance (unexpired credits left) and the soonest expiring lot. Expired lots simply stop counting. */
+export async function creditSummary(customerId: number, db: Db = prisma, now = new Date()) {
+  const lots = await db.creditLot.findMany({
+    where: spendable(customerId, now),
+    orderBy: fifo,
+    select: { remaining: true, expiresAt: true },
+  });
+  const balance = lots.reduce((sum, l) => sum + l.remaining, 0);
+  return { balance, nextExpiry: lots[0] ? { credits: lots[0].remaining, at: lots[0].expiresAt } : null };
+}
+
+/**
+ * Locks the customer's lots for the rest of `tx` and returns the spendable balance. Two bills redeeming at once
+ * queue here, so the second sees what the first left.
+ */
+export async function lockedBalance(tx: Tx, customerId: number, now = new Date()) {
+  await tx.$queryRaw`SELECT "id" FROM "CreditLot" WHERE "customerId" = ${customerId} ORDER BY "id" FOR UPDATE`;
+  return (await creditSummary(customerId, tx, now)).balance;
+}
+
+/** Spends `credits` soonest-expiring first for `orderId`. Throws 409 when the balance no longer covers them. */
+export async function redeemCredits(tx: Tx, input: { customerId: number; orderId: number; credits: number }, now = new Date()) {
+  if (input.credits <= 0) return;
+  await lockedBalance(tx, input.customerId, now);
+  const lots = await tx.creditLot.findMany({ where: spendable(input.customerId, now), orderBy: fifo });
+  const plan = planRedeem(lots, input.credits);
+  if (!plan) throw new HttpError(409, "Not enough Boon Credits. Check the balance and try again.");
+  for (const { lotId, take } of plan) {
+    await tx.creditLot.update({ where: { id: lotId }, data: { remaining: { decrement: take } } });
+  }
+  await tx.creditEntry.createMany({
+    data: plan.map(({ lotId, take }) => ({ customerId: input.customerId, type: "REDEEM" as const, credits: -take, orderId: input.orderId, lotId })),
+  });
+}
+
+/** Records the credits a paid order earns on its total (once; a second call does nothing). Returns the credits. */
+export async function earnCredits(tx: Tx, orderId: number, now = new Date()) {
+  const order = await tx.order.findUniqueOrThrow({
+    where: { id: orderId },
+    select: { customerId: true, total: true, creditLot: { select: { id: true } } },
+  });
+  if (order.creditLot) return 0;
+  const credits = creditsEarnedFor(order.total);
+  if (credits === 0) return 0;
+  const lot = await tx.creditLot.create({
+    data: { customerId: order.customerId, orderId, earned: credits, remaining: credits, earnedAt: now, expiresAt: creditExpiry(now) },
+  });
+  await tx.creditEntry.create({ data: { customerId: order.customerId, type: "EARN", credits, orderId, lotId: lot.id } });
+  await tx.order.update({ where: { id: orderId }, data: { creditsEarned: credits } });
+  return credits;
+}
+
+/**
+ * Lowers what an order earned to `target` (returns, refunds, cancellation). Credits already spent cannot be taken
+ * back, so only what is left on the lot is removed and the rest is let go. Never raises it again.
+ */
+export async function reduceEarned(tx: Tx, orderId: number, target: number, now = new Date()) {
+  const found = await tx.creditLot.findUnique({ where: { orderId }, select: { id: true } });
+  if (!found) return;
+  await tx.$queryRaw`SELECT "id" FROM "CreditLot" WHERE "id" = ${found.id} FOR UPDATE`;
+  const lot = await tx.creditLot.findUniqueOrThrow({ where: { id: found.id } });
+  const net = lot.earned - lot.reversed;
+  const delta = net - Math.max(0, target);
+  if (delta <= 0) return;
+  // An expired lot no longer counts, so nothing real is taken from it.
+  const take = lot.expiresAt > now ? Math.min(delta, lot.remaining) : 0;
+  await tx.creditLot.update({ where: { id: lot.id }, data: { reversed: { increment: delta }, remaining: { decrement: take } } });
+  if (take > 0) await tx.creditEntry.create({ data: { customerId: lot.customerId, type: "REVERSE", credits: -take, orderId, lotId: lot.id } });
+  await tx.order.update({ where: { id: orderId }, data: { creditsEarned: net - delta } });
+}
+
+/** Gives back what an order redeemed, to the lots it came from. Idempotent: a second call finds nothing still owed. */
+export async function restoreRedeemed(tx: Tx, orderId: number) {
+  const moves = await tx.creditEntry.findMany({
+    where: { orderId, type: { in: ["REDEEM", "REVERSE"] }, lot: { orderId: { not: orderId } } },
+    select: { customerId: true, lotId: true, credits: true },
+  });
+  const owed = new Map<number, { customerId: number; credits: number }>();
+  for (const m of moves) {
+    if (m.lotId === null) continue;
+    const row = owed.get(m.lotId) ?? { customerId: m.customerId, credits: 0 };
+    row.credits -= m.credits;
+    owed.set(m.lotId, row);
+  }
+  for (const [lotId, { customerId, credits }] of owed) {
+    if (credits <= 0) continue;
+    await tx.$queryRaw`SELECT "id" FROM "CreditLot" WHERE "id" = ${lotId} FOR UPDATE`;
+    const lot = await tx.creditLot.findUniqueOrThrow({ where: { id: lotId } });
+    // Spends of this lot by other bills still outstanding once these come back. A lot whose own order took back
+    // earned credits (return, refund) may hold no more than earned - reversed - those spends, so credits that were
+    // let go while spent do not reappear here.
+    const others = await tx.creditEntry.aggregate({
+      where: { lotId, OR: [{ orderId: null }, { orderId: { not: lot.orderId } }] },
+      _sum: { credits: true },
+    });
+    const spentAfter = -(others._sum.credits ?? 0) - credits;
+    const remaining = Math.max(lot.remaining, Math.min(lot.remaining + credits, lot.earned - lot.reversed - spentAfter));
+    await tx.creditLot.update({ where: { id: lotId }, data: { remaining } });
+    await tx.creditEntry.create({ data: { customerId, type: "REVERSE", credits, orderId, lotId } });
+    const kept = credits - (remaining - lot.remaining);
+    // The part that cannot come back is booked against the lot's own order, as the take-back it could not make before.
+    if (kept > 0) await tx.creditEntry.create({ data: { customerId, type: "REVERSE", credits: -kept, orderId: lot.orderId, lotId } });
+  }
+}
+
+/** A cancelled or fully refunded order: redeemed credits come back and the credits it earned go. */
+export async function reverseOrderCredits(tx: Tx, orderId: number, now = new Date()) {
+  await restoreRedeemed(tx, orderId);
+  await reduceEarned(tx, orderId, 0, now);
+}
+
+/**
+ * Admin: balance, lots and the latest ledger entries. `channel` limits which order numbers are shown (the website admin
+ * never sees shop bill numbers); other orders still count and show with a null orderNo.
+ */
+export async function creditLedger(customerId: number, channel: OrderChannel | null = null, now = new Date()) {
+  const [summary, lots, entries] = await Promise.all([
+    creditSummary(customerId, prisma, now),
+    prisma.creditLot.findMany({
+      where: { customerId },
+      orderBy: [{ earnedAt: "desc" }, { id: "desc" }],
+      take: 50,
+      select: {
+        id: true,
+        earned: true,
+        reversed: true,
+        remaining: true,
+        earnedAt: true,
+        expiresAt: true,
+        order: { select: { orderNo: true, channel: true } },
+      },
+    }),
+    prisma.creditEntry.findMany({
+      where: { customerId },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 100,
+      select: { id: true, type: true, credits: true, createdAt: true, lotId: true, order: { select: { orderNo: true, channel: true } } },
+    }),
+  ]);
+  const shown = (order: { orderNo: string; channel: OrderChannel } | null) =>
+    order && (channel === null || order.channel === channel) ? order.orderNo : null;
+  return {
+    ...summary,
+    lots: lots.map(({ order, ...l }) => ({ ...l, orderNo: shown(order), channel: order.channel, expired: l.expiresAt <= now })),
+    entries: entries.map(({ order, ...e }) => ({ ...e, orderNo: shown(order), channel: order?.channel ?? null })),
+  };
+}

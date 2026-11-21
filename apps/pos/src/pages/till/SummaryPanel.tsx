@@ -99,6 +99,7 @@ export function SummaryPanel({
       </p>
       <dl className="mt-2 space-y-0.5 border-t border-line pt-2 text-sm">
         {totals.billDiscount > 0 && <Row label="Bill discount" value={minus(totals.billDiscount)} tone="save" />}
+        {totals.creditDiscount > 0 && <Row label="Boon Credits" value={minus(totals.creditDiscount)} tone="save" />}
         {totals.totalSavings > 0 && <Row label="You saved" value={formatPaise(totals.totalSavings)} tone="save" />}
         {totals.roundOff !== 0 && (
           <Row label="Round off" value={`${totals.roundOff > 0 ? '+' : '−'}${formatPaise(Math.abs(totals.roundOff))}`} tone="muted" />

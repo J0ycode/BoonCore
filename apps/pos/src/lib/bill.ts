@@ -83,17 +83,25 @@ export type BillTotals = {
   totalSavings: number
   discountTooBig: boolean
   roundOff: number
+  /** Taken off by Boon Credits, before round-off. */
+  creditDiscount: number
   total: number
 }
 
-export function billTotals(lines: BillLine[], discount: BillDiscount, roundOff: boolean): BillTotals {
+/** Boon Credits: 1 credit = Rs 5 off, usable only on bills of Rs 2000 or more (after discounts, before credits). */
+export const CREDIT_VALUE = 500
+export const CREDIT_MIN_BILL = 200_000
+export const maxCredits = (balance: number, bill: number) =>
+  bill < CREDIT_MIN_BILL ? 0 : Math.max(0, Math.min(balance, Math.floor(bill / CREDIT_VALUE)))
+
+export function billTotals(lines: BillLine[], discount: BillDiscount, roundOff: boolean, creditDiscount = 0): BillTotals {
   const sum = (pick: (l: BillLine) => number) => lines.reduce((s, l) => s + pick(l), 0)
   const mrpTotal = sum((l) => maxPrice(l) * l.qty)
   const subtotal = sum(lineAmount)
   const raw = billDiscountAmount(subtotal, discount)
   const discountTooBig = raw > subtotal
   const billDiscount = discountTooBig ? 0 : raw
-  const payable = subtotal - billDiscount
+  const payable = subtotal - billDiscount - creditDiscount
   const round = roundOffFor(payable, roundOff)
   return {
     itemCount: lines.length,
@@ -105,6 +113,7 @@ export function billTotals(lines: BillLine[], discount: BillDiscount, roundOff: 
     totalSavings: mrpTotal - subtotal + billDiscount,
     discountTooBig,
     roundOff: round,
+    creditDiscount,
     total: payable + round,
   }
 }
@@ -129,9 +138,12 @@ export type ReturnBreakdown = { value: number; takenBack: number; roundOff: numb
 
 export const NO_RETURN: ReturnBreakdown = { value: 0, takenBack: 0, roundOff: 0, net: 0 }
 
-/** Discount given on the whole bill: every line discount (per unit x qty) plus the bill discount; same as the API. */
+/**
+ * Discount given on the whole bill: every line discount (per unit x qty) plus the bill discount and any Boon Credits
+ * used (they count as bill discount); same as the API.
+ */
 export const billDiscountGiven = (receipt: Receipt) =>
-  receipt.items.reduce((s, i) => s + i.lineDiscount * i.qty, 0) + receipt.discount
+  receipt.items.reduce((s, i) => s + i.lineDiscount * i.qty, 0) + receipt.discount + (receipt.creditDiscount ?? 0)
 
 /** Discount still left to take back: what was given less what earlier returns took back. */
 export const discountLeft = (receipt: Receipt) =>
@@ -242,6 +254,7 @@ export function receiptTotalRows(r: Receipt): ReceiptRow[] {
   const rows: ReceiptRow[] = [{ label: itemSavings > 0 ? 'Subtotal (at MRP)' : 'Subtotal', value: formatPaise(r.subtotal + itemSavings) }]
   if (itemSavings > 0) rows.push({ label: 'Discount on items (off MRP)', value: `−${formatPaise(itemSavings)}` })
   if (r.discount > 0) rows.push({ label: 'Bill discount', value: `−${formatPaise(r.discount)}` })
+  if (r.creditDiscount) rows.push({ label: `Boon Credits (${r.creditsRedeemed})`, value: `−${formatPaise(r.creditDiscount)}` })
   if (r.roundOff !== 0) rows.push({ label: 'Round off', value: signed(r.roundOff) })
   const saved: ReceiptRow[] = totalSavings > 0 ? [{ label: 'You saved', value: formatPaise(totalSavings), strong: true }] : []
   if (r.exchangeCredit <= 0) return [...rows, { label: 'Total', value: formatPaise(r.total), strong: true }, ...saved]

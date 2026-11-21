@@ -47,6 +47,8 @@ export const saleBody = z.object({
     .refine((d) => d.type === "FLAT" || d.value <= 100, { message: "Percent discount is at most 100" })
     .optional(),
   customer: z.object({ phone: indianPhone, name: personName.optional() }).optional(),
+  /** Boon Credits to spend (needs a customer). The server checks the balance, the Rs 2000 minimum and the cap. */
+  credits: z.number().int().min(0).max(100_000).optional(),
   payments: z
     .array(z.object({ method, amount: paise.refine((n) => n > 0, "Amount must be positive"), reference: optionalText(80) }))
     .max(5),

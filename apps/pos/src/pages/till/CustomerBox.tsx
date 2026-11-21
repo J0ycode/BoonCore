@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import type { RefObject } from 'react'
 import { Spinner } from '@boon/ui'
+import { CREDIT_MIN_BILL, CREDIT_VALUE, maxCredits } from '../../lib/bill.ts'
 import { formatPaise } from '../../lib/format.ts'
 import { fieldClass } from '../../lib/forms.ts'
 import { findCustomer, formatIst } from '../../lib/pos.ts'
@@ -9,20 +10,8 @@ const PHONE = /^(?:\+91|91|0)?[6-9]\d{9}$/
 export const cleanPhone = (s: string) => s.replace(/[\s-]/g, '')
 export const phoneValid = (s: string) => PHONE.test(cleanPhone(s))
 
-/** Phone lookup with history, a quick-add name for new customers, and "Walk-in" when the phone is empty. */
-export function CustomerBox({
-  phone,
-  name,
-  onPhone,
-  onName,
-  phoneRef,
-}: {
-  phone: string
-  name: string
-  onPhone: (phone: string) => void
-  onName: (name: string) => void
-  phoneRef: RefObject<HTMLInputElement | null>
-}) {
+/** The customer for a typed phone, shared by the customer box and the till (one cached lookup). */
+export function useCustomer(phone: string) {
   const valid = phoneValid(phone)
   const customer = useQuery({
     queryKey: ['pos', 'customer', cleanPhone(phone).slice(-10)],
@@ -30,7 +19,35 @@ export function CustomerBox({
     enabled: valid,
     staleTime: 30_000,
   })
-  const found = valid ? customer.data : undefined
+  return { valid, customer, found: valid ? customer.data : undefined }
+}
+
+/**
+ * Phone lookup with history, a quick-add name for new customers, and "Walk-in" when the phone is empty. Shows the
+ * Boon Credits balance and, on a bill of Rs 2000+ (`bill`: after discounts, before credits), how many to use.
+ */
+export function CustomerBox({
+  phone,
+  name,
+  onPhone,
+  onName,
+  phoneRef,
+  bill,
+  credits,
+  onCredits,
+}: {
+  phone: string
+  name: string
+  onPhone: (phone: string) => void
+  onName: (name: string) => void
+  phoneRef: RefObject<HTMLInputElement | null>
+  bill: number
+  credits: number
+  onCredits: (credits: number) => void
+}) {
+  const { valid, customer, found } = useCustomer(phone)
+  const balance = found?.credits?.balance ?? 0
+  const usable = maxCredits(balance, bill)
 
   return (
     <section aria-labelledby="customer-heading" className="rounded-xl border border-line bg-surface p-3">
@@ -79,6 +96,47 @@ export function CustomerBox({
                 <dd className="font-semibold tabular-nums">{formatPaise(found.totalSpend)}</dd>
               </div>
             </dl>
+            {found.credits && (
+              <div className="mt-1.5 rounded-lg bg-mist/60 p-2">
+                <p className="flex justify-between gap-2">
+                  <span className="font-medium">Boon Credits</span>
+                  <span className="font-semibold tabular-nums">
+                    {balance} ({formatPaise(balance * CREDIT_VALUE)})
+                  </span>
+                </p>
+                {found.credits.nextExpiry && (
+                  <p className="text-xs text-ink/70">
+                    {found.credits.nextExpiry.credits} expire on {formatIst(found.credits.nextExpiry.at)}
+                  </p>
+                )}
+                {balance > 0 && usable === 0 && (
+                  <p className="text-xs text-ink/70">Usable on bills of {formatPaise(CREDIT_MIN_BILL)} or more.</p>
+                )}
+                {usable > 0 && (
+                  <div className="mt-1.5 flex items-end gap-2">
+                    <label className="block flex-1 text-xs font-medium">
+                      Use credits (up to {usable})
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        max={usable}
+                        value={credits || ''}
+                        onChange={(e) => onCredits(Math.max(0, Math.min(usable, Math.floor(Number(e.target.value) || 0))))}
+                        className={`${fieldClass} mt-1 h-11 w-full text-base`}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => onCredits(credits === usable ? 0 : usable)}
+                      className="min-h-11 rounded-lg px-3 text-sm font-medium text-indigo hover:bg-mist"
+                    >
+                      {credits === usable ? 'Clear' : 'Use all'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
             {found.lastVisit && (
               <p className="mt-1 text-xs text-ink/70">
                 Last visit {formatIst(found.lastVisit.at)} at {found.lastVisit.shop}

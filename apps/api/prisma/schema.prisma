@@ -184,6 +184,8 @@ model Customer {
   reviews         Review[]
   notes           CustomerNote[]
   tags            CustomerTag[]
+  creditLots      CreditLot[]
+  creditEntries   CreditEntry[]
 }
 
 /// OTP is kept in plaintext so staff can send it manually from admin. Rows are deleted on successful use or expiry.
@@ -379,6 +381,11 @@ model Order {
   giftWrap        Boolean            @default(false)
   giftWrapFee     Int                @default(0)
   giftNote        String?
+  /// Boon Credits used on this order and the paise they took off (already out of total). Not part of `discount`.
+  creditsRedeemed Int                @default(0)
+  creditDiscount  Int                @default(0)
+  /// Boon Credits this order earns now (after returns or refunds took some back). Earned on total, after credits.
+  creditsEarned   Int                @default(0)
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
   items           OrderItem[]
@@ -390,6 +397,8 @@ model Order {
   posSale         PosSale?
   posReturns      PosReturn[]
   refundTasks     RefundTask[]
+  creditLot       CreditLot?
+  creditEntries   CreditEntry[]
 
   @@index([customerId, createdAt])
   @@index([status, reservedUntil])
@@ -1812,4 +1821,49 @@ model StockImport {
   finishedAt  DateTime?
 
   @@index([createdAt])
+}
+
+enum CreditEntryType {
+  EARN
+  REDEEM
+  EXPIRE
+  REVERSE
+}
+
+/// Boon Credits earned on one paid order (1 per full Rs 500). `remaining` is what is left to spend; the lot no longer
+/// counts once `expiresAt` (6 months after earning) has passed. `reversed` is how many of `earned` returns, refunds
+/// or cancellation took back (even when already spent).
+model CreditLot {
+  id         Int           @id @default(autoincrement())
+  customerId Int
+  customer   Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  orderId    Int           @unique
+  order      Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  earned     Int
+  reversed   Int           @default(0)
+  remaining  Int
+  earnedAt   DateTime
+  expiresAt  DateTime
+  entries    CreditEntry[]
+
+  @@index([customerId, expiresAt])
+}
+
+/// Ledger of every credit movement. `credits` is signed: EARN +, REDEEM -, REVERSE + (redeemed credits given back) or
+/// - (earned credits taken back), EXPIRE -.
+model CreditEntry {
+  id         Int             @id @default(autoincrement())
+  customerId Int
+  customer   Customer        @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  type       CreditEntryType
+  credits    Int
+  orderId    Int?
+  order      Order?          @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  lotId      Int?
+  lot        CreditLot?      @relation(fields: [lotId], references: [id], onDelete: Cascade)
+  createdAt  DateTime        @default(now())
+
+  @@index([customerId, createdAt])
+  @@index([orderId])
+  @@index([lotId])
 }

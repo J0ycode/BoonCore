@@ -8,7 +8,16 @@ import { PaymentPanel } from '../components/PaymentPanel.tsx'
 import { ApiError, errorMessage, formatPrice, type CartItem, type Customer } from '../lib/api.ts'
 import { freeDeliveryCopy, usePublicSettings } from '../lib/settings.ts'
 import { deliveryEstimate } from '../lib/pincode.ts'
-import { fetchQuote, startCheckout, stockProblems, updateMe, type CheckoutStarted, type StockProblem } from '../lib/orders.ts'
+import {
+  CREDIT_MIN_BILL,
+  CREDIT_VALUE,
+  fetchQuote,
+  startCheckout,
+  stockProblems,
+  updateMe,
+  type CheckoutStarted,
+  type StockProblem,
+} from '../lib/orders.ts'
 import { useAddresses, useCart, useMe } from '../lib/shop.ts'
 import { AddressForm } from './AccountPage.tsx'
 
@@ -61,6 +70,7 @@ function Checkout({ me }: { me: Customer }) {
   // The started payment shown in the inline Cashfree panel, with the total quoted when it began.
   const [payment, setPayment] = useState<{ started: CheckoutStarted; amount?: number } | null>(null)
   const [giftWrap, setGiftWrap] = useState(false)
+  const [useBoonCredits, setUseBoonCredits] = useState(false)
   const [giftNote, setGiftNote] = useState('')
 
   const addresses = list.data ?? []
@@ -111,9 +121,15 @@ function Checkout({ me }: { me: Customer }) {
         const { customer } = await updateMe({ email: trimmed || null })
         qc.setQueryData(['me'], customer)
       }
-      const started = await startCheckout({ addressId, couponCode: coupon, giftWrap, giftNote: giftWrap ? giftNote.trim() || undefined : undefined })
+      const started = await startCheckout({
+        addressId,
+        couponCode: coupon,
+        giftWrap,
+        giftNote: giftWrap ? giftNote.trim() || undefined : undefined,
+        useCredits: creditsUsed > 0,
+      })
       setUnpaidOrderNo(started.orderNo)
-      setPayment({ started, amount: quote.data?.total })
+      setPayment({ started, amount: quote.data && payTotal })
       setPaying(false)
     } catch (err) {
       const short = stockProblems(err)
@@ -150,6 +166,9 @@ function Checkout({ me }: { me: Customer }) {
   }
 
   const q = quote.data
+  // The server works out the credits again at checkout; this is the same rule for the preview.
+  const creditsUsed = useBoonCredits ? (q?.credits?.usable ?? 0) : 0
+  const payTotal = (q?.total ?? 0) - creditsUsed * CREDIT_VALUE
   const quoteProblems = stockProblems(quote.error)
 
   return (
@@ -300,14 +319,41 @@ function Checkout({ me }: { me: Customer }) {
                     <dd>{q.giftWrapFee === 0 ? 'Free' : formatPrice(q.giftWrapFee)}</dd>
                   </>
                 )}
+                {creditsUsed > 0 && (
+                  <>
+                    <dt>Boon Credits ({creditsUsed})</dt>
+                    <dd className="text-leaf-700">−{formatPrice(creditsUsed * CREDIT_VALUE)}</dd>
+                  </>
+                )}
                 <dt className="mt-2 border-t border-line pt-3 text-lg font-semibold">Total</dt>
-                <dd className="mt-2 border-t border-line pt-3 text-lg font-semibold">{formatPrice(q.total)}</dd>
+                <dd className="mt-2 border-t border-line pt-3 text-lg font-semibold">{formatPrice(payTotal)}</dd>
               </dl>
               {q.deliveryFee > 0 && <p className="mt-1 text-xs text-muted">{freeDeliveryCopy(freeDeliveryThresholdPaise)} after discounts.</p>}
               {q.deliveryDays.max > 0 && (
                 <p className="mt-2 text-sm">
                   Estimated delivery: <span className="font-semibold">{deliveryEstimate(q.deliveryDays)}</span>
                 </p>
+              )}
+              {!!q.credits && q.credits.balance > 0 && (
+                <fieldset className="mt-4 border-t border-line pt-4">
+                  <legend className="sr-only">Boon Credits</legend>
+                  <p className="text-sm">
+                    You have <span className="font-semibold">{q.credits.balance} Boon Credits</span> ({formatPrice(q.credits.balance * CREDIT_VALUE)}).
+                  </p>
+                  {q.credits.usable > 0 ? (
+                    <label className="flex min-h-11 items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={useBoonCredits}
+                        onChange={(e) => setUseBoonCredits(e.target.checked)}
+                        className="size-4 accent-night"
+                      />
+                      Use Boon Credits: {q.credits.usable} for {formatPrice(q.credits.usable * CREDIT_VALUE)} off
+                    </label>
+                  ) : (
+                    <p className="mt-1 text-xs text-muted">Boon Credits can be used on orders of {formatPrice(CREDIT_MIN_BILL)} or more.</p>
+                  )}
+                </fieldset>
               )}
               <fieldset className="mt-4 border-t border-line pt-4">
                 <legend className="sr-only">Gift wrap</legend>
@@ -354,7 +400,7 @@ function Checkout({ me }: { me: Customer }) {
             disabled={!q || quote.isFetching || paying || adding}
             className="mt-2 btn-primary btn-lg w-full"
           >
-            {paying ? 'Opening payment…' : q ? `Pay ${formatPrice(q.total)}` : 'Pay'}
+            {paying ? 'Opening payment…' : q ? `Pay ${formatPrice(payTotal)}` : 'Pay'}
           </button>
         )}
         <p className="mt-3 flex items-center justify-center gap-2 text-sm text-muted">

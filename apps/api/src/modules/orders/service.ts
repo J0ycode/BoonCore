@@ -6,6 +6,8 @@ import { prisma } from "../../lib/prisma.js";
 import { returnOnlineStock, takeOnlineStock } from "../../lib/stock.js";
 import { HttpError } from "../../middleware/error.js";
 import { addItemsToCart } from "../account/cart.js";
+import { CREDIT_VALUE, maxRedeemable } from "../credits/calc.js";
+import { earnCredits, lockedBalance, redeemCredits, restoreRedeemed } from "../credits/service.js";
 import { logSystemActivity } from "../activity/log.js";
 import { cashfreeApi, CashfreeError, MIN_ORDER_EXPIRY_MINUTES, requireCashfree } from "../payments/cashfree.js";
 import { quoteCart } from "./pricing.js";
@@ -22,6 +24,7 @@ export async function checkout(
   addressId: number,
   couponCode?: string,
   gift: { giftWrap?: boolean; giftNote?: string } = {},
+  opts: { useCredits?: boolean } = {},
 ) {
   const cf = requireCashfree();
   const address = await prisma.address.findFirst({ where: { id: addressId, customerId } });
@@ -40,6 +43,10 @@ export async function checkout(
     }
 
     const now = new Date();
+    // Boon Credits on the bill before credits (Rs 2000+), as many as the locked balance and the bill allow.
+    const credits = opts.useCredits ? maxRedeemable(await lockedBalance(tx, customerId, now), quote.total) : 0;
+    const creditDiscount = credits * CREDIT_VALUE;
+    const total = quote.total - creditDiscount;
     const holdMinutes = Math.max(commerce().reservationMinutes, MIN_ORDER_EXPIRY_MINUTES);
     const created = await tx.order.create({
       data: {
@@ -59,7 +66,9 @@ export async function checkout(
         giftWrap: quote.giftWrap,
         giftWrapFee: quote.giftWrapFee,
         giftNote: quote.giftWrap ? (gift.giftNote ?? null) : null,
-        total: quote.total,
+        total,
+        creditsRedeemed: credits,
+        creditDiscount,
         couponCode: quote.coupon?.code ?? null,
         couponId: quote.coupon?.id ?? null,
         // Same instant as the Cashfree order expiry, so a payment can never land after the stock is released.
@@ -80,6 +89,7 @@ export async function checkout(
       },
       select: { id: true },
     });
+    await redeemCredits(tx, { customerId, orderId: created.id, credits }, now);
     // Takes real stock from the physical locations under row locks (quote items are in variant order, so locks are
     // taken in a consistent order), re-checking pooled availability so concurrent checkouts cannot oversell.
     const lines = await tx.orderItem.findMany({ where: { orderId: created.id }, select: { id: true, variantId: true } });
@@ -92,7 +102,7 @@ export async function checkout(
     const orderNo = orderNoFor(created.id, now);
     const updated = await tx.order.update({
       where: { id: created.id },
-      data: { orderNo, payments: { create: { providerOrderId: orderNo, amount: quote.total } } },
+      data: { orderNo, payments: { create: { providerOrderId: orderNo, amount: total } } },
       select: { id: true, orderNo: true, total: true, reservedUntil: true },
     });
     await tx.cartItem.deleteMany({ where: { cart: { customerId } } });
@@ -163,6 +173,7 @@ export async function releaseOrder(orderId: number, to: Extract<OrderStatus, "CA
     // After the restock so the cart quantities are clamped against the stock just returned.
     const restorable = order.items.flatMap((i) => (i.variantId ? [{ variantId: i.variantId, qty: i.qty }] : []));
     await addItemsToCart(tx, order.customerId, restorable);
+    await restoreRedeemed(tx, orderId);
     await tx.orderStatusEvent.create({ data: { orderId, status: to } });
     return true;
   });
@@ -243,6 +254,7 @@ export async function markOrderPaid(
   });
   if (count === 1) {
     await tx.orderStatusEvent.create({ data: { orderId: payment.order.id, status: "PAID" } });
+    await earnCredits(tx, payment.order.id);
     return "paid";
   }
   if (payment.order.status === "EXPIRED" || payment.order.status === "CANCELLED") {

@@ -6,6 +6,7 @@ import { nextNumber } from "../../lib/sequence.js";
 import { returnOnlineStock } from "../../lib/stock.js";
 import { HttpError } from "../../middleware/error.js";
 import { getShopSettings, templateBody } from "../admin-settings/service.js";
+import { reverseOrderCredits } from "../credits/service.js";
 import { createRefundTask, notifyRefundTask, refundableAmount } from "../refunds/service.js";
 import { fillTemplate } from "../admin-settings/templates.js";
 import type { listQuery, StatusChange } from "./schema.js";
@@ -152,6 +153,7 @@ export async function changeStatus(orderNo: string, change: StatusChange, userId
           userId,
         });
       }
+      await reverseOrderCredits(tx, order.id);
       // A paid website order: the owner refunds by hand (Cashfree dashboard); this only records the task.
       const amount = await refundableAmount(tx, order.id);
       return createRefundTask(tx, {
