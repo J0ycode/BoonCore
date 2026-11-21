@@ -15,6 +15,8 @@ const nav: (ShellNavItem & { area: Area })[] = [
   { to: '/back-in-stock', label: 'Back in stock', area: 'orders', icon: 'bell' },
   // Website customers only; shop customers are in the POS and everyone is in ops.
   { to: '/customers', label: 'Customers', area: 'orders', icon: 'users' },
+  // Website discount codes; same owner/developer access as orders.
+  { to: '/coupons', label: 'Coupons', area: 'orders', icon: 'products' },
   { to: '/products', label: 'Products', area: 'products', icon: 'products' },
   { to: '/products?tab=from-store', label: 'From store', area: 'products', icon: 'inventory', badgeKey: 'fromStore' },
   { to: '/otp-requests', label: 'OTP requests', area: 'otp', icon: 'otp', badgeKey: 'otp' },

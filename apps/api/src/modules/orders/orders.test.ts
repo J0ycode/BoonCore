@@ -99,6 +99,12 @@ beforeAll(async () => {
       { code: "T4ONCE", type: "FLAT", value: 1_000, usageLimit: 1 },
       { code: "T4MIN", type: "PERCENT", value: 10, minSubtotal: 1_000_000 },
       { code: "T4OFF", type: "FLAT", value: 1_000, active: false },
+      { code: "T4FREE", type: "FREE_SHIPPING", value: 0 },
+      { code: "T4QTY", type: "PERCENT", value: 10, minQuantity: 3 },
+      { code: "T4FIRST", type: "FLAT", value: 500, firstOrderOnly: true },
+      { code: "T4ONEPER", type: "FLAT", value: 500, perCustomerLimit: 1 },
+      { code: "T4EXP", type: "FLAT", value: 500, endsAt: new Date(Date.now() - 60_000) },
+      { code: "T4SOON", type: "FLAT", value: 500, startsAt: new Date(Date.now() + 3_600_000) },
     ],
   });
 
@@ -116,6 +122,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   checkoutLimiter.reset();
+  quoteLimiter.reset();
   trackLimiter.reset();
   createOrder.mockReset().mockImplementation(async (input) => ({
     order_id: input.orderId,
@@ -173,6 +180,59 @@ describe("coupons", () => {
     const second = await checkout(1, "T4ONCE");
     expect(second.status).toBe(400);
     expect((await prisma.coupon.findUniqueOrThrow({ where: { code: "T4ONCE" } })).usedCount).toBe(1);
+  });
+
+  const quote = (i: number, couponCode: string) => agents[i].post("/api/checkout/quote").send({ addressId: addressIds[i], couponCode });
+
+  it("says why an expired or not yet started coupon does not apply", async () => {
+    await fillCart(0, v.d);
+    const expired = await quote(0, "T4EXP");
+    expect(expired.status).toBe(400);
+    expect(expired.body).toMatchObject({ error: "This coupon has expired", reason: "expired" });
+    expect((await quote(0, "T4SOON")).body).toMatchObject({ error: "This coupon is not active yet", reason: "not_started" });
+    expect((await quote(0, "NOPE-T4")).body).toMatchObject({ error: "This coupon code is not valid", reason: "invalid" });
+  });
+
+  it("waives delivery with a free shipping coupon", async () => {
+    await fillCart(0, v.d);
+    const res = await quote(0, "t4free").expect(200);
+    expect(res.body).toMatchObject({ subtotal: 10_000, discount: 0, deliveryFee: 0, total: 10_000, coupon: { code: "T4FREE", type: "FREE_SHIPPING" } });
+    const placed = await checkout(0, "T4FREE").expect(201);
+    expect(await prisma.order.findUniqueOrThrow({ where: { orderNo: placed.body.orderNo } })).toMatchObject({
+      deliveryFee: 0,
+      discount: 0,
+      total: 10_000,
+      couponCode: "T4FREE",
+    });
+  });
+
+  it("enforces a minimum quantity of items", async () => {
+    await fillCart(0, v.d, 2);
+    const short = await quote(0, "T4QTY");
+    expect(short.status).toBe(400);
+    expect(short.body).toMatchObject({ reason: "min_quantity", minQuantity: 3 });
+    await fillCart(0, v.d, 3);
+    expect((await quote(0, "T4QTY").expect(200)).body).toMatchObject({ subtotal: 30_000, discount: 3_000 });
+  });
+
+  it("limits a first-order coupon to a customer with no earlier order", async () => {
+    // Customer 0 already has orders from the tests above.
+    await fillCart(0, v.d);
+    expect((await quote(0, "T4FIRST")).body).toMatchObject({ reason: "first_order", error: "This coupon is only for your first order" });
+    await fillCart(5, v.d);
+    await quote(5, "T4FIRST").expect(200);
+    await checkout(5, "T4FIRST").expect(201);
+    await fillCart(5, v.d);
+    expect((await quote(5, "T4FIRST")).status).toBe(400);
+  });
+
+  it("allows a one-per-customer coupon once for each customer", async () => {
+    await fillCart(5, v.d);
+    await checkout(5, "T4ONEPER").expect(201);
+    await fillCart(5, v.d);
+    expect((await quote(5, "T4ONEPER")).body).toMatchObject({ reason: "per_customer", error: "You have already used this coupon" });
+    await fillCart(0, v.d);
+    await quote(0, "T4ONEPER").expect(200);
   });
 });
 
