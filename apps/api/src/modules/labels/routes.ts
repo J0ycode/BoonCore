@@ -4,7 +4,7 @@ import { audit } from "../../lib/audit.js";
 import { requireRole } from "../../lib/auth.js";
 import { idParam } from "../../lib/validators.js";
 import { itemsQuery, labelLayout, searchQuery } from "./schema.js";
-import { billLabelLines, importLabelLines, getLabelLayout, labelItems, regenerateBarcode, resetLabelLayout, saveLabelLayout, searchLabelItems } from "./service.js";
+import { billLabelLines, importLabelLines, getLabelLayout, labelItems, recentLabelItems, regenerateBarcode, resetLabelLayout, saveLabelLayout, searchLabelItems } from "./service.js";
 
 /** Barcode labels, mounted at /api/admin/labels for the catalog roles (see app.ts). Layout changes are owner/developer only. */
 export const labelsRouter = Router();
@@ -31,9 +31,9 @@ labelsRouter.get("/items", async (req, res) => {
 });
 
 labelsRouter.get("/search", async (req, res) => {
-  const { q } = searchQuery.parse(req.query);
+  const { q, recent } = searchQuery.parse(req.query);
   const { locationId } = itemsQuery.pick({ locationId: true }).parse(req.query);
-  res.json(await searchLabelItems(q, locationId));
+  res.json(recent ? await recentLabelItems(recent, locationId) : await searchLabelItems(q!, locationId));
 });
 
 // Purchase bills are owner/developer only, so their label prefill is too.

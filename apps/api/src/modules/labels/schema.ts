@@ -97,4 +97,12 @@ export const itemsQuery = z.object({
   locationId: z.coerce.number().int().positive().optional(),
 });
 
-export const searchQuery = z.object({ q: z.string().trim().min(1).max(64) });
+export const MAX_RECENT_PRODUCTS = 200;
+
+/** Either a text search (`q`) or the `recent` most recently added products, never both. */
+export const searchQuery = z
+  .object({
+    q: z.string().trim().min(1).max(64).optional(),
+    recent: z.coerce.number().int().min(1).max(MAX_RECENT_PRODUCTS).optional(),
+  })
+  .refine((v) => (v.q === undefined) !== (v.recent === undefined), "Give a search or a number of recent products, not both");

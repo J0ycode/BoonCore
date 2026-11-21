@@ -37,7 +37,7 @@ const labelSelect = (locationId?: number) =>
     mrp: true,
     barcode: true,
     product: { select: { id: true, name: true } },
-    inventory: { where: locationId ? { locationId } : { locationId: -1 }, select: { quantity: true } },
+    inventory: { where: locationId ? { locationId } : undefined, select: { quantity: true } },
   }) as const;
 
 type LabelRow = { id: number; sku: string; label: string; mrp: number; barcode: string | null; product: { id: number; name: string }; inventory: { quantity: number }[] };
@@ -50,10 +50,10 @@ const toItem = (v: LabelRow) => ({
   sku: v.sku,
   mrp: v.mrp,
   barcode: v.barcode,
-  stock: v.inventory[0]?.quantity ?? 0,
+  stock: v.inventory.reduce((sum, i) => sum + i.quantity, 0),
 });
 
-/** Sizes to print, in the order asked for, with stock at `locationId` (0 when no location is given). */
+/** Sizes to print, in the order asked for, with stock at `locationId` (the total across locations when none is given). */
 export async function labelItems(variantIds: number[], locationId?: number) {
   const rows = await prisma.productVariant.findMany({ where: { id: { in: variantIds } }, select: labelSelect(locationId) });
   const byId = new Map(rows.map((r) => [r.id, toItem(r)]));
@@ -73,6 +73,16 @@ export async function searchLabelItems(q: string, locationId?: number) {
   const items = rows.map(toItem);
   const exact = items.find((i) => i.barcode === q || i.sku.toLowerCase() === q.toLowerCase());
   return { items, exactVariantId: exact?.variantId ?? null };
+}
+
+/** Every size of the `count` most recently added products, newest product first. */
+export async function recentLabelItems(count: number, locationId?: number) {
+  const products = await prisma.product.findMany({
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: count,
+    select: { variants: { select: labelSelect(locationId), orderBy: [{ sortOrder: "asc" }, { id: "asc" }] } },
+  });
+  return { items: products.flatMap((p) => p.variants.map(toItem)), exactVariantId: null };
 }
 
 /** The matched lines of a verified purchase bill, as sizes and quantities to print. */

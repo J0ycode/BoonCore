@@ -170,6 +170,40 @@ describe("label layout and print data", () => {
     expect(found.body.exactVariantId).toBe(v.id);
   });
 
+  it("gives the total stock across locations when no location is given", async () => {
+    const v = await prisma.productVariant.findUniqueOrThrow({ where: { sku: "p8lb-wrap-s1" } });
+    const total = await prisma.inventoryLevel.aggregate({ where: { variantId: v.id }, _sum: { quantity: true } });
+    expect(total._sum.quantity).toBeGreaterThanOrEqual(4);
+    const res = await agents.storeStaff.get("/api/admin/labels/items").query({ variantIds: String(v.id) }).expect(200);
+    expect(res.body.items[0].stock).toBe(total._sum.quantity);
+  });
+
+  it("lists every size of the most recently added products, newest first", async () => {
+    await agents.storeStaff.post("/api/admin/store-products").send(body("p8lb Recent Older", [size("p8lb-old-s1")])).expect(201);
+    await agents.storeStaff.post("/api/admin/store-products").send(body("p8lb Recent Newer", [size("p8lb-new-s1"), size("p8lb-new-s2")])).expect(201);
+    const shop = await prisma.location.findUniqueOrThrow({ where: { code: "P8LB-A" } });
+    const s2 = await prisma.productVariant.findUniqueOrThrow({ where: { sku: "p8lb-new-s2" } });
+    await prisma.inventoryLevel.create({ data: { variantId: s2.id, locationId: shop.id, quantity: 7 } });
+
+    const res = await agents.storeStaff.get("/api/admin/labels/search").query({ recent: 200, locationId: shop.id }).expect(200);
+    const skus = (res.body.items as { sku: string }[]).map((i) => i.sku);
+    // Other test files add products on the shared dev DB at the same time, so check order, not position.
+    expect(skus.indexOf("p8lb-new-s1")).toBeGreaterThanOrEqual(0);
+    expect(skus.indexOf("p8lb-new-s1")).toBeLessThan(skus.indexOf("p8lb-new-s2"));
+    expect(skus.indexOf("p8lb-new-s2")).toBeLessThan(skus.indexOf("p8lb-old-s1"));
+    expect(res.body.items.find((i: { sku: string }) => i.sku === "p8lb-new-s2")).toMatchObject({ productName: "p8lb Recent Newer", stock: 7 });
+    expect(res.body.exactVariantId).toBeNull();
+
+    const one = await agents.storeStaff.get("/api/admin/labels/search").query({ recent: 1 }).expect(200);
+    expect(new Set((one.body.items as { productId: number }[]).map((i) => i.productId)).size).toBeLessThanOrEqual(1);
+  });
+
+  it("refuses a recent count outside 1-200, or a search and a count together", async () => {
+    for (const query of [{ recent: 0 }, { recent: 201 }, { recent: "ten" }, { recent: 10, q: "p8lb" }, {}]) {
+      expect((await agents.storeStaff.get("/api/admin/labels/search").query(query)).status).toBe(400);
+    }
+  });
+
   it("prefills from a purchase bill only for OWNER/DEVELOPER", async () => {
     expect((await agents.storeStaff.get("/api/admin/labels/purchase-bills/1")).status).toBe(403);
     expect((await agents.owner.get("/api/admin/labels/purchase-bills/999999999")).status).toBe(404);

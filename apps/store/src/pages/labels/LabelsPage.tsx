@@ -16,8 +16,10 @@ import {
   labelsPerSheet,
   labelTitle,
   layoutProblem,
+  MAX_RECENT_PRODUCTS,
   paginate,
   PRINT_JOB_KEY,
+  recentLabelItems,
   resetLabelLayout,
   saveLabelLayout,
   searchLabelItems,
@@ -32,6 +34,8 @@ type Line = { item: LabelItem; quantity: number }
 const canEditLayout = (user: StaffUser) => user.role === 'OWNER' || user.role === 'DEVELOPER'
 const PREVIEW_SHEETS = 3
 const cellInput = 'w-20 rounded-md border border-line-strong bg-surface px-2 py-1 text-sm tabular-nums'
+const RECENT_CHOICES = [10, 20, 50, 100] as const
+const clampRecent = (n: number) => Math.min(MAX_RECENT_PRODUCTS, Math.max(1, Math.floor(n) || 1))
 
 /**
  * ?variants=1,2 (from a product; &qty=4,2 sets each count, else its stock), ?bill=7 (a purchase bill: what is in stock
@@ -112,6 +116,10 @@ function LabelsWorkspace({
   const [skip, setSkip] = useState(0)
   const [query, setQuery] = useState('')
   const [submitted, setSubmitted] = useState('')
+  /** How many of the most recently added products are listed (null: the list shows the text search instead). */
+  const [recent, setRecent] = useState<number | null>(null)
+  const [recentChoice, setRecentChoice] = useState('10')
+  const [recentCustom, setRecentCustom] = useState('25')
   const [notice, setNotice] = useState<string | null>(null)
 
   const layoutDirty = JSON.stringify(draft) !== JSON.stringify(saved.layout)
@@ -128,10 +136,21 @@ function LabelsWorkspace({
   })
 
   const results = useQuery({
-    queryKey: ['admin', 'labels', 'search', submitted, locationId],
-    queryFn: () => searchLabelItems(submitted, locationId || undefined),
-    enabled: submitted.length > 0,
+    queryKey: recent ? ['admin', 'labels', 'recent', recent, locationId] : ['admin', 'labels', 'search', submitted, locationId],
+    queryFn: () => (recent ? recentLabelItems(recent, locationId || undefined) : searchLabelItems(submitted, locationId || undefined)),
+    enabled: recent !== null || submitted.length > 0,
   })
+
+  // Stock of the chosen sizes at the "Stock at" location, kept current when that location changes.
+  const lineIds = lines.map((l) => l.item.variantId)
+  const lineStock = useQuery({
+    queryKey: ['admin', 'labels', 'items', lineIds.join(','), locationId],
+    queryFn: () => fetchLabelItems(lineIds, locationId || undefined),
+    enabled: lineIds.length > 0,
+    placeholderData: (previous) => previous,
+  })
+  const stockOf = new Map((lineStock.data?.items ?? []).map((i) => [i.variantId, i.stock]))
+  const locationName = locations.find((l) => l.id === locationId)?.name
 
   const add = (item: LabelItem) => {
     setNotice(null)
@@ -140,6 +159,22 @@ function LabelsWorkspace({
         ? current.map((l) => (l.item.variantId === item.variantId ? { ...l, quantity: l.quantity + 1 } : l))
         : [...current, { item, quantity: Math.max(1, item.stock) }],
     )
+  }
+
+  /** Adds every listed size not already chosen, at its stock count. */
+  const addAll = (items: LabelItem[]) => {
+    setNotice(null)
+    setLines((current) => {
+      const have = new Set(current.map((l) => l.item.variantId))
+      return [...current, ...items.filter((i) => !have.has(i.variantId)).map((item) => ({ item, quantity: Math.max(1, item.stock) }))]
+    })
+  }
+
+  const onShowRecent = (e: FormEvent) => {
+    e.preventDefault()
+    setNotice(null)
+    setSubmitted('')
+    setRecent(recentChoice === 'custom' ? clampRecent(Number(recentCustom)) : Number(recentChoice))
   }
 
   /** A scan (USB or camera) adds the exact match straight away; a typed search lists the matches. */
@@ -154,6 +189,7 @@ function LabelsWorkspace({
       setSubmitted('')
       return
     }
+    setRecent(null)
     setSubmitted(q)
     if (!found.items.length) setNotice(`Nothing matches "${q}".`)
   }
@@ -215,14 +251,49 @@ function LabelsWorkspace({
               <Button type="submit">Search</Button>
               <CameraScanButton onScan={(code) => void runSearch(code).catch((err: Error) => setNotice(err.message))} />
             </form>
+            <form onSubmit={onShowRecent} className="mt-3 flex flex-wrap items-end gap-2" aria-label="Last added products">
+              <label className="text-sm font-medium">
+                Last added products
+                <select className="mt-1 block rounded-md border border-line-strong bg-surface px-2 py-2 text-sm" value={recentChoice} onChange={(e) => setRecentChoice(e.target.value)}>
+                  {RECENT_CHOICES.map((n) => (
+                    <option key={n} value={n}>Last {n}</option>
+                  ))}
+                  <option value="custom">Custom number</option>
+                </select>
+              </label>
+              {recentChoice === 'custom' && (
+                <label className="text-sm font-medium">
+                  How many (1-{MAX_RECENT_PRODUCTS})
+                  <input
+                    type="number"
+                    min={1}
+                    max={MAX_RECENT_PRODUCTS}
+                    className={`${cellInput} mt-1 block py-2`}
+                    value={recentCustom}
+                    onChange={(e) => setRecentCustom(e.target.value)}
+                  />
+                </label>
+              )}
+              <Button type="submit">Show</Button>
+            </form>
             {notice && <p role="status" className="mt-2 text-sm text-ink/70">{notice}</p>}
-            {submitted && (
+            {(submitted || recent) && (
               <div className="mt-3">
                 {results.isPending ? (
-                  <p className="text-sm text-ink/60">Searching…</p>
+                  <p className="text-sm text-ink/60">{recent ? 'Loading products…' : 'Searching…'}</p>
                 ) : results.isError ? (
                   <ErrorState message={results.error.message} onRetry={() => void results.refetch()} />
-                ) : results.data.items.length === 0 ? null : (
+                ) : results.data.items.length === 0 ? (
+                  recent ? <p role="status" className="text-sm text-ink/70">No products have been added yet.</p> : null
+                ) : (
+                  <>
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm text-ink/70">
+                      {recent ? `Sizes of the last ${recent} product${recent === 1 ? '' : 's'} added, newest first` : `Matches for "${submitted}"`}
+                      {locationName ? ` · stock at ${locationName}` : ' · stock across all locations'}
+                    </p>
+                    <Button size="sm" onClick={() => addAll(results.data.items)}>Add all {results.data.items.length}</Button>
+                  </div>
                   <ul className="divide-y divide-line rounded-md border border-line">
                     {results.data.items.map((item) => (
                       <li key={item.variantId} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
@@ -234,6 +305,7 @@ function LabelsWorkspace({
                       </li>
                     ))}
                   </ul>
+                  </>
                 )}
               </div>
             )}
@@ -269,6 +341,7 @@ function LabelsWorkspace({
                       <th scope="col" className="py-2 pr-3">Size</th>
                       <th scope="col" className="py-2 pr-3 max-sm:hidden">Barcode</th>
                       <th scope="col" className="py-2 pr-3 text-right max-sm:hidden">MRP</th>
+                      <th scope="col" className="py-2 pr-3 text-right max-sm:hidden">In stock</th>
                       <th scope="col" className="py-2 pr-3">Labels</th>
                       <th scope="col" className="py-2"><span className="sr-only">Actions</span></th>
                     </tr>
@@ -280,11 +353,12 @@ function LabelsWorkspace({
                           {labelTitle(l.item)}
                           {/* Phones: barcode and MRP fold under the size so the row fits at 360px. */}
                           <span className="block font-mono text-xs text-ink/60 [overflow-wrap:anywhere] sm:hidden">
-                            {l.item.barcode ?? <span className="text-critical">No barcode</span>} · {formatPaise(l.item.mrp)}
+                            {l.item.barcode ?? <span className="text-critical">No barcode</span>} · {formatPaise(l.item.mrp)} · {stockOf.get(l.item.variantId) ?? l.item.stock} in stock
                           </span>
                         </td>
                         <td className="py-2 pr-3 font-mono text-xs max-sm:hidden">{l.item.barcode ?? <span className="text-critical">No barcode</span>}</td>
                         <td className="py-2 pr-3 text-right tabular-nums max-sm:hidden">{formatPaise(l.item.mrp)}</td>
+                        <td className="py-2 pr-3 text-right tabular-nums max-sm:hidden">{stockOf.get(l.item.variantId) ?? l.item.stock}</td>
                         <td className="py-2 pr-3">
                           <input
                             type="number"

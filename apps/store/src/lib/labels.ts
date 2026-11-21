@@ -54,6 +54,10 @@ export const resetLabelLayout = () => request<{ layout: LabelLayout; isDefault: 
 const locationParam = (locationId?: number) => (locationId ? `&locationId=${locationId}` : '')
 export const searchLabelItems = (q: string, locationId?: number) =>
   request<{ items: LabelItem[]; exactVariantId: number | null }>('GET', `/labels/search?q=${encodeURIComponent(q)}${locationParam(locationId)}`)
+/** Every size of the `count` (1-200) most recently added products, newest first. */
+export const recentLabelItems = (count: number, locationId?: number) =>
+  request<{ items: LabelItem[]; exactVariantId: number | null }>('GET', `/labels/search?recent=${count}${locationParam(locationId)}`)
+export const MAX_RECENT_PRODUCTS = 200
 export const fetchLabelItems = (variantIds: number[], locationId?: number) =>
   request<{ items: LabelItem[] }>('GET', `/labels/items?variantIds=${variantIds.join(',')}${locationParam(locationId)}`)
 /** Sizes and new pieces from a stock import (store "Import stock"). */
