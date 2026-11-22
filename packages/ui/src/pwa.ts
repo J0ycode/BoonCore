@@ -71,11 +71,17 @@ export function startPwa(registerSW: RegisterSW, win: Window = window) {
     },
     onRegisteredSW: (_url, registration) => {
       if (!registration) return
-      win.setInterval(() => {
+      const check = () => {
         // Skip while offline or mid-install; a failed check just waits for the next tick.
         if (!win.navigator.onLine || registration.installing) return
         registration.update().catch(() => undefined)
-      }, UPDATE_CHECK_MS)
+      }
+      win.setInterval(check, UPDATE_CHECK_MS)
+      // Phones resume an installed app from the background instead of reloading it, and background timers stall,
+      // so also check each time the app comes back to the screen.
+      win.document.addEventListener('visibilitychange', () => {
+        if (win.document.visibilityState === 'visible') check()
+      })
     },
   })
   applyUpdateFn = () => updateSW(true)

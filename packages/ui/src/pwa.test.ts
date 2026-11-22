@@ -16,6 +16,7 @@ function fakeWindow({ waiting = true, controller = true, onLine = true, userAgen
       serviceWorker: { controller: controller ? {} : null, getRegistration: async () => ({ waiting: waiting ? {} : null }) },
     },
     matchMedia: () => ({ matches: false }),
+    document: Object.assign(new EventTarget(), { visibilityState: 'visible' }),
     setInterval: (fn: () => void) => intervals.push(fn),
   })
   return { win: win as unknown as Window, reload: win.location.reload, intervals }
@@ -78,6 +79,21 @@ describe('update flow', () => {
     expect(update).toHaveBeenCalledTimes(1)
     ;(win.navigator as { onLine: boolean }).onLine = false
     intervals[0]()
+    expect(update).toHaveBeenCalledTimes(1)
+  })
+
+  it('checks for an update each time the app returns to the screen', () => {
+    const { win } = fakeWindow()
+    const { register, calls } = fakeRegister()
+    const update = vi.fn(async () => undefined)
+    startPwa(register, win)
+    calls.options!.onRegisteredSW!('/sw.js', { update, installing: null } as unknown as ServiceWorkerRegistration)
+    const doc = win.document as unknown as EventTarget & { visibilityState: string }
+    doc.visibilityState = 'hidden'
+    doc.dispatchEvent(new Event('visibilitychange'))
+    expect(update).not.toHaveBeenCalled()
+    doc.visibilityState = 'visible'
+    doc.dispatchEvent(new Event('visibilitychange'))
     expect(update).toHaveBeenCalledTimes(1)
   })
 })

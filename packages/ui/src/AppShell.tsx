@@ -238,8 +238,23 @@ export function AppShell({ appName, navLabel, sections, tabs = [], badges, user,
   const activeTo = activeNavItem(allItems, pathname, search)?.to
   const { title, backTo } = shellTitle(allItems, pathname, search)
   const [railOpen, setRailOpen] = useState(() => typeof localStorage !== 'undefined' && localStorage.getItem(RAIL_KEY) === 'open')
-  const closeDrawer = () => drawerRef.current?.close()
-  const openDrawer = () => drawerRef.current?.showModal()
+  const closeRef = useRef<HTMLButtonElement>(null)
+  // Browsers without a working showModal (old iOS Safari, some in-app WebViews) get a plain open dialog with our own
+  // overlay, Esc and scroll lock. It is tied to the path it was opened on, so navigating closes it.
+  const [fallbackFor, setFallbackFor] = useState<string | null>(null)
+  const fallbackOpen = fallbackFor === pathname
+  const closeDrawer = () => {
+    setFallbackFor(null)
+    const dialog = drawerRef.current
+    if (dialog?.open && typeof dialog.close === 'function') dialog.close()
+  }
+  const openDrawer = () => {
+    try {
+      drawerRef.current?.showModal()
+    } catch {
+      setFallbackFor(pathname)
+    }
+  }
   const toggleRail = () => {
     setRailOpen((v) => {
       try {
@@ -252,8 +267,26 @@ export function AppShell({ appName, navLabel, sections, tabs = [], badges, user,
   }
   // A route change from outside the drawer (back button, a link in the page) must not leave it open.
   useEffect(() => {
-    drawerRef.current?.close()
+    const dialog = drawerRef.current
+    if (dialog?.open && typeof dialog.close === 'function') dialog.close()
   }, [pathname])
+  useEffect(() => {
+    if (!fallbackOpen) return
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const html = document.documentElement
+    const overflow = html.style.overflow
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFallbackFor(null)
+    }
+    html.style.overflow = 'hidden'
+    document.addEventListener('keydown', onKey)
+    closeRef.current?.focus()
+    return () => {
+      html.style.overflow = overflow
+      document.removeEventListener('keydown', onKey)
+      opener?.focus()
+    }
+  }, [fallbackOpen])
 
   const compact = density === 'compact'
   const userMenu = <UserMenu user={user} onLogout={onLogout} loggingOut={loggingOut} accountTo={accountTo} notifications={notifications} />
@@ -303,19 +336,21 @@ export function AppShell({ appName, navLabel, sections, tabs = [], badges, user,
       </aside>
 
       {/* Phone drawer: the full grouped menu, with the header extras that do not fit a 360px bar. */}
+      {fallbackOpen && <div aria-hidden="true" onClick={closeDrawer} className="fixed inset-0 z-40 bg-black/50 md:hidden print:hidden" />}
       <dialog
         ref={drawerRef}
+        open={fallbackOpen || undefined}
         data-scroll-lock=""
         aria-label={navLabel}
         onClick={(e) => {
           if (e.target === e.currentTarget) closeDrawer()
         }}
-        className="m-0 h-dvh max-h-none w-80 max-w-[86vw] border-r border-line bg-surface p-0 text-ink shadow-pop backdrop:bg-black/50 open:animate-drawer-in md:hidden print:hidden"
+        className={`m-0 h-dvh max-h-none w-80 max-w-[86vw] border-r border-line bg-surface p-0 text-ink shadow-pop backdrop:bg-black/50 open:animate-drawer-in [&:not([open])]:hidden md:hidden print:hidden ${fallbackOpen ? 'fixed inset-y-0 left-0 z-50' : ''}`}
       >
         <div className="flex h-full flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]">
           <div className="flex items-center justify-between gap-2 border-b border-line py-2 pr-2 pl-4">
             <Brand appName={appName} onNavigate={closeDrawer} />
-            <button type="button" onClick={closeDrawer} aria-label="Close menu" className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-ink/70 hover:bg-mist">
+            <button ref={closeRef} type="button" onClick={closeDrawer} aria-label="Close menu" className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-ink/70 hover:bg-mist">
               <Icon name="close" />
             </button>
           </div>
@@ -329,15 +364,14 @@ export function AppShell({ appName, navLabel, sections, tabs = [], badges, user,
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className={`sticky top-0 z-30 flex items-center gap-1.5 border-b border-line bg-surface/95 pt-[env(safe-area-inset-top)] backdrop-blur print:hidden ${compact ? 'min-h-12 px-2 sm:px-3' : 'min-h-14 px-2 sm:px-4 lg:px-6'}`}>
-          {backTo ? (
+          {backTo && (
             <Link to={backTo} aria-label={`Back to ${title}`} className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-ink/80 hover:bg-mist md:hidden">
               <Icon name="back" />
             </Link>
-          ) : (
-            <button type="button" onClick={openDrawer} aria-label="Open menu" className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-ink/80 hover:bg-mist md:hidden">
-              <Icon name="menu" />
-            </button>
           )}
+          <button type="button" onClick={openDrawer} aria-label="Open menu" className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-ink/80 hover:bg-mist md:hidden">
+            <Icon name="menu" />
+          </button>
           <p className="min-w-0 flex-1 truncate text-base font-semibold text-ink md:hidden">{title ?? appName}</p>
           <div className="hidden min-w-0 flex-1 md:block" />
           <div className="flex shrink-0 items-center gap-1.5">

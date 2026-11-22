@@ -162,4 +162,11 @@ describe('AppShell', () => {
     expect(html).toContain('aria-label="Back to Transfers"')
     expect(html).toContain('aria-current="page"')
   })
+  it('keeps the menu button next to Back on a detail page, so the drawer is always one tap away', () => {
+    expect(html).toMatch(/aria-label="Back to Transfers"[^]*?<button type="button" aria-label="Open menu"/)
+  })
+  it('renders the phone drawer closed and hidden even where <dialog> is not supported', () => {
+    expect(html).toMatch(/<dialog data-scroll-lock="" aria-label="Store" class="[^"]*\[&amp;:not\(\[open\]\)\]:hidden/)
+    expect(html).not.toMatch(/<dialog[^>]* open=""/)
+  })
 })

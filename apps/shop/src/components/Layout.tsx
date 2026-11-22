@@ -93,8 +93,16 @@ function MegaMenu({ categories }: { categories: CategoryNode[] }) {
 const drawerRow = 'flex min-h-14 w-full items-center gap-3 px-5 text-left text-base'
 const drawerSubRow = 'flex min-h-11 items-center px-8 text-sm'
 
-function MobileDrawer({ categories, onClose }: { categories: CategoryNode[]; onClose: () => void }) {
+export function MobileDrawer({ categories, onClose }: { categories: CategoryNode[]; onClose: () => void }) {
   const [open, setOpen] = useState<number | null>(null)
+  const closeRef = useRef<HTMLButtonElement>(null)
+
+  // Focus moves into the drawer on open and back to the menu button on close.
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    closeRef.current?.focus()
+    return () => opener?.focus()
+  }, [])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
@@ -112,7 +120,7 @@ function MobileDrawer({ categories, onClose }: { categories: CategoryNode[]; onC
       <div className="absolute inset-y-0 left-0 flex w-[85%] max-w-sm flex-col overflow-y-auto bg-white shadow-lift">
         <div className="flex items-center justify-between bg-night px-4 py-2">
           <img src="/brand/wordmark.png" alt="Boon Baby" width={506} height={122} className="h-8 w-auto" />
-          <button type="button" onClick={onClose} aria-label="Close menu" className={iconLink}>
+          <button ref={closeRef} type="button" onClick={onClose} aria-label="Close menu" className={iconLink}>
             <CloseIcon />
           </button>
         </div>

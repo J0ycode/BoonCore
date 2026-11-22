@@ -5,3 +5,6 @@ dist/
 apps/api/src/generated/
 coverage/
 apps/api/uploads/
+
+# Owner product lists: never commit
+/bb products.xlsx
