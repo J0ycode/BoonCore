@@ -214,7 +214,7 @@ function LocationForm({ location, onDone }: { location: Location | null; onDone:
           />
           <p id={`${formId}-bill-prefix-help`} className="mt-1 text-xs text-ink/60">
             Bills here are numbered {form.billPrefix || '…'}-00001, {form.billPrefix || '…'}-00002 and so on. The till refuses sales until this is set.
-            Each shop needs its own prefix.
+            Each shop needs its own prefix; POS, POSR, BB and BBW… are kept for other numbers.
           </p>
         </div>
       )}

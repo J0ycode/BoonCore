@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import { Prisma } from "../../generated/prisma/client.js";
+import { billPrefixProblem } from "../../lib/orderNumbers.js";
 import { prisma } from "../../lib/prisma.js";
 import { nextNumber } from "../../lib/sequence.js";
 import { applyStockChange, MAIN_LOCATION_CODE, syncLocationWebsiteStock } from "../../lib/stock.js";
@@ -62,9 +63,11 @@ export function listLocations(ids: number[] | null = null) {
   return prisma.location.findMany({ where: ids ? { id: { in: ids } } : {}, orderBy: [{ type: "asc" }, { name: "asc" }] });
 }
 
-/** Bill prefixes are unique so two shops never print the same bill number. */
+/** Bill prefixes are unique and never a reserved one, so a shop's bill number never matches another number. */
 async function assertBillPrefixFree(prefix: string | null | undefined, id?: number) {
   if (!prefix) return;
+  const problem = billPrefixProblem(prefix);
+  if (problem) throw new HttpError(400, problem);
   const taken = await prisma.location.findFirst({ where: { billPrefix: prefix, ...(id && { id: { not: id } }) }, select: { name: true } });
   if (taken) throw new HttpError(409, `${taken.name} already uses the bill prefix ${prefix}`);
 }

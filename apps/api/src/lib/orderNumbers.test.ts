@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
 import {
   BILL_PREFIX_RE,
+  billPrefixProblem,
   ORDER_NO_RE,
   WEB_ORDER_NO_RE,
   normalizeOrderNo,
@@ -56,6 +57,14 @@ describe("order number formats", () => {
   it("allows bill prefixes like POSB1 only", () => {
     for (const p of ["POSB1", "POSB2", "BB"]) expect(BILL_PREFIX_RE.test(p)).toBe(true);
     for (const p of ["P", "posb1", "POS-B1", "1POS", "POSB1234"]) expect(BILL_PREFIX_RE.test(p)).toBe(false);
+  });
+
+  it("refuses prefixes that would look like website orders, returns, invoices or older numbers", () => {
+    for (const p of ["BBW26", "BBW27", "BBW", "BBW2", "POS", "POSR", "PO", "BB", "BBINV", "INV", "TMP"]) {
+      expect(billPrefixProblem(p)).toMatch(/is reserved/);
+    }
+    expect(billPrefixProblem("POS-B1")).toMatch(/Use 2-8 letters/);
+    for (const p of ["POSB1", "POSB2", "POSB3", "BBS1"]) expect(billPrefixProblem(p)).toBeNull();
   });
 });
 

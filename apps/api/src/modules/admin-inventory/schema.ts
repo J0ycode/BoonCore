@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BILL_PREFIX_RE } from "../../lib/orderNumbers.js";
+import { billPrefixProblem } from "../../lib/orderNumbers.js";
 
 const optionalText = (max: number) =>
   z
@@ -46,7 +46,10 @@ export const locationBody = z.object({
     .string()
     .trim()
     .toUpperCase()
-    .refine((s) => s === "" || BILL_PREFIX_RE.test(s), "Use 2-8 letters, optionally followed by up to 3 digits, e.g. POSB1")
+    .superRefine((s, ctx) => {
+      const problem = s === "" ? null : billPrefixProblem(s);
+      if (problem) ctx.addIssue({ code: "custom", message: problem });
+    })
     .transform((s) => s || null)
     .nullish(),
   active: z.boolean().default(true),

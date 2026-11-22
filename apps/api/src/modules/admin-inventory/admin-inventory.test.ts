@@ -5,6 +5,7 @@ import { createApp } from "../../app.js";
 import { prisma } from "../../lib/prisma.js";
 import { syncWebsiteStock } from "../../lib/stock.js";
 import { loginIpLimiter } from "../admin/routes.js";
+import { updateLocation } from "./service.js";
 
 // Integration tests against the dev database. Every row created here is prefixed p4inv- / P4INV- and removed again.
 const app = createApp();
@@ -94,6 +95,19 @@ describe("admin inventory", () => {
     expect(other.status).toBe(409);
     expect(other.body.error).toMatch(/already uses the bill prefix PFOURB1/);
     expect((await agent.put(`/api/admin/inventory/locations/${storeId}`).send({ ...body, billPrefix: "" }).expect(200)).body.billPrefix).toBeNull();
+  });
+
+  it("refuses bill prefixes reserved for website orders, returns, invoices and older numbers", async () => {
+    const body = { name: "p4inv Kochi Store", code: "P4INV-STORE", type: "STORE" };
+    for (const billPrefix of ["bbw26", "POS", "POSR", "BB"]) {
+      const res = await agent.put(`/api/admin/inventory/locations/${storeId}`).send({ ...body, billPrefix });
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(res.body.issues)).toMatch(/is reserved/);
+    }
+    // The service refuses them too, for callers that skip the request schema.
+    await expect(updateLocation(storeId, { ...body, type: "STORE", address: null, phone: null, slug: undefined, billPrefix: "BBW27", active: true }))
+      .rejects.toMatchObject({ status: 400, message: expect.stringMatching(/BBW27 is reserved/) });
+    expect((await prisma.location.findUniqueOrThrow({ where: { id: storeId } })).billPrefix).toBeNull();
   });
 
   it("does not let the main store room be renamed", async () => {
