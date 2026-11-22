@@ -8,6 +8,7 @@ export const pages = {
   DevPageSpeedPage: lazyPage(() => import('@boon/dev-dashboard'), 'DevPageSpeedPage'),
   DevServerPage: lazyPage(() => import('@boon/dev-dashboard'), 'DevServerPage'),
   DevSystemsPage: lazyPage(() => import('@boon/dev-dashboard'), 'DevSystemsPage'),
+  ReleasesPage: lazyPage(() => import('./pages/developer/ReleasesPage.tsx'), 'ReleasesPage'),
   ChangePasswordPage: lazyPage(() => import('./pages/account/ChangePasswordPage.tsx'), 'ChangePasswordPage'),
   ApprovalsPage: lazyPage(() => import('./pages/attendance/ApprovalsPage.tsx'), 'ApprovalsPage'),
   AttendanceReportPage: lazyPage(() => import('./pages/attendance/AttendanceReportPage.tsx'), 'AttendanceReportPage'),
@@ -48,4 +49,5 @@ export const preloads: Record<string, () => unknown> = {
   '/settings/backups': pages.BackupsPage.preload,
   '/settings/uptime': pages.UptimePage.preload,
   '/developer': pages.DevOverviewPage.preload,
+  '/developer/releases': pages.ReleasesPage.preload,
 }

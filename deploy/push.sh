@@ -2,10 +2,23 @@
 # Copies the source to the VPS, rebuilds the images and applies migrations.
 # Usage (from the repo root): bash deploy/push.sh deploy@129.121.170.189 [ssh-key]
 # Runs as the non-root `deploy` user (member of the docker group; root SSH accepts only the owner key).
+# Each deploy is recorded in /opt/boonbaby/releases/releases.json (last 10, newest first) and its images are tagged
+# boonbaby-api:<sha> and boonbaby-web:<sha>, so deploy/rollback-watcher.sh can put an earlier release back.
 set -euo pipefail
 target=${1:?usage: deploy/push.sh user@host [ssh-key]}
 key=${2:-$HOME/.ssh/boonbaby_deploy}
 ssh_cmd=(ssh -i "$key" "$target")
+
+sha=$(git rev-parse HEAD)
+deployer=$(git config user.name || true)
+deployer=${deployer:-${USER:-${USERNAME:-unknown}}}
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# The release entry is built here (git history lives on this machine), and written on the server only after a good deploy.
+"${ssh_cmd[@]}" 'cat /opt/boonbaby/releases/releases.json 2>/dev/null || true' >"$work/previous.json"
+node deploy/release-record.mjs "$work/previous.json" "$work/releases.json" "$deployer" >"$work/prune.txt"
+prune=$(tr '\n' ' ' <"$work/prune.txt")
 
 tar czf - \
   --exclude=node_modules --exclude=dist --exclude=coverage --exclude=.git --exclude=.claude \
@@ -17,12 +30,21 @@ tar czf - \
     rm -rf /opt/boonbaby/apps /opt/boonbaby/packages /opt/boonbaby/deploy
     tar xzf - -C /opt/boonbaby'
 
-"${ssh_cmd[@]}" 'set -e
+# stdin carries the new releases.json; it is read first, before any docker command can consume it.
+"${ssh_cmd[@]}" "set -e
   cd /opt/boonbaby
-  test -f .env || { echo "Missing /opt/boonbaby/.env"; exit 1; }
-  docker compose -f docker-compose.prod.yml build
+  test -f .env || { echo 'Missing /opt/boonbaby/.env'; exit 1; }
+  mkdir -p releases
+  cat > releases/releases.json.next
+  RELEASE_SHA=$sha docker compose -f docker-compose.prod.yml build
   docker compose -f docker-compose.prod.yml up -d db
   docker compose -f docker-compose.prod.yml run --rm api npx prisma migrate deploy
   docker compose -f docker-compose.prod.yml up -d
+  docker tag boonbaby-api:latest boonbaby-api:$sha
+  docker tag boonbaby-web:latest boonbaby-web:$sha
+  mv releases/releases.json.next releases/releases.json
+  echo $sha > releases/current
+  for old in $prune; do docker image rm boonbaby-api:\$old boonbaby-web:\$old >/dev/null 2>&1 || true; done
   docker image prune -f >/dev/null
-  docker compose -f docker-compose.prod.yml ps'
+  docker compose -f docker-compose.prod.yml ps" <"$work/releases.json"
+echo "Released ${sha:0:7}"

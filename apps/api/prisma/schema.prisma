@@ -1869,3 +1869,24 @@ model CreditEntry {
   @@index([orderId])
   @@index([lotId])
 }
+
+/// A developer's request to put an earlier release back live. The API only records it (it has no Docker access); the
+/// host-side deploy/rollback-watcher.sh claims PENDING rows, re-tags the images, restarts them and records the outcome.
+model ReleaseRollback {
+  id              Int       @id @default(autoincrement())
+  /// Full git sha of the release to go back to; must be listed in the host's releases.json.
+  targetSha       String
+  /// Release running when the request was made.
+  fromSha         String?
+  /// PENDING, RUNNING, DONE or FAILED.
+  status          String    @default("PENDING")
+  requestedById   Int?
+  requestedByName String
+  /// Short, secret-free outcome text written by the watcher.
+  detail          String?
+  createdAt       DateTime  @default(now())
+  startedAt       DateTime?
+  finishedAt      DateTime?
+
+  @@index([status, createdAt])
+}

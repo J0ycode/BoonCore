@@ -50,6 +50,9 @@ WORKDIR /app/apps/api
 RUN mkdir -p /data/uploads && chown -R node:node /data
 USER node
 ENV UPLOAD_DIR=/data/uploads
+# The git sha deploy/push.sh builds from; the ops Releases page and /api/version read it. Last, so it never busts the cache above.
+ARG RELEASE_SHA=dev
+ENV RELEASE_SHA=$RELEASE_SHA
 EXPOSE 4000
 CMD ["node", "dist/server.js"]
 

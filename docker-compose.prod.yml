@@ -17,7 +17,7 @@ services:
       retries: 20
 
   api:
-    build: { context: ., target: api }
+    build: { context: ., target: api, args: { RELEASE_SHA: "${RELEASE_SHA:-dev}" } }
     image: boonbaby-api
     restart: unless-stopped
     env_file: .env
@@ -27,8 +27,11 @@ services:
       UPLOAD_DIR: /data/uploads
       TRUST_PROXY: "1"
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      RELEASES_FILE: /data/releases/releases.json
     volumes:
       - uploads:/data/uploads
+      # Release log written by deploy/push.sh. Read-only: rollbacks are requested in the database and done by the host.
+      - ./releases:/data/releases:ro
     depends_on:
       db: { condition: service_healthy }
 

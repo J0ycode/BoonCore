@@ -45,7 +45,7 @@ export function opsSections(developer: boolean): ShellNavSection[] {
     { id: 'main', items: visible(nav) },
     { id: 'staff', label: 'Staff', items: visible(staffNav) },
     { id: 'security', label: 'Settings & security', items: visible(securityNav) },
-    ...(developer ? [{ id: 'developer', label: 'Developer', items: developerNav }] : []),
+    ...(developer ? [{ id: 'developer', label: 'Developer', items: [...developerNav, { to: '/developer/releases', label: 'Releases', icon: 'history' } satisfies ShellNavItem] }] : []),
   ]
 }
 

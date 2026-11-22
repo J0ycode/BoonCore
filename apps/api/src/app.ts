@@ -38,6 +38,8 @@ import { opsRouter } from "./modules/ops/routes.js";
 import { paymentsRouter } from "./modules/payments/routes.js";
 import { posRouter } from "./modules/pos/routes.js";
 import { purchaseBillsRouter } from "./modules/purchase-bills/routes.js";
+import { releasesRouter } from "./modules/releases/routes.js";
+import { currentSha } from "./modules/releases/service.js";
 import { reviewsRouter } from "./modules/reviews/routes.js";
 import { notificationsRouter, publicPushRouter, securityRouter } from "./modules/security/routes.js";
 import { seoRouter } from "./modules/seo/routes.js";
@@ -106,6 +108,12 @@ export function createApp() {
     }
   });
 
+  // The running build's short git sha only (null outside push.sh deploys). Release details are DEVELOPER only.
+  app.get("/api/version", (_req, res) => {
+    res.set("Cache-Control", "no-store");
+    res.json({ version: currentSha()?.slice(0, 7) ?? null });
+  });
+
   app.use("/api/settings", publicSettingsRouter);
   app.use("/api/stores", storesRouter);
   app.use("/api", catalogRouter);
@@ -136,6 +144,8 @@ export function createApp() {
   // Daily email, backups and uptime: owner and developer.
   app.use("/api/admin/system", requireStaff, requireRole(...access.full), systemRouter);
   app.use("/api/admin/dev", requireStaff, requireRole(...access.dev), adminDevRouter);
+  // Release history and rollback requests (carried out by the host-side watcher, never by the API).
+  app.use("/api/admin/releases", requireStaff, requireRole(...access.dev), releasesRouter);
   app.use("/api/admin/pos/stock", requireStaff, requireRole(...access.pos), posStockRouter);
   app.use("/api/admin/pos", requireStaff, requireRole(...access.pos), posRouter);
   app.use("/api/admin/stock-requests", requireStaff, requireRole(...access.catalog), storeStockRouter);
