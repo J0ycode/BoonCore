@@ -1,0 +1,6 @@
+# Server scripts must keep LF line endings (deploy/push.sh tars the working copy)
+*.sh text eol=lf
+deploy/*.mjs text eol=lf
+deploy/*.service text eol=lf
+deploy/*.timer text eol=lf
+Caddyfile text eol=lf
