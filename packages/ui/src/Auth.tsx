@@ -1,4 +1,4 @@
-import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useState, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type ReactNode } from 'react'
 import { buttonClass, Spinner } from './Button.tsx'
 import { Icon, type IconName } from './Icon.tsx'
 
@@ -55,13 +55,31 @@ export function AuthInput({ icon, className = '', ...rest }: InputHTMLAttributes
   )
 }
 
-/** Password input with a lock icon and a show/hide toggle. Wrap in <Field labelHidden> for the label. */
-export function AuthPasswordInput({ className = '', ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
+/**
+ * Browsers that can mask a text field. There the password is a masked text field, so the browser never offers to save
+ * it or fills in a saved one: staff log in on shared desktops. Elsewhere it stays a password field marked new-password.
+ */
+export const canMaskText = () => typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('-webkit-text-security', 'disc')
+
+/** Password input with a lock icon and a show/hide toggle; browsers are not offered it to save. Wrap in <Field labelHidden> for the label. */
+export function AuthPasswordInput({ className = '', ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'autoComplete'>) {
   const [shown, setShown] = useState(false)
+  const [masked] = useState(canMaskText)
   return (
     <div className="relative">
       <Icon name="lock" className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-muted" />
-      <input type={shown ? 'text' : 'password'} className={`${authControl} pr-12 ${className}`} {...rest} />
+      <input
+        type={shown || masked ? 'text' : 'password'}
+        style={masked && !shown ? ({ WebkitTextSecurity: 'disc' } as CSSProperties) : undefined}
+        autoComplete={masked ? 'off' : 'new-password'}
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        data-lpignore="true"
+        data-1p-ignore=""
+        className={`${authControl} pr-12 ${className}`}
+        {...rest}
+      />
       <button
         type="button"
         aria-label="Show password"

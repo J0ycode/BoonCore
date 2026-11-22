@@ -61,7 +61,7 @@ export function LoginPage() {
 
   return (
     <AuthLayout appName={APP_NAME} title="Sign in" subtitle="Access your Boon Baby account">
-      <form onSubmit={onSubmit} className="space-y-4">
+      <form onSubmit={onSubmit} autoComplete="off" className="space-y-4">
         <Field label="Login ID" labelHidden>
           <AuthInput
             icon="user"
@@ -70,7 +70,7 @@ export function LoginPage() {
             placeholder="Login ID"
             autoCapitalize="none"
             spellCheck={false}
-            autoComplete="username"
+            autoComplete="off"
             required
             value={username}
             onChange={(e) => setUsername(e.target.value)}
@@ -80,7 +80,6 @@ export function LoginPage() {
           <AuthPasswordInput
             id="password"
             placeholder="Password"
-            autoComplete="current-password"
             required
             value={password}
             onChange={(e) => setPassword(e.target.value)}

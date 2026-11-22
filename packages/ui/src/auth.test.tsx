@@ -27,6 +27,12 @@ describe('AuthPasswordInput', () => {
     expect(html).toContain('aria-label="Show password"')
     expect(html).toContain('aria-pressed="false"')
   })
+
+  it('is never offered to the browser to save: autocomplete off or new-password, never current-password', () => {
+    const html = renderToStaticMarkup(<AuthPasswordInput id="password" />)
+    expect(html).toMatch(/autoComplete="(off|new-password)"|autocomplete="(off|new-password)"/)
+    expect(html).not.toContain('current-password')
+  })
 })
 
 describe('AuthLayout', () => {
