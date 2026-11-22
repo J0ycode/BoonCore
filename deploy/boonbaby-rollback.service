@@ -1,0 +1,11 @@
+[Unit]
+Description=Boon Baby rollback watcher (carries out rollbacks requested on the ops Releases page)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=deploy
+Group=docker
+Environment=BOONBABY_DIR=/opt/boonbaby
+ExecStart=/bin/bash /opt/boonbaby/deploy/rollback-watcher.sh

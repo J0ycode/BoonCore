@@ -42,6 +42,7 @@ export const router = createBrowserRouter([
           { path: 'developer/api', element: <P.DevApiPage /> },
           { path: 'developer/server', element: <P.DevServerPage /> },
           { path: 'developer/errors', element: <P.DevErrorsPage /> },
+          { path: 'developer/releases', element: <P.ReleasesPage /> },
         ],
       },
       { path: 'account/password', element: <P.ChangePasswordPage /> },
