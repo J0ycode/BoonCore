@@ -107,8 +107,8 @@ export type LineField = 'qty' | 'price' | 'discount'
 const rupeesText = (paise: number) => (paise / 100).toFixed(2).replace(/\.00$/, '')
 
 /**
- * F4 qty, F5 price, F6 discount off MRP (₹ or % per unit, which sets the price), and an optional line note. The price
- * stays between the selling price and MRP, as the API enforces.
+ * F4 qty, F5 or F6 discount off MRP (₹ or % per unit), and an optional line note. The price per unit is read only: the
+ * discount sets it, so it stays between the selling price and MRP, as the API enforces.
  */
 export function LineEditDialog({
   line,
@@ -170,27 +170,18 @@ function LineEditForm({ line, field, onSave, onClose }: { line: BillLine; field:
           <Input value={qty} onChange={(e) => setQty(e.target.value)} inputMode="numeric" autoFocus={field === 'qty'} className="h-12 w-full text-lg" />
         </Field>
         <Field
-          label="Price per unit, ₹ (F5)"
+          label="Price per unit, ₹"
           help={range}
           error={priceOk ? undefined : adjustable ? `${formatPaise(line.listPrice)} to ${formatPaise(mrp)}` : `Fixed at ${formatPaise(mrp)}`}
         >
-          <Input
-            value={price}
-            onChange={(e) => {
-              setPrice(e.target.value)
-              setDisc('')
-            }}
-            inputMode="decimal"
-            readOnly={!adjustable}
-            autoFocus={field === 'price'}
-            className="h-12 w-full text-lg"
-          />
+          {/* Not typed in: the discount off MRP below sets it, so it always stays within MRP and the selling price. */}
+          <Input value={price} readOnly aria-readonly="true" tabIndex={-1} className="h-12 w-full bg-mist text-lg" />
         </Field>
       </div>
       {adjustable && (
         <div className="flex items-start gap-2">
           <Field label="Discount off MRP per unit (F6)" help={`Up to ${formatPaise(mrp - line.listPrice)}`} className="flex-1">
-            <Input value={disc} onChange={(e) => applyDiscount(e.target.value, discType)} inputMode="decimal" placeholder="0" autoFocus={field === 'discount'} className="h-12 w-full text-lg" />
+            <Input value={disc} onChange={(e) => applyDiscount(e.target.value, discType)} inputMode="decimal" placeholder="0" autoFocus={field === 'discount' || field === 'price'} className="h-12 w-full text-lg" />
           </Field>
           <div role="group" aria-label="Discount type" className="mt-6 flex overflow-hidden rounded-lg border border-line-strong">
             {(['FLAT', 'PERCENT'] as const).map((t) => (
