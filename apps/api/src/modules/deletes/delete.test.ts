@@ -135,7 +135,7 @@ beforeAll(async () => {
   variantId = product.variants[0].id;
   // Online orders now take stock from a physical location; the tests use MAIN.
   webId = (await prisma.location.findUniqueOrThrow({ where: { code: "MAIN" } })).id;
-  shopId = (await prisma.location.create({ data: { name: "del Test Shop", code: SHOP_CODE, type: "STORE" } })).id;
+  shopId = (await prisma.location.create({ data: { name: "del Test Shop", code: SHOP_CODE, billPrefix: `T${SHOP_CODE}`, type: "STORE" } })).id;
   await prisma.inventoryLevel.createMany({
     data: [
       { variantId, locationId: webId, quantity: 50 },

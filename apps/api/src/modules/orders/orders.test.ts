@@ -2,6 +2,7 @@ import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../../app.js";
 import { setMailer, type MailMessage } from "../../lib/mailer.js";
+import { webOrderNo } from "../../lib/orderNumbers.js";
 import { prisma } from "../../lib/prisma.js";
 import { cleanupTestCustomers, loginCustomer, testPhone } from "../../test/helpers.js";
 import { otpIpLimiter, otpPhoneLimiter, verifyIpLimiter } from "../auth/routes.js";
@@ -242,10 +243,12 @@ describe("checkout", () => {
     const before = await stockOf(v.d);
     const res = await checkout(0).expect(201);
     expect(res.body).toEqual({
-      orderNo: expect.stringMatching(/^BB-\d{4}-\d{6}$/),
+      orderNo: expect.stringMatching(/^BBW\d{2}-\d{5,}$/),
       paymentSessionId: `session_${res.body.orderNo}`,
       cashfreeEnv: "sandbox",
     });
+    // This year's (IST) website counter, e.g. BBW26-.
+    expect(res.body.orderNo.slice(0, 6)).toBe(webOrderNo(1).slice(0, 6));
     expect(await stockOf(v.d)).toBe(before - 2);
     expect((await agents[0].get("/api/cart")).body.items).toEqual([]);
     const order = await prisma.order.findUniqueOrThrow({ where: { orderNo: res.body.orderNo }, include: { items: true } });
@@ -393,6 +396,8 @@ describe("customer orders and tracking", () => {
     expect(res.body.firstName).toBe("Asha");
     expect(JSON.stringify(res.body)).not.toMatch(/Kochi|MG Road|9876543210|Kumar/);
     await request(app).post("/api/track").send({ orderNo, phone: "9123456789" }).expect(404);
+    // Typed in lower case, it still finds the order.
+    await request(app).post("/api/track").send({ orderNo: ` ${orderNo.toLowerCase()} `, phone: "98765 43210" }).expect(200);
   });
 });
 

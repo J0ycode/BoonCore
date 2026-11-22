@@ -531,6 +531,8 @@ model Location {
   phone          String?
   /// Public /stores/<slug> page address for a shop. Made from name and town when left empty.
   slug           String?             @unique
+  /// Start of this shop's POS bill numbers, e.g. POSB1 gives POSB1-00001. Sales are refused until it is set.
+  billPrefix     String?             @unique
   active         Boolean             @default(true)
   createdAt      DateTime            @default(now())
   inventory      InventoryLevel[]

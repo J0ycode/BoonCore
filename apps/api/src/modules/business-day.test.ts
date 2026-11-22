@@ -68,7 +68,7 @@ beforeAll(async () => {
   await cleanup();
   categoryId = (await prisma.category.findFirstOrThrow({ where: { parentId: null }, select: { id: true } })).id;
   mainId = (await prisma.location.findUniqueOrThrow({ where: { code: "MAIN" } })).id;
-  shopId = (await prisma.location.create({ data: { name: "bday Kochi Shop", code: "BDAY-A", type: "STORE" } })).id;
+  shopId = (await prisma.location.create({ data: { name: "bday Kochi Shop", code: "BDAY-A", billPrefix: "TBDAY-A", type: "STORE" } })).id;
   const roles = { owner: "OWNER", store: "STORE_STAFF", staff: "STAFF" } as const;
   const passwordHash = await argon2.hash(password);
   for (const key of Object.keys(users) as (keyof typeof users)[]) {

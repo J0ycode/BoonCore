@@ -11,6 +11,7 @@ import {
   exchangeBody,
   favouritesBody,
   locationQuery,
+  optionalLocationQuery,
   openBody,
   orderNoParam,
   returnBody,
@@ -62,15 +63,20 @@ posRouter.get("/staff-options", async (_req, res) => {
 
 posRouter.use("/access-requests", posAccessRouter);
 
-posRouter.get("/settings", async (_req, res) => {
-  const [settings, nextBillNo] = await Promise.all([pos.posSettings(), pos.nextBillNo()]);
+/** Pass ?locationId= to get that shop's next bill number; without it nextBillNo is null. */
+posRouter.get("/settings", async (req, res) => {
+  const { locationId } = optionalLocationQuery.parse(req.query);
+  if (locationId) await assertLocationAllowed(req.staff!, locationId);
+  const [settings, nextBillNo] = await Promise.all([pos.posSettings(), pos.nextBillNo(locationId)]);
   res.json({ settings, nextBillNo });
 });
 
 posRouter.put("/settings", ownerOnly, async (req, res) => {
   const settings = await pos.updatePosSettings(settingsBody.parse(req.body));
   await audit(req, { action: "pos.settings_updated", targetType: "Setting", targetId: "pos", fields: Object.keys(settings) });
-  res.json({ settings, nextBillNo: await pos.nextBillNo() });
+  const { locationId } = optionalLocationQuery.parse(req.query);
+  if (locationId) await assertLocationAllowed(req.staff!, locationId);
+  res.json({ settings, nextBillNo: await pos.nextBillNo(locationId) });
 });
 
 posRouter.get("/favourites", async (req, res) => {

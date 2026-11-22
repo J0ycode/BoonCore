@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { WEB_ORDER_NO_RE } from "../../lib/orderNumbers.js";
 import { indianPhone } from "../../lib/validators.js";
 
 const couponCode = z
@@ -27,7 +28,8 @@ export const orderNo = z
   .string()
   .trim()
   .toUpperCase()
-  .regex(/^BB-\d{4}-\d{6,}$/, "Enter a valid order number");
+  // BBW26-00001, or the older BB-2026-000123.
+  .regex(WEB_ORDER_NO_RE, "Enter a valid order number");
 
 export const orderNoParam = z.object({ orderNo });
 

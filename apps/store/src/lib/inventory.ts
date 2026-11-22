@@ -12,10 +12,12 @@ export type Location = {
   phone: string | null
   /** Public shop page address: www.boonbaby.in/stores/<slug>. */
   slug: string | null
+  /** Start of the shop's POS bill numbers: POSB1 gives POSB1-00001. The till refuses sales until it is set. */
+  billPrefix: string | null
   active: boolean
   createdAt: string
 }
-export type LocationInput = Pick<Location, 'name' | 'code' | 'type' | 'address' | 'phone' | 'slug' | 'active'>
+export type LocationInput = Pick<Location, 'name' | 'code' | 'type' | 'address' | 'phone' | 'slug' | 'billPrefix' | 'active'>
 export type LocationRef = { id: number; name: string; code: string }
 
 export type VariantRef = { id: number; sku: string; label: string; product: { id: number; name: string } }

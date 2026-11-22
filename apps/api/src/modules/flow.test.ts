@@ -58,7 +58,7 @@ beforeAll(async () => {
   await owner.post("/api/admin/auth/login").send({ username: ownerName, password }).expect(200);
   categoryId = (await prisma.category.findFirstOrThrow({ where: { parentId: null }, select: { id: true } })).id;
   mainId = (await prisma.location.findUniqueOrThrow({ where: { code: "MAIN" } })).id;
-  shopId = (await prisma.location.create({ data: { name: "Flow Shop A", code: "FLOW-A", type: "STORE" } })).id;
+  shopId = (await prisma.location.create({ data: { name: "Flow Shop A", code: "FLOW-A", billPrefix: "TFLOW-A", type: "STORE" } })).id;
   vi.spyOn(cashfreeApi, "createOrder").mockImplementation(async (input) => ({
     order_id: input.orderId,
     order_status: "ACTIVE",

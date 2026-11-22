@@ -75,7 +75,7 @@ beforeAll(async () => {
   });
   [v.a, v.b] = product.variants.map((x) => x.id);
   webId = (await prisma.location.findUniqueOrThrow({ where: { code: "WEB" } })).id;
-  const shop = await prisma.location.create({ data: { name: "pos Test Shop", code: SHOP_CODE, type: "STORE", phone: "9876500000" } });
+  const shop = await prisma.location.create({ data: { name: "pos Test Shop", code: SHOP_CODE, billPrefix: `T${SHOP_CODE}`, type: "STORE", phone: "9876500000" } });
   shopId = shop.id;
   // STAFF may only use the POS at an assigned shop.
   await prisma.staffLocation.create({ data: { userId: cashier.id, locationId: shopId } });
@@ -152,7 +152,8 @@ describe("pos", () => {
       cashTendered: 60_000,
     }).expect(201);
     expect(res.body).toMatchObject({ total: 112_500, changeGiven: 10_000 });
-    expect(res.body.orderNo).toMatch(/^POS-\d{6}$/);
+    // The shop's own counter: its first bill.
+    expect(res.body.orderNo).toBe(`T${SHOP_CODE}-00001`);
     orderNo = res.body.orderNo;
 
     expect(await levelOf(v.a, shopId)).toBe(3);
@@ -191,6 +192,18 @@ describe("pos", () => {
     expect(await levelOf(v.b, shopId)).toBe(1);
   });
 
+  it("refuses a sale at a shop without a bill prefix, with a message telling staff to set it", async () => {
+    await prisma.location.update({ where: { id: shopId }, data: { billPrefix: null } });
+    try {
+      const res = await sale({ lines: [{ variantId: v.a, qty: 1, unitPrice: 50_000 }], payments: [{ method: "CARD", amount: 50_000 }] });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/no bill number prefix.*Locations page/);
+      expect(await levelOf(v.a, shopId)).toBe(3);
+    } finally {
+      await prisma.location.update({ where: { id: shopId }, data: { billPrefix: `T${SHOP_CODE}` } });
+    }
+  });
+
   it("reuses one walk-in customer for sales without a phone", async () => {
     const one = await sale({ lines: [{ variantId: v.a, qty: 1, unitPrice: 50_000 }], payments: [{ method: "CARD", amount: 50_000 }] }).expect(201);
     const two = await sale({
@@ -198,6 +211,9 @@ describe("pos", () => {
       discount: { type: "FLAT", value: 5_000 },
       payments: [{ method: "CASH", amount: 45_000 }],
     }).expect(201);
+    // Bills at a shop are numbered one after another from its own counter.
+    expect(one.body.orderNo).toMatch(new RegExp(`^T${SHOP_CODE}-\\d{5}$`));
+    expect(Number(two.body.orderNo.slice(-5))).toBe(Number(one.body.orderNo.slice(-5)) + 1);
     const orders = await prisma.order.findMany({ where: { orderNo: { in: [one.body.orderNo, two.body.orderNo] } } });
     const walkIn = await prisma.customer.findUniqueOrThrow({ where: { phone: WALK_IN_PHONE } });
     expect(orders.map((o) => o.customerId)).toEqual([walkIn.id, walkIn.id]);
@@ -294,7 +310,10 @@ describe("pos v2", () => {
   it("shows settings to staff but lets only owners change them", async () => {
     const got = await agent.get("/api/admin/pos/settings").expect(200);
     expect(got.body.settings).toEqual(DEFAULT_POS_SETTINGS);
-    expect(got.body.nextBillNo).toMatch(/^POS-\d{6}$/);
+    expect(got.body.nextBillNo).toBeNull();
+    const forShop = await agent.get("/api/admin/pos/settings").query({ locationId: shopId }).expect(200);
+    const last = await prisma.numberSequence.findUniqueOrThrow({ where: { key: `pos-bill:${shopId}` } });
+    expect(forShop.body.nextBillNo).toBe(`T${SHOP_CODE}-${String(last.value + 1).padStart(5, "0")}`);
     expect((await agent.put("/api/admin/pos/settings").send(DEFAULT_POS_SETTINGS)).status).toBe(403);
     const saved = await owner.put("/api/admin/pos/settings").send({ ...DEFAULT_POS_SETTINGS, maxLineDiscountPct: 15 }).expect(200);
     expect(saved.body.settings.maxLineDiscountPct).toBe(15);

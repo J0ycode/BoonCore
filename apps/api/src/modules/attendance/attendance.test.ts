@@ -52,8 +52,8 @@ beforeAll(async () => {
   await cleanup();
   loginIpLimiter.reset();
   const passwordHash = await argon2.hash(password);
-  ids.shop = (await prisma.location.create({ data: { name: "att Shop", code: SHOP, type: "STORE" } })).id;
-  ids.other = (await prisma.location.create({ data: { name: "att Other", code: OTHER, type: "STORE" } })).id;
+  ids.shop = (await prisma.location.create({ data: { name: "att Shop", code: SHOP, billPrefix: `T${SHOP}`, type: "STORE" } })).id;
+  ids.other = (await prisma.location.create({ data: { name: "att Other", code: OTHER, billPrefix: `T${OTHER}`, type: "STORE" } })).id;
   ids.staff = (await prisma.user.create({ data: { username: USERS.staff, name: "att Staff", role: "STAFF", passwordHash } })).id;
   ids.store = (await prisma.user.create({ data: { username: USERS.store, name: "att Store", role: "STORE_STAFF", passwordHash } })).id;
   ids.owner = (await prisma.user.create({ data: { username: USERS.owner, name: "att Owner", role: "OWNER", passwordHash } })).id;

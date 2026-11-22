@@ -6,7 +6,7 @@ const checkout = vi.fn<(options: CashfreeCheckoutOptions) => Promise<CashfreeChe
 const load = vi.fn()
 vi.mock('@cashfreepayments/cashfree-js', () => ({ load: (...args: unknown[]) => load(...args) }))
 
-const started = { orderNo: 'BB-1001', paymentSessionId: 'session_1', cashfreeEnv: 'sandbox' as const }
+const started = { orderNo: 'BBW26-01001', paymentSessionId: 'session_1', cashfreeEnv: 'sandbox' as const }
 // The tests run without a DOM; only the width is read from the container.
 const box = { clientWidth: 343 } as HTMLElement
 

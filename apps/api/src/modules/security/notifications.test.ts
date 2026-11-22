@@ -149,7 +149,7 @@ describe("device preferences", () => {
 
 describe("sale notifications", () => {
   it("report a POS sale with shop, total, payment and cashier, and no customer details", async () => {
-    const location = await prisma.location.create({ data: { name: "Notify Test Shop", code: LOCATION_CODE, type: "STORE" } });
+    const location = await prisma.location.create({ data: { name: "Notify Test Shop", code: LOCATION_CODE, billPrefix: `T${LOCATION_CODE}`, type: "STORE" } });
     const customer = await prisma.customer.create({ data: { name: "Walk-in NTEST", phone: testPhone(GROUP, 1) } });
     const orderNo = "NTEST-POS-1";
     await prisma.order.create({

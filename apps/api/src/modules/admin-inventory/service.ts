@@ -62,7 +62,15 @@ export function listLocations(ids: number[] | null = null) {
   return prisma.location.findMany({ where: ids ? { id: { in: ids } } : {}, orderBy: [{ type: "asc" }, { name: "asc" }] });
 }
 
+/** Bill prefixes are unique so two shops never print the same bill number. */
+async function assertBillPrefixFree(prefix: string | null | undefined, id?: number) {
+  if (!prefix) return;
+  const taken = await prisma.location.findFirst({ where: { billPrefix: prefix, ...(id && { id: { not: id } }) }, select: { name: true } });
+  if (taken) throw new HttpError(409, `${taken.name} already uses the bill prefix ${prefix}`);
+}
+
 export async function createLocation(data: z.infer<typeof locationBody>) {
+  await assertBillPrefixFree(data.billPrefix);
   try {
     return await prisma.location.create({ data: { ...data, slug: await resolveLocationSlug(data) } });
   } catch (err) {
@@ -80,6 +88,7 @@ export async function updateLocation(id: number, data: z.infer<typeof locationBo
   if (existing.type === "ONLINE") {
     throw new HttpError(409, "The website location is no longer used: the website sells pooled stock from the store and shops");
   }
+  await assertBillPrefixFree(data.billPrefix, id);
   // No slug in the request (older forms) keeps the current one, so a rename never breaks a shared /stores link.
   const slug = data.slug === undefined && existing.slug ? existing.slug : await resolveLocationSlug(data, id);
   try {

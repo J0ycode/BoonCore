@@ -142,7 +142,7 @@ export function TillPage() {
   // A remembered pick whose account has since gone inactive is dropped rather than sent (the API would refuse it).
   const staffOptions = useQuery(staffOptionsQuery)
   const assistedById = staffOptions.data?.some((s) => s.id === assistedBy) ? (assistedBy ?? undefined) : undefined
-  const settingsQuery = useQuery({ queryKey: settingsQueryKey, queryFn: fetchSettings, staleTime: 60_000 })
+  const settingsQuery = useQuery({ queryKey: [...settingsQueryKey, shop.id], queryFn: () => fetchSettings(shop.id), staleTime: 60_000 })
   const settings = settingsQuery.data?.settings
   const today = todayIst()
   const day = useQuery({ queryKey: ['pos', 'day', shop.id, today], queryFn: () => fetchDay(shop.id, today), staleTime: 300_000 })
@@ -158,7 +158,7 @@ export function TillPage() {
     enabled: dialog === 'reprint' && !!lastOrderNo,
   })
 
-  // A "start return" link from the sales list arrives as ?return=POS-…; drop it from the URL once read.
+  // A "start return" link from the sales list arrives as ?return=POSB1-…; drop it from the URL once read.
   useEffect(() => {
     if (params.has('return')) setParams({}, { replace: true })
   }, [params, setParams])
@@ -491,6 +491,7 @@ export function TillPage() {
           )}
           {returnMode && (
             <ReturnPanel
+              billPrefix={shop.billPrefix}
               orderNo={returnOrderNo}
               onOrderNo={(no) => {
                 setReturnOrderNo(no)

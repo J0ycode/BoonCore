@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import type { Prisma } from "../../generated/prisma/client.js";
 import type { OrderStatus } from "../../generated/prisma/enums.js";
 import { cashfreeConfig, commerce } from "../../lib/config.js";
+import { webOrderKey, webOrderNo } from "../../lib/orderNumbers.js";
 import { prisma } from "../../lib/prisma.js";
+import { nextNumber } from "../../lib/sequence.js";
 import { returnOnlineStock, takeOnlineStock } from "../../lib/stock.js";
 import { HttpError } from "../../middleware/error.js";
 import { addItemsToCart } from "../account/cart.js";
@@ -15,7 +17,6 @@ import { createRefundTask, notifyRefundTask } from "../refunds/service.js";
 import { notifyInBackground, notifyOrderPaid } from "../security/notify.js";
 import { notifyOrderPicks } from "../stock-requests/notify.js";
 
-const orderNoFor = (id: number, at: Date) => `BB-${at.getFullYear()}-${String(id).padStart(6, "0")}`;
 const unavailable = (variantId: number) =>
   new HttpError(409, "Some items are no longer available in that quantity", { problems: [{ variantId }] });
 
@@ -99,7 +100,8 @@ export async function checkout(
       const line = lines.find((l) => l.variantId === item.variantId);
       if (line) await tx.orderItem.update({ where: { id: line.id }, data: { pickFrom: picks } });
     }
-    const orderNo = orderNoFor(created.id, now);
+    // BBW26-00001: a per-year (IST) counter, taken last so a sold-out cart does not use up a number.
+    const orderNo = webOrderNo(await nextNumber(tx, webOrderKey(now)), now);
     const updated = await tx.order.update({
       where: { id: created.id },
       data: { orderNo, payments: { create: { providerOrderId: orderNo, amount: total } } },

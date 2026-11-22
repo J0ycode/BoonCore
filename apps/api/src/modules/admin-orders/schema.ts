@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizeOrderNo } from "../../lib/orderNumbers.js";
 import { TEMPLATE_KEYS } from "../admin-settings/templates.js";
 
 const ORDER_STATUSES = ["PENDING_PAYMENT", "PAID", "PACKED", "SHIPPED", "DELIVERED", "CANCELLED", "EXPIRED"] as const;
@@ -21,7 +22,8 @@ export const listQuery = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
 });
 
-export const orderNoParam = z.object({ orderNo: z.string().trim().min(1).max(40) });
+/** Order numbers are stored upper case, so a typed "bbw26-00001" finds BBW26-00001. */
+export const orderNoParam = z.object({ orderNo: z.string().trim().min(1).max(40).transform(normalizeOrderNo) });
 export const messageParams = orderNoParam.extend({ key: z.enum(TEMPLATE_KEYS) });
 
 const httpUrl = z

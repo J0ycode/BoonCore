@@ -5,7 +5,8 @@ import { OrderTimeline } from '../components/OrderTimeline.tsx'
 import { ApiError, errorMessage } from '../lib/api.ts'
 import { statusLabels, trackOrder, type Tracking } from '../lib/orders.ts'
 
-const ORDER_NO_RE = /^BB-\d{4}-\d{6,}$/
+/** BBW26-00001, or an older BB-2026-000123. */
+const ORDER_NO_RE = /^(BBW\d{2}-\d{5,}|BB-\d{4}-\d{6,})$/
 const field = 'field mt-1'
 
 export function TrackPage() {
@@ -20,7 +21,7 @@ export function TrackPage() {
     e.preventDefault()
     const no = orderNo.trim().toUpperCase()
     setResult(null)
-    if (!ORDER_NO_RE.test(no)) return setError('Enter your order number, e.g. BB-2026-000123.')
+    if (!ORDER_NO_RE.test(no)) return setError('Enter your order number, e.g. BBW26-00001.')
     if (!MOBILE_RE.test(phone)) return setError('Enter a valid 10-digit mobile number starting with 6-9.')
     setError(null)
     setBusy(true)
@@ -54,7 +55,7 @@ export function TrackPage() {
             className={`${field} uppercase`}
             value={orderNo}
             onChange={(e) => setOrderNo(e.target.value)}
-            placeholder="BB-2026-000123"
+            placeholder="BBW26-00001"
             maxLength={30}
             autoComplete="off"
             required

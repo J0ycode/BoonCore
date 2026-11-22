@@ -49,7 +49,7 @@ export type DeleteChoice = { value: string; label: string; help?: ReactNode }
 export type DeleteDialogProps = {
   open: boolean
   onClose: () => void
-  /** e.g. "Delete order BB-2026-000123" */
+  /** e.g. "Delete order BBW26-00001" */
   title: string
   /** What will be deleted and what happens as a result. */
   consequences: ReactNode

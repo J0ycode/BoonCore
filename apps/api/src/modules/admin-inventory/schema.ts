@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BILL_PREFIX_RE } from "../../lib/orderNumbers.js";
 
 const optionalText = (max: number) =>
   z
@@ -38,6 +39,14 @@ export const locationBody = z.object({
     .toLowerCase()
     .max(80)
     .refine((s) => s === "" || /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(s), "Use lowercase letters, digits and single dashes")
+    .transform((s) => s || null)
+    .nullish(),
+  /** Start of the shop's POS bill numbers, e.g. POSB1 gives POSB1-00001. Empty clears it; missing keeps it. */
+  billPrefix: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .refine((s) => s === "" || BILL_PREFIX_RE.test(s), "Use 2-8 letters, optionally followed by up to 3 digits, e.g. POSB1")
     .transform((s) => s || null)
     .nullish(),
   active: z.boolean().default(true),

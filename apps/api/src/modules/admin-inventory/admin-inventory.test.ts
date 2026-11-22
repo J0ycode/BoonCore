@@ -84,6 +84,18 @@ describe("admin inventory", () => {
     expect(list.body.items.map((l: { id: number }) => l.id)).toEqual(expect.arrayContaining([mainId, storeId]));
   });
 
+  it("sets a shop's bill prefix, keeps it when not sent, and refuses a bad or taken one", async () => {
+    const body = { name: "p4inv Kochi Store", code: "P4INV-STORE", type: "STORE" };
+    const set = await agent.put(`/api/admin/inventory/locations/${storeId}`).send({ ...body, billPrefix: " pfourb1 " }).expect(200);
+    expect(set.body.billPrefix).toBe("PFOURB1");
+    expect((await agent.put(`/api/admin/inventory/locations/${storeId}`).send(body).expect(200)).body.billPrefix).toBe("PFOURB1");
+    expect((await agent.put(`/api/admin/inventory/locations/${storeId}`).send({ ...body, billPrefix: "P4-B1" })).status).toBe(400);
+    const other = await agent.post("/api/admin/inventory/locations").send({ name: "p4inv Other", code: "p4inv-other", type: "STORE", billPrefix: "PFOURB1" });
+    expect(other.status).toBe(409);
+    expect(other.body.error).toMatch(/already uses the bill prefix PFOURB1/);
+    expect((await agent.put(`/api/admin/inventory/locations/${storeId}`).send({ ...body, billPrefix: "" }).expect(200)).body.billPrefix).toBeNull();
+  });
+
   it("does not let the main store room be renamed", async () => {
     const res = await agent
       .put(`/api/admin/inventory/locations/${mainId}`)

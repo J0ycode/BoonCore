@@ -98,7 +98,7 @@ function AddSheet({ onClose }: { onClose: () => void }) {
     <Sheet open title="Add a refund to do" onClose={onClose} dismissible={false}>
       <form onSubmit={submit} className="grid gap-3">
         <p className="text-sm text-ink/70">For a return or refund you accepted on a website order. Cancelling a paid order adds one automatically.</p>
-        <Field label="Order number"><Input value={orderNo} onChange={(e) => setOrderNo(e.target.value)} placeholder="BB-2026-000123" maxLength={40} required /></Field>
+        <Field label="Order number"><Input value={orderNo} onChange={(e) => setOrderNo(e.target.value)} placeholder="BBW26-00001" maxLength={40} required /></Field>
         <Field label="Amount (₹)"><Input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" required /></Field>
         <Field label="Reason"><Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} maxLength={500} required /></Field>
         {save.isError && <Banner tone="critical">{errorMessage(save.error)}</Banner>}

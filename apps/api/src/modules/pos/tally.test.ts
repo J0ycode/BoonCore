@@ -69,7 +69,7 @@ beforeAll(async () => {
     include: { variants: true },
   });
   variantId = product.variants[0].id;
-  shopId = (await prisma.location.create({ data: { name: "tally Test Shop", code: SHOP_CODE, type: "STORE" } })).id;
+  shopId = (await prisma.location.create({ data: { name: "tally Test Shop", code: SHOP_CODE, billPrefix: `T${SHOP_CODE}`, type: "STORE" } })).id;
   await prisma.staffLocation.create({ data: { userId: cashier.id, locationId: shopId } });
   await prisma.inventoryLevel.create({ data: { variantId, locationId: shopId, quantity: 20 } });
   agent = request.agent(app);

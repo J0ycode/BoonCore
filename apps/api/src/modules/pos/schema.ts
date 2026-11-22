@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizeOrderNo } from "../../lib/orderNumbers.js";
 import { indianPhone, personName } from "../../lib/validators.js";
 
 const optionalText = (max: number) =>
@@ -20,7 +21,8 @@ const count = z.number().int().min(0).max(100_000);
 /** OWNER/DEVELOPER credentials typed at the till to approve a discount beyond the staff cap. Verified server-side. */
 export const approval = z.object({ username: z.string().trim().toLowerCase().min(3).max(64), password: z.string().min(1).max(200) });
 
-export const orderNoParam = z.object({ orderNo: z.string().trim().min(1).max(40) });
+/** Bill numbers are stored upper case, so "posb1-00012" finds POSB1-00012. */
+export const orderNoParam = z.object({ orderNo: z.string().trim().min(1).max(40).transform(normalizeOrderNo) });
 
 export const searchQuery = z.object({
   locationId: queryId,
@@ -111,6 +113,7 @@ export const settingsBody = z.object({
 });
 
 export const locationQuery = z.object({ locationId: queryId });
+export const optionalLocationQuery = z.object({ locationId: queryId.optional() });
 
 export const favouritesBody = z.object({
   locationId: positiveId,

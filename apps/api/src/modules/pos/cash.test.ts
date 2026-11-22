@@ -65,8 +65,8 @@ beforeAll(async () => {
   await cleanup();
   loginIpLimiter.reset();
   approvalLimiter.reset();
-  shopA = (await prisma.location.create({ data: { name: "Cash Test A", code: SHOP_A, type: "STORE" } })).id;
-  shopB = (await prisma.location.create({ data: { name: "Cash Test B", code: SHOP_B, type: "STORE" } })).id;
+  shopA = (await prisma.location.create({ data: { name: "Cash Test A", code: SHOP_A, billPrefix: `T${SHOP_A}`, type: "STORE" } })).id;
+  shopB = (await prisma.location.create({ data: { name: "Cash Test B", code: SHOP_B, billPrefix: `T${SHOP_B}`, type: "STORE" } })).id;
   for (const [key, u] of Object.entries(users) as [keyof typeof users, (typeof users)[keyof typeof users]][]) {
     const created = await prisma.user.create({
       data: { username: u.username, name: u.name, role: u.role, passwordHash: await argon2.hash(u.password) },

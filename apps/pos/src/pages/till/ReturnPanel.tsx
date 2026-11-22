@@ -18,10 +18,17 @@ export const returnBlocked = (receipt: Pick<Receipt, 'returnBy'> | undefined, li
 const dayLabel = (ymd: string) =>
   new Date(`${ymd}T00:00:00+05:30`).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' })
 
-/** "123" and "pos-123" both mean POS-000123. */
-const toOrderNo = (s: string) => {
-  const digits = s.trim().toUpperCase().replace(/^POS-?/, '')
-  return /^\d{1,6}$/.test(digits) ? `POS-${digits.padStart(6, '0')}` : s.trim().toUpperCase()
+/**
+ * The bill number for what was typed at the till, any case. "12" means this shop's bill 12 (POSB1-00012);
+ * "posb2-12" is POSB2-00012; a full number is used as is. Older bills: "pos-123" is POS-000123.
+ */
+export const toOrderNo = (s: string, billPrefix: string | null) => {
+  const typed = s.trim().toUpperCase()
+  if (/^\d{1,6}$/.test(typed)) return billPrefix ? `${billPrefix}-${typed.padStart(5, '0')}` : typed
+  const old = /^POS-?(\d{1,6})$/.exec(typed)
+  if (old) return `POS-${old[1].padStart(6, '0')}`
+  const short = /^([A-Z]{2,8}\d{0,3})-(\d{1,5})$/.exec(typed)
+  return short ? `${short[1]}-${short[2].padStart(5, '0')}` : typed
 }
 
 const stepClass = 'inline-flex size-11 items-center justify-center rounded-lg border border-line-strong bg-surface text-lg font-semibold hover:border-night disabled:opacity-40'
@@ -31,6 +38,7 @@ const stepClass = 'inline-flex size-11 items-center justify-center rounded-lg bo
  * come back, and they go back into stock. Items added to the bill below become an exchange; the right panel shows the net.
  */
 export function ReturnPanel({
+  billPrefix,
   orderNo,
   onOrderNo,
   receipt,
@@ -48,6 +56,8 @@ export function ReturnPanel({
   takeBackText,
   onTakeBackText,
 }: {
+  /** This shop's bill prefix, so a bare "12" finds its bill 12. */
+  billPrefix: string | null
   orderNo: string | null
   onOrderNo: (orderNo: string | null) => void
   receipt: Receipt | undefined
@@ -76,7 +86,7 @@ export function ReturnPanel({
     const q = lookup.trim()
     if (!q) return setLookupError('Enter the bill number from the receipt.')
     setLookupError(null)
-    onOrderNo(toOrderNo(q))
+    onOrderNo(toOrderNo(q, billPrefix))
   }
 
   const blocked = returnBlocked(receipt, limited)
@@ -107,7 +117,7 @@ export function ReturnPanel({
               <input
                 value={lookup}
                 onChange={(e) => setLookup(e.target.value)}
-                placeholder="Bill no. from the receipt (e.g. 123 or POS-000123)"
+                placeholder={`Bill no. from the receipt (e.g. 12 or ${billPrefix ?? 'POSB1'}-00012)`}
                 autoComplete="off"
                 required
                 aria-describedby="return-rule"

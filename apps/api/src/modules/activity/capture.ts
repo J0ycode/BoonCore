@@ -1,6 +1,7 @@
 import type { Request, RequestHandler, Response } from "express";
 import type { ActivitySeverity } from "../../generated/prisma/enums.js";
 import { OrderStatus } from "../../generated/prisma/enums.js";
+import { ORDER_NO_RE } from "../../lib/orderNumbers.js";
 import { detectApp } from "../dev/apps.js";
 import { matchedRoute } from "../dev/metrics.js";
 import { type ActivityCategory, type ActivityEntry, logActivity } from "./log.js";
@@ -173,8 +174,8 @@ const LOW_PRIORITY = /^\/api\/(cart|wishlist)/;
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const READS = new Set(["GET", "HEAD"]);
 const SENSITIVE_FIELD = /pass|otp|token|secret|key|card|upi|cvv|pin/i;
-/** Online orders look like BB-2026-000123, POS bills like POS-000123. */
-const ORDER_NO = /^[A-Z]{2,4}(-\d{4})?-\d{1,9}$/;
+/** Online orders look like BBW26-00001, POS bills like POSB1-00001 (older rows: BB-2026-000123, POS-000123). */
+const ORDER_NO = ORDER_NO_RE;
 
 export const APP_LABELS: Record<string, string> = {
   shop: "Shop",

@@ -26,7 +26,7 @@ export const TEMPLATE_MAX_LENGTH = 1000
 
 export const PLACEHOLDERS: { name: string; help: string }[] = [
   { name: 'name', help: 'Customer name on the order' },
-  { name: 'orderNo', help: 'Order number, e.g. BB-2026-000123' },
+  { name: 'orderNo', help: 'Order number, e.g. BBW26-00001' },
   { name: 'items', help: 'One line per item with size and quantity' },
   { name: 'total', help: 'Order total in rupees' },
   { name: 'courier', help: 'Courier name (after shipping)' },

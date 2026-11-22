@@ -42,8 +42,8 @@ async function login(username: string) {
 beforeAll(async () => {
   await cleanup();
   const passwordHash = await argon2.hash(password);
-  shopA = (await prisma.location.create({ data: { name: "acl Shop A", code: "ACL-A", type: "STORE" } })).id;
-  shopB = (await prisma.location.create({ data: { name: "acl Shop B", code: "ACL-B", type: "STORE" } })).id;
+  shopA = (await prisma.location.create({ data: { name: "acl Shop A", code: "ACL-A", billPrefix: "TACL-A", type: "STORE" } })).id;
+  shopB = (await prisma.location.create({ data: { name: "acl Shop B", code: "ACL-B", billPrefix: "TACL-B", type: "STORE" } })).id;
   const make = async (key: keyof typeof users, role: StaffRole, extra: { canSendOtp?: boolean; shops?: number[] } = {}) => {
     const user = await prisma.user.create({
       data: {

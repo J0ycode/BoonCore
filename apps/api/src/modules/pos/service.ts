@@ -4,6 +4,7 @@ import { hasFullAccess } from "../../lib/access.js";
 import { istDateStart, istDayStart } from "../../lib/istTime.js";
 import { prisma } from "../../lib/prisma.js";
 import { RateLimiter } from "../../lib/rateLimit.js";
+import { posBillKey, posBillNo } from "../../lib/orderNumbers.js";
 import { nextNumber } from "../../lib/sequence.js";
 import { applyStockChange } from "../../lib/stock.js";
 import { HttpError } from "../../middleware/error.js";
@@ -35,7 +36,7 @@ const dayRange = (day: string) => {
   return { gte: start, lt: new Date(start.getTime() + DAY_MS) };
 };
 
-const shopSelect = { id: true, name: true, code: true, address: true, phone: true } as const;
+const shopSelect = { id: true, name: true, code: true, address: true, phone: true, billPrefix: true } as const;
 
 // ---- Settings ----
 
@@ -84,10 +85,13 @@ export async function updatePosSettings(body: SettingsBody) {
   return posSettings();
 }
 
-/** The number the next bill will most likely get. A preview only: another till may take it first. */
-export async function nextBillNo() {
-  const seq = await prisma.numberSequence.findUnique({ where: { key: "pos" } });
-  return `POS-${pad((seq?.value ?? 0) + 1)}`;
+/** The number the next bill at a shop will most likely get. A preview only: another till may take it first. */
+export async function nextBillNo(locationId: number | undefined) {
+  if (!locationId) return null;
+  const shop = await prisma.location.findUnique({ where: { id: locationId }, select: { billPrefix: true } });
+  if (!shop?.billPrefix) return null;
+  const seq = await prisma.numberSequence.findUnique({ where: { key: posBillKey(locationId) } });
+  return posBillNo(shop.billPrefix, (seq?.value ?? 0) + 1);
 }
 
 /** Paise to add so the total lands on a whole rupee (50 paise rounds up). Zero when round-off is off. */
@@ -142,7 +146,7 @@ export async function listShops(ids: number[] | null = null) {
 }
 
 async function requireShop(tx: Tx, id: number) {
-  const shop = await tx.location.findUnique({ where: { id }, select: { ...shopSelect, type: true, active: true } });
+  const shop = await tx.location.findUnique({ where: { id }, select: { ...shopSelect, type: true, active: true, billPrefix: true } });
   if (!shop || shop.type !== "STORE") throw new HttpError(404, "Shop not found");
   if (!shop.active) throw new HttpError(409, "This shop is not active");
   return shop;
@@ -300,6 +304,9 @@ async function saleInTx(
   creditAvailable = 0,
 ) {
   const shop = await requireShop(tx, body.locationId);
+  if (!shop.billPrefix) {
+    throw new HttpError(400, `${shop.name} has no bill number prefix yet. Ask the owner to set it on the Locations page.`);
+  }
   const assistant = await resolveAssistant(tx, body.assistedById);
   const settings = await posSettings(tx);
   const ids = [...new Set(body.lines.map((l) => l.variantId))];
@@ -386,7 +393,7 @@ async function saleInTx(
         update: {},
       });
 
-  const orderNo = `POS-${pad(await nextNumber(tx, "pos"))}`;
+  const orderNo = posBillNo(shop.billPrefix, await nextNumber(tx, posBillKey(shop.id)));
   const now = new Date();
   const approvedBy = needsApproval ? approver : null;
   const order = await tx.order.create({
@@ -654,7 +661,7 @@ export async function listSales({ locationId, day, q, method, returned }: SalesQ
       ? {
           OR: [
             { orderNo: { contains: q, mode: "insensitive" } },
-            // Only digit-like searches match phone numbers, so "POS-0001" does not match phones containing 0001.
+            // Only digit-like searches match phone numbers, so "POSB1-0001" does not match phones containing 0001.
             ...(/^[\d\s+-]{4,}$/.test(q) ? [{ customer: { phone: { contains: q.replace(/\D/g, "").slice(-10) } } }] : []),
           ],
         }

@@ -8,7 +8,8 @@ export const paymentMethods: { value: PaymentMethod; label: string }[] = [
 ]
 export const methodLabel = (m: PaymentMethod | null) => paymentMethods.find((x) => x.value === m)?.label ?? '—'
 
-export type Shop = { id: number; name: string; code: string; address: string | null; phone: string | null }
+/** billPrefix starts the shop's bill numbers (POSB1 gives POSB1-00001); null means sales are refused until it is set. */
+export type Shop = { id: number; name: string; code: string; address: string | null; phone: string | null; billPrefix: string | null }
 
 export type ProductHit = {
   variantId: number
@@ -275,7 +276,9 @@ export const voidCashEntry = (id: number, reason: string) => request<{ entry: Ca
 export const saveTally = (locationId: number, day: string, note?: string, denominations?: Denominations) =>
   request<DayReport>('POST', '/pos/day/tally', { locationId, day, note, denominations })
 
-export const fetchSettings = () => request<{ settings: PosSettings; nextBillNo: string }>('GET', '/pos/settings')
+/** nextBillNo previews the shop's next bill number; null when the shop has no bill prefix. */
+export const fetchSettings = (locationId: number) =>
+  request<{ settings: PosSettings; nextBillNo: string | null }>('GET', `/pos/settings?${qs({ locationId })}`)
 
 export const fetchFavourites = async (locationId: number) =>
   (await request<{ items: ProductHit[] }>('GET', `/pos/favourites?${qs({ locationId })}`)).items

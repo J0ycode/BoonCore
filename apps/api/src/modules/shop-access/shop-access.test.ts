@@ -62,8 +62,8 @@ beforeAll(async () => {
   savedSettings = await prisma.setting.findMany({ where: { key: { in: POS_SETTING_KEYS } }, select: { key: true, value: true } });
   await prisma.setting.deleteMany({ where: { key: { in: POS_SETTING_KEYS } } });
   const passwordHash = await argon2.hash(password);
-  shopA = (await prisma.location.create({ data: { name: "sat Shop A", code: "SAT-A", type: "STORE" } })).id;
-  shopB = (await prisma.location.create({ data: { name: "sat Shop B", code: "SAT-B", type: "STORE" } })).id;
+  shopA = (await prisma.location.create({ data: { name: "sat Shop A", code: "SAT-A", billPrefix: "TSAT-A", type: "STORE" } })).id;
+  shopB = (await prisma.location.create({ data: { name: "sat Shop B", code: "SAT-B", billPrefix: "TSAT-B", type: "STORE" } })).id;
   for (const key of Object.keys(users) as Key[]) {
     ids[key] = (await prisma.user.create({ data: { username: users[key], name: `sat ${key}`, role: roles[key], passwordHash } })).id;
   }

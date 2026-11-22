@@ -53,7 +53,16 @@ export function LocationsPage() {
                   </span>
                 ),
               },
-              { id: 'code', header: 'Code', cell: (l) => <span className="font-mono text-xs">{l.code}</span> },
+              {
+                id: 'code',
+                header: 'Code',
+                cell: (l) => (
+                  <span className="font-mono text-xs">
+                    {l.code}
+                    {l.billPrefix && <span className="block text-ink/60">Bills {l.billPrefix}-00001</span>}
+                  </span>
+                ),
+              },
               { id: 'type', header: 'Type', cell: (l) => typeLabels[l.type] },
               {
                 id: 'contact',
@@ -117,6 +126,7 @@ function LocationForm({ location, onDone }: { location: Location | null; onDone:
     address: location?.address ?? '',
     phone: location?.phone ?? '',
     slug: location?.slug ?? '',
+    billPrefix: location?.billPrefix ?? '',
     active: location?.active ?? true,
   })
   const save = useMutation({
@@ -186,6 +196,25 @@ function LocationForm({ location, onDone }: { location: Location | null; onDone:
           />
           <p id={`${formId}-slug-help`} className="mt-1 text-xs text-ink/60">
             www.boonbaby.in/stores/{form.slug || '…'}. Leave empty to make one from the name and town. Changing it breaks links already shared.
+          </p>
+        </div>
+      )}
+      {form.type === 'STORE' && (
+        <div>
+          <label htmlFor={`${formId}-bill-prefix`} className="mb-1 block font-medium">Bill number prefix</label>
+          <input
+            id={`${formId}-bill-prefix`}
+            maxLength={11}
+            pattern="[A-Z]{2,8}[0-9]{0,3}"
+            title="2-8 capital letters, then up to 3 digits, e.g. POSB1"
+            aria-describedby={`${formId}-bill-prefix-help`}
+            value={form.billPrefix ?? ''}
+            onChange={(e) => set('billPrefix', e.target.value.toUpperCase())}
+            className={`${fieldClass} w-full font-mono`}
+          />
+          <p id={`${formId}-bill-prefix-help`} className="mt-1 text-xs text-ink/60">
+            Bills here are numbered {form.billPrefix || '…'}-00001, {form.billPrefix || '…'}-00002 and so on. The till refuses sales until this is set.
+            Each shop needs its own prefix.
           </p>
         </div>
       )}

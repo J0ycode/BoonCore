@@ -67,6 +67,8 @@ afterAll(async () => {
 describe("route helpers", () => {
   it("normalises raw ids out of unmatched paths", () => {
     expect(normalisePath("/api/admin/orders/BB-2026-000123/status")).toBe("/api/admin/orders/:orderNo/status");
+    expect(normalisePath("/api/admin/orders/BBW26-00001/status")).toBe("/api/admin/orders/:orderNo/status");
+    expect(normalisePath("/api/admin/pos/sales/POSB2-00012/receipt")).toBe("/api/admin/pos/sales/:orderNo/receipt");
     expect(normalisePath("/api/admin/products/42/")).toBe("/api/admin/products/:id");
   });
   it("takes the target from the first route param", () => {
