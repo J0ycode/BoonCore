@@ -147,7 +147,7 @@ describe("full product flow: store → bill → website → shop → POS → onl
       .post("/api/admin/pos/sales")
       .send({
         locationId: shopId,
-        lines: [{ variantId, qty: 2 }],
+        lines: [{ variantId, qty: 2, unitPrice: 44_900 }],
         payments: [{ method: "CASH", amount: 89_800 }],
         customer: { phone: testPhone(PHONE_GROUP, 1).slice(3), name: "Flow Parent" },
       })

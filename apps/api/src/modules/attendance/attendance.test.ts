@@ -314,11 +314,12 @@ describe("attendance kiosk", () => {
 });
 
 describe("pos discount cap", () => {
-  const sale = (agent: Agent, unitPrice: number, approval?: Record<string, string>) =>
+  const sale = (agent: Agent, pct: number, approval?: Record<string, string>) =>
     agent.post("/api/admin/pos/sales").send({
       locationId: ids.shop,
-      lines: [{ variantId: ids.variant, qty: 1, unitPrice }],
-      payments: [{ method: "CASH", amount: unitPrice }],
+      lines: [{ variantId: ids.variant, qty: 1 }],
+      discount: { type: "PERCENT", value: pct },
+      payments: [{ method: "CASH", amount: 10_000 - pct * 100 }],
       ...(approval && { approval }),
     });
 
@@ -351,15 +352,21 @@ describe("pos discount cap", () => {
     expect(DEFAULT_POS_SETTINGS).toEqual({ maxLineDiscountPct: 5, maxBillDiscountPct: 5, roundOff: true, attendanceRequirePin: false });
   });
 
-  it("needs approval for a STAFF 6% line discount but allows 5%; owners are uncapped", async () => {
-    const over = await sale(agents.staff, 9_400);
+  it("needs approval for a STAFF 6% bill discount but allows 5%; owners are uncapped", async () => {
+    const over = await sale(agents.staff, 6);
     expect(over.status).toBe(403);
     expect(over.body.needsApproval).toBe(true);
-    await sale(agents.staff, 9_500).expect(201);
-    const approved = await sale(agents.staff, 9_400, { username: USERS.owner, password }).expect(201);
+    await sale(agents.staff, 5).expect(201);
+    const approved = await sale(agents.staff, 6, { username: USERS.owner, password }).expect(201);
     expect(approved.body.approverName).toBe("att Owner");
-    const owner = await sale(agents.owner, 5_000).expect(201);
+    const owner = await sale(agents.owner, 50).expect(201);
     expect(owner.body.approverName).toBeNull();
+  });
+
+  it("never lets a line go below its selling price, even for the owner", async () => {
+    const below = { locationId: ids.shop, lines: [{ variantId: ids.variant, qty: 1, unitPrice: 9_400 }], payments: [{ method: "CASH", amount: 9_400 }] };
+    expect((await agents.staff.post("/api/admin/pos/sales").send(below)).status).toBe(400);
+    expect((await agents.owner.post("/api/admin/pos/sales").send(below)).status).toBe(400);
   });
 
   it("moves rows still on the old defaults (20/10) to 5 and keeps owner-chosen values", async () => {

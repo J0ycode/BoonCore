@@ -220,7 +220,7 @@ describe("a business day, role by role", () => {
     expect(JSON.stringify(found)).toContain(`"variantId":${size.a}`);
     const bill = {
       locationId: shopId,
-      lines: [{ variantId: size.a, qty: 1 }],
+      lines: [{ variantId: size.a, qty: 1, unitPrice: 50_000 }],
       discount: { type: "PERCENT", value: 10 },
       payments: [{ method: "CASH", amount: 45_000 }],
       customer: { phone: testPhone(PHONE_GROUP, CUSTOMER_N).slice(3), name: "bday Parent" },

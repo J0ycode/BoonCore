@@ -115,8 +115,13 @@ afterAll(async () => {
   delete process.env.WEB_PUSH_VAPID_PRIVATE_KEY;
 });
 
-const saleAt = (who: Key, locationId: number, unitPrice = 10_000) =>
-  agents[who].post("/api/admin/pos/sales").send({ locationId, lines: [{ variantId, qty: 1, unitPrice }], payments: [{ method: "CASH", amount: unitPrice }] });
+const saleAt = (who: Key, locationId: number, discountPct = 0) =>
+  agents[who].post("/api/admin/pos/sales").send({
+    locationId,
+    lines: [{ variantId, qty: 1 }],
+    ...(discountPct > 0 && { discount: { type: "PERCENT", value: discountPct } }),
+    payments: [{ method: "CASH", amount: 10_000 - discountPct * 100 }],
+  });
 
 /** Status codes of one sales, cash, stock and attendance call each at a shop. */
 async function shopStatuses(who: Key, locationId: number) {
@@ -155,8 +160,8 @@ describe("shop access rules", () => {
   });
 
   it("lets STORE_STAFF bill at an assigned shop with the 5% staff discount cap", async () => {
-    expect((await saleAt("store", shopA, 9_600)).status).toBe(201);
-    const over = await saleAt("store", shopA, 9_400);
+    expect((await saleAt("store", shopA, 4)).status).toBe(201);
+    const over = await saleAt("store", shopA, 6);
     expect(over.status).toBe(403);
     expect(over.body.needsApproval).toBe(true);
   });
