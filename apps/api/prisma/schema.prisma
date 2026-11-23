@@ -403,6 +403,7 @@ model Order {
   @@index([customerId, createdAt])
   @@index([status, reservedUntil])
   @@index([couponId])
+  @@index([channel, createdAt])
 }
 
 model OrderItem {

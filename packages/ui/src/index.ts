@@ -47,6 +47,26 @@ export { OverflowMenu, useDismiss, type MenuAction } from './Menu.tsx'
 export { activeNavItem, badgeLabel, formatBadge, moreCount, shellTitle, type BadgeCounts } from './nav.ts'
 export { Page, PageLayout } from './Page.tsx'
 export { PageHeader, Section } from './PageHeader.tsx'
+export { BillReceipt } from './Receipt.tsx'
+export {
+  DAMAGED_REFUND_LABEL,
+  exchangeRows,
+  exchangeSplit,
+  formatWhatsapp,
+  itemSaving,
+  receiptIst,
+  receiptMethodLabel,
+  receiptPaise,
+  receiptSavings,
+  receiptTotalRows,
+  returnHeading,
+  returnRows,
+  type ReceiptData,
+  type ReceiptPaymentMethod,
+  type ReceiptReturnCondition,
+  type ReceiptRow,
+  type ReturnBreakdown,
+} from './receipt.ts'
 export { StatCard, StatGrid, StatusBadge, statusTone } from './Stat.tsx'
 export { Toolbar } from './Toolbar.tsx'
 export { ThemeSwitcher } from './ThemeSwitcher.tsx'

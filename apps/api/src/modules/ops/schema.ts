@@ -104,3 +104,28 @@ export const staffPerformanceQuery = z
   });
 
 export const stockQuery =z.object({ locationId: z.coerce.number().int().positive().optional() });
+
+/** POS bills across shops: one IST day range (defaults to today), newest first, a page at a time. */
+export const billsQuery = z
+  .object({
+    from: ymd.default(() => istYmd()),
+    to: ymd.default(() => istYmd()),
+    locationId: z.coerce.number().int().positive().optional(),
+    /** Bill number (POSB1-00012), its short number (12), or the customer's phone or name. */
+    q: z.string().trim().max(80).optional(),
+    cashierId: z.coerce.number().int().positive().optional(),
+    method: z.enum(["CASH", "CARD", "UPI"]).optional(),
+    /** Only bills with a return on them, or exchange bills. */
+    returns: z.enum(["yes"]).optional(),
+    page: z.coerce.number().int().min(1).max(10_000).default(1),
+    pageSize: z.coerce.number().int().min(1).max(100).default(25),
+  })
+  .refine((r) => r.from <= r.to, { message: "From date must be on or before the to date", path: ["from"] })
+  .refine((r) => Date.parse(r.to) - Date.parse(r.from) <= 731 * 24 * 3600_000, {
+    message: "Pick a range of at most two years",
+    path: ["to"],
+  });
+
+export type BillsQuery = z.infer<typeof billsQuery>;
+
+export const billNoParam = z.object({ orderNo: z.string().trim().min(1).max(40) });

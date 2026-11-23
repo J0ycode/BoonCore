@@ -4,3 +4,33 @@
 /* Scan the shared component package for class names. */
 @source "../../../packages/ui/src";
 @source "../../../packages/dev-dashboard/src";
+
+/* Bill receipts print on 80 mm thermal paper, as on the till: only the .print-area is printed, at the roll width. */
+@media print {
+  @page {
+    size: 80mm auto;
+    margin: 0;
+  }
+  body {
+    background: #fff;
+  }
+  body * {
+    visibility: hidden;
+  }
+  .print-area,
+  .print-area * {
+    visibility: visible;
+  }
+  .print-area {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 80mm;
+    padding: 3mm 4mm;
+    background: #fff;
+    box-shadow: none;
+    font-size: 11px;
+    line-height: 1.35;
+    color: #000;
+  }
+}

@@ -1,3 +1,4 @@
+import { exchangeSplit, type ReturnBreakdown } from '@boon/ui'
 import { formatPaise } from './format.ts'
 import type { PaymentMethod, PosSettings, ProductHit, Receipt, ReturnCondition } from './pos.ts'
 
@@ -132,8 +133,21 @@ export type ReturnPick = { orderItemId: number; qty: number; condition: Extract<
 
 export const remainingQty = (item: Receipt['items'][number]) => item.qty - item.returnedQty
 
-/** Returned units as the API prices them: `net` (what was paid for them) = value - takenBack + roundOff. */
-export type ReturnBreakdown = { value: number; takenBack: number; roundOff: number; net: number }
+/**
+ * The bill receipt helpers live in @boon/ui (the POS and ops print the same receipt). ReturnBreakdown: returned units
+ * as the API prices them, `net` (what was paid for them) = value - takenBack + roundOff.
+ */
+export {
+  DAMAGED_REFUND_LABEL,
+  exchangeRows,
+  exchangeSplit,
+  itemSaving,
+  receiptSavings,
+  receiptTotalRows,
+  returnRows,
+  type ReceiptRow,
+  type ReturnBreakdown,
+} from '@boon/ui'
 
 export const NO_RETURN: ReturnBreakdown = { value: 0, takenBack: 0, roundOff: 0, net: 0 }
 
@@ -180,18 +194,6 @@ export function returnBreakdown(receipt: Receipt, picks: ReturnPick[], takeBack 
 }
 
 /**
- * An exchange: the returned value pays for the new items first. `credit` is the part it covers, `due` what the
- * customer still pays and `refund` what goes back to them. `returned` is null outside a return (nothing changes).
- */
-export function exchangeSplit(total: number, returned: number | null) {
-  const credit = returned === null ? 0 : Math.min(returned, total)
-  return { credit, due: total - credit, refund: returned === null ? 0 : returned - credit }
-}
-
-/** Returns are exchange only; the one refund is cash for items damaged when bought. */
-export const DAMAGED_REFUND_LABEL = 'Damaged item — cash refund'
-
-/**
  * How much more the new items must come to before an exchange can be completed: returns are exchange only, so the
  * new bill has to use the whole return. Zero when nothing is short, outside a return, or for a damaged-when-bought
  * return (whatever is left is refunded in cash).
@@ -201,82 +203,6 @@ export function exchangeShortfall(total: number, returned: number | null, damage
 }
 
 export const shortfallMessage = (short: number) => `No refunds — add items worth at least ${formatPaise(short)} more`
-
-/** Saving off MRP on one printed item, per unit and for its qty. Works for old bills too (MRP is stored per item). */
-export const itemSaving = (item: Receipt['items'][number]) => {
-  const unit = Math.max(0, item.mrp - item.price)
-  return { unit, total: unit * item.qty }
-}
-
-/** A bill's savings: the discount on items off MRP, and that plus the bill discount. */
-export function receiptSavings(r: Receipt) {
-  const itemSavings = r.items.reduce((s, i) => s + itemSaving(i).total, 0)
-  return { itemSavings, totalSavings: itemSavings + r.discount }
-}
-
-export type ReceiptRow = { label: string; value: string; strong?: boolean }
-
-const signed = (paise: number) => `${paise > 0 ? '+' : '−'}${formatPaise(Math.abs(paise))}`
-
-/**
- * An exchange, top to bottom: total of new items, less the return value (price before discounts), add the discount
- * taken back on the returned items, any round-off refunded with them, then what the customer pays or gets back.
- * `refundLabel` names money paid back; null when none may be (an exchange-only return), so it reads as ₹0 to pay.
- */
-export function exchangeRows(
-  newTotal: number,
-  ret: ReturnBreakdown,
-  from: string | null = null,
-  refundLabel: string | null = 'Refund to customer',
-): ReceiptRow[] {
-  const rows: ReceiptRow[] = [
-    { label: 'Total of new items', value: formatPaise(newTotal) },
-    { label: `Less: Return value${from ? ` (${from})` : ''}`, value: `−${formatPaise(ret.value)}` },
-  ]
-  if (ret.takenBack > 0) rows.push({ label: 'Add: Discount taken back on returned items', value: `+${formatPaise(ret.takenBack)}` })
-  if (ret.roundOff !== 0) rows.push({ label: 'Round off on return', value: signed(-ret.roundOff) })
-  const { due, refund } = exchangeSplit(newTotal, ret.net)
-  return [
-    ...rows,
-    refund > 0 && refundLabel
-      ? { label: refundLabel, value: formatPaise(refund), strong: true }
-      : { label: 'Total amount to pay', value: formatPaise(due), strong: true },
-  ]
-}
-
-/**
- * The totals block of a printed bill, top to bottom. An exchange bill continues with the exchange rows above; any
- * other bill ends at "Total" as before.
- */
-export function receiptTotalRows(r: Receipt): ReceiptRow[] {
-  const { itemSavings, totalSavings } = receiptSavings(r)
-  const rows: ReceiptRow[] = [{ label: itemSavings > 0 ? 'Subtotal (at MRP)' : 'Subtotal', value: formatPaise(r.subtotal + itemSavings) }]
-  if (itemSavings > 0) rows.push({ label: 'Discount on items (off MRP)', value: `−${formatPaise(itemSavings)}` })
-  if (r.discount > 0) rows.push({ label: 'Bill discount', value: `−${formatPaise(r.discount)}` })
-  if (r.creditDiscount) rows.push({ label: `Boon Credits (${r.creditsRedeemed})`, value: `−${formatPaise(r.creditDiscount)}` })
-  if (r.roundOff !== 0) rows.push({ label: 'Round off', value: signed(r.roundOff) })
-  const saved: ReceiptRow[] = totalSavings > 0 ? [{ label: 'You saved', value: formatPaise(totalSavings), strong: true }] : []
-  if (r.exchangeCredit <= 0) return [...rows, { label: 'Total', value: formatPaise(r.total), strong: true }, ...saved]
-  const x = r.exchangeReturn
-  const ret = x
-    ? { value: x.returnValue, takenBack: x.discountTakenBack, roundOff: x.roundOff, net: x.netReturn }
-    : { value: r.exchangeCredit, takenBack: 0, roundOff: 0, net: r.exchangeCredit }
-  // Bills from before exchange-only returns may show a refund; since then only a damaged-when-bought return pays out.
-  const label = x?.damagedRefund ? DAMAGED_REFUND_LABEL : 'Refund to customer'
-  return [...rows, ...exchangeRows(r.total, ret, r.exchangedFrom, label), ...saved]
-}
-
-/** A return on the original bill: the return value, less the discount taken back, then the amount refunded. */
-export function returnRows(r: Receipt['returns'][number], heading: string): ReceiptRow[] {
-  if (r.discountTakenBack === 0 && r.roundOff === 0) return [{ label: heading, value: `−${formatPaise(r.refundAmount)}` }]
-  const rows: ReceiptRow[] = [
-    { label: heading, value: '' },
-    { label: 'Return value', value: formatPaise(r.returnValue) },
-  ]
-  if (r.discountTakenBack > 0) rows.push({ label: 'Less: Discount taken back', value: `−${formatPaise(r.discountTakenBack)}` })
-  if (r.roundOff !== 0) rows.push({ label: 'Round off', value: signed(r.roundOff) })
-  return [...rows, { label: r.exchangeAmount > 0 ? 'Return credit' : r.damaged ? DAMAGED_REFUND_LABEL : 'Refund amount', value: `−${formatPaise(r.refundAmount)}`, strong: true }]
-}
 
 // ---- Payment ----
 

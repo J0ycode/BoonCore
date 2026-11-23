@@ -12,6 +12,7 @@ const nav: ShellNavItem[] = [
   { to: '/dashboard', label: 'Ops dashboard', icon: 'home', badgeKey: 'notifications' },
   { to: '/', label: 'Customers', icon: 'users', end: true },
   { to: '/reports', label: 'Reports', icon: 'reports', end: true },
+  { to: '/bills', label: 'Bills', icon: 'receipt' },
   { to: '/reports/cash', label: 'Cash & expenses', icon: 'till' },
   { to: '/reports/staff', label: 'Staff performance', icon: 'users' },
 ]

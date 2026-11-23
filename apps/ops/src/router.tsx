@@ -18,6 +18,8 @@ export const router = createBrowserRouter([
       { path: 'reports', element: <P.ReportsPage /> },
       { path: 'reports/cash', element: <P.CashReportPage /> },
       { path: 'reports/staff', element: <P.StaffPerformancePage /> },
+      { path: 'bills', element: <P.BillsPage /> },
+      { path: 'bills/:orderNo', element: <P.BillDetailPage /> },
       { path: 'staff', element: <Navigate to="/roles" replace /> },
       { path: 'attendance', element: <P.ApprovalsPage /> },
       { path: 'attendance/report', element: <P.AttendanceReportPage /> },

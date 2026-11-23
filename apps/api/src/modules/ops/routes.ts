@@ -8,6 +8,8 @@ import { idParam } from "../../lib/validators.js";
 import { HttpError } from "../../middleware/error.js";
 import { assertCurrentPassword } from "../credentials/reauth.js";
 import { auditRouter, serviceSettingsRouter, vaultRouter } from "../credentials/routes.js";
+import { getReceipt } from "../pos/service.js";
+import { listBills } from "./bills.js";
 import { cashReport, cashReportQuery } from "./cashReport.js";
 import { toCsv } from "./csv.js";
 import {
@@ -22,6 +24,8 @@ import {
 } from "./customers.js";
 import { discountsReport, lowStock, revenueByCategory, salesReport, stockValue, topProducts } from "./reports.js";
 import {
+  billNoParam,
+  billsQuery,
   customerListQuery,
   customerUpdateBody,
   noteBody,
@@ -197,6 +201,18 @@ opsRouter.post("/customers/:id/notes", async (req, res) => {
 opsRouter.put("/customers/:id/tags", async (req, res) => {
   const { id } = idParam.parse(req.params);
   res.json({ tags: await setTags(id, tagsBody.parse(req.body).tags) });
+});
+
+// ---- POS bills across every shop (owners and developers; shop roles use the till's own sales list)
+
+opsRouter.get("/bills", async (req, res) => {
+  res.json(await listBills(billsQuery.parse(req.query)));
+});
+
+/** The full receipt, the same data the till prints. */
+opsRouter.get("/bills/:orderNo", async (req, res) => {
+  const { orderNo } = billNoParam.parse(req.params);
+  res.json(await getReceipt(orderNo));
 });
 
 // ---- Reports (IST days; money in paise)

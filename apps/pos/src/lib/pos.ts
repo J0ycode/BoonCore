@@ -1,3 +1,4 @@
+import type { ReceiptData } from '@boon/ui'
 import { request } from './api.ts'
 
 export type PaymentMethod = 'CASH' | 'CARD' | 'UPI'
@@ -66,58 +67,8 @@ export type ReturnInput =
 
 export type PosSettings = { maxLineDiscountPct: number; maxBillDiscountPct: number; roundOff: boolean }
 
-export type Receipt = {
-  brand: string
-  orderNo: string
-  createdAt: string
-  /** Last IST day (YYYY-MM-DD) staff may take a return or exchange; owners have no limit. */
-  returnBy: string
-  shop: Shop
-  cashierName: string
-  assistedByName: string | null
-  approverName: string | null
-  customer: { name: string; phone: string } | null
-  items: { id: number; productName: string; variantLabel: string; sku: string; price: number; mrp: number; qty: number; lineDiscount: number; returnedQty: number }[]
-  subtotal: number
-  discount: number
-  roundOff: number
-  total: number
-  exchangeCredit: number
-  /** Boon Credits used (and the paise they took off), earned by this bill, and the customer's balance now. */
-  creditsRedeemed?: number
-  creditDiscount?: number
-  creditsEarned?: number
-  creditBalance?: number | null
-  exchangedFrom: string | null
-  /** Exchange bills: the return applied to this bill. netReturn is what was paid for the returned units. */
-  exchangeReturn: {
-    returnValue: number
-    discountTakenBack: number
-    roundOff: number
-    netReturn: number
-    /** Cash paid back for items damaged when bought. Missing on bills from older servers. */
-    damagedRefund?: number
-  } | null
-  payments: { method: PaymentMethod | null; amount: number; reference: string | null }[]
-  cashTendered: number
-  changeGiven: number
-  returns: {
-    number: string
-    createdAt: string
-    refundMethod: PaymentMethod
-    refundAmount: number
-    /** Price of the returned units before discounts; refundAmount = returnValue - discountTakenBack + roundOff. */
-    returnValue: number
-    discountTakenBack: number
-    roundOff: number
-    exchangeAmount: number
-    /** Damaged when bought, refunded in cash. Missing on bills from older servers. */
-    damaged?: boolean
-    refundReference: string | null
-    reason: string | null
-    items: { orderItemId: number; qty: number; amount: number; discountShare: number; condition: ReturnCondition }[]
-  }[]
-}
+/** A bill as GET /pos/sales/:orderNo returns it; shared with ops (see @boon/ui receipt.ts). */
+export type Receipt = ReceiptData
 
 export type SaleRow = {
   orderNo: string
@@ -317,7 +268,4 @@ async function fetchPublicSettings(): Promise<PublicSettings> {
 /** Shared by the receipt and the start-up prefetch, so the first printed receipt already has the footer. */
 export const publicSettingsQuery = { queryKey: ['settings', 'public'], queryFn: fetchPublicSettings, staleTime: 5 * 60_000 }
 
-/** "919876543210" → "+91 98765 43210"; other lengths are shown as +digits. */
-export function formatWhatsapp(digits: string): string {
-  return digits.length === 12 && digits.startsWith('91') ? `+91 ${digits.slice(2, 7)} ${digits.slice(7)}` : `+${digits}`
-}
+export { formatWhatsapp } from '@boon/ui'
