@@ -496,7 +496,7 @@ describe("pos sale below zero stock", () => {
     await prisma.inventoryLevel.update({ where: { variantId_locationId: { variantId: v.a, locationId: shopId } }, data: { quantity: 0 } });
     await prisma.inventoryLevel.update({ where: { variantId_locationId: { variantId: v.a, locationId: webId } }, data: { quantity: 0 } });
 
-    await sale({ lines: [{ variantId: v.a, qty: 1 }], payments: [{ method: "CASH", amount: 50_000 }] }).expect(201);
+    await sale({ lines: [{ variantId: v.a, qty: 1, unitPrice: 50_000 }], payments: [{ method: "CASH", amount: 50_000 }] }).expect(201);
     expect(await levelOf(v.a, shopId)).toBe(-1);
     // The website pool counts a negative level as 0, never below.
     expect(await stockOf(v.a)).toBe(0);
