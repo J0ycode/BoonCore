@@ -166,7 +166,18 @@ describe('AppShell', () => {
     expect(html).toMatch(/aria-label="Back to Transfers"[^]*?<button type="button" aria-label="Open menu"/)
   })
   it('renders the phone drawer closed and hidden even where <dialog> is not supported', () => {
-    expect(html).toMatch(/<dialog data-scroll-lock="" aria-label="Store" class="[^"]*\[&amp;:not\(\[open\]\)\]:hidden/)
+    expect(html).toMatch(/<dialog id="[^"]+" data-scroll-lock="" aria-label="Store" class="[^"]*\[&amp;:not\(\[open\]\)\]:hidden/)
     expect(html).not.toMatch(/<dialog[^>]* open=""/)
+  })
+  it('makes the phone brand mark the menu button, tied to the drawer and 44px tall', () => {
+    const button = html.match(/<button type="button" aria-label="Open menu" aria-expanded="false" aria-controls="([^"]+)" class="([^"]*)"><img src="\/brand\/icon.png" alt=""/)
+    expect(button).not.toBeNull()
+    expect(html).toContain(`<dialog id="${button![1]}"`)
+    expect(button![2]).toMatch(/ h-11 min-w-11 .* md:hidden$/)
+  })
+  it('shows the large brand lockup with our name in the drawer header', () => {
+    const drawer = html.slice(html.indexOf('<dialog'), html.indexOf('</dialog>'))
+    expect(drawer).toMatch(/<img src="\/brand\/logo-dark.png" alt="Boon Baby" width="600" height="180" class="shrink-0 h-12 w-auto dark:hidden"/)
+    expect(drawer).toContain('<img src="/brand/logo-full.png" alt="Boon Baby" width="600" height="180" class="shrink-0 h-12 w-auto hidden dark:block"')
   })
 })

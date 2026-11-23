@@ -55,12 +55,20 @@ const initials = (name: string) =>
 
 const RAIL_KEY = 'boon.shell.rail'
 
-function Brand({ appName, onNavigate, iconOnly }: { appName: string; onNavigate?: () => void; iconOnly?: boolean }) {
+function Brand({ appName, onNavigate, iconOnly, large }: { appName: string; onNavigate?: () => void; iconOnly?: boolean; large?: boolean }) {
+  const logo = `shrink-0 ${large ? 'h-12' : 'h-8'} ${iconOnly ? 'w-9 object-cover object-left' : 'w-auto'}`
   return (
-    <Link to="/" onClick={onNavigate} aria-label={iconOnly ? `Boon Baby ${appName}, home` : undefined} className="flex min-w-0 items-center gap-2.5 rounded-lg">
-      <img src="/brand/logo-dark.png" alt={iconOnly ? '' : 'Boon Baby'} className={`h-8 shrink-0 dark:hidden ${iconOnly ? 'w-9 object-cover object-left' : 'w-auto'}`} />
-      <img src="/brand/logo-full.png" alt={iconOnly ? '' : 'Boon Baby'} className={`hidden h-8 shrink-0 dark:block ${iconOnly ? 'w-9 object-cover object-left' : 'w-auto'}`} />
-      {!iconOnly && <span className="min-w-0 border-l border-line pl-2.5 text-[13px] leading-tight font-semibold text-balance text-ink/70">{appName}</span>}
+    <Link
+      to="/"
+      onClick={onNavigate}
+      aria-label={iconOnly ? `Boon Baby ${appName}, home` : undefined}
+      className={`flex min-w-0 rounded-lg ${large ? 'flex-col items-start gap-1' : 'items-center gap-2.5'}`}
+    >
+      <img src="/brand/logo-dark.png" alt={iconOnly ? '' : 'Boon Baby'} width={600} height={180} className={`${logo} dark:hidden`} />
+      <img src="/brand/logo-full.png" alt={iconOnly ? '' : 'Boon Baby'} width={600} height={180} className={`${logo} hidden dark:block`} />
+      {!iconOnly && (
+        <span className={`min-w-0 text-[13px] leading-tight font-semibold text-balance text-ink/70 ${large ? 'pl-1' : 'border-l border-line pl-2.5'}`}>{appName}</span>
+      )}
     </Link>
   )
 }
@@ -243,6 +251,9 @@ export function AppShell({ appName, navLabel, sections, tabs = [], badges, user,
   // overlay, Esc and scroll lock. It is tied to the path it was opened on, so navigating closes it.
   const [fallbackFor, setFallbackFor] = useState<string | null>(null)
   const fallbackOpen = fallbackFor === pathname
+  const [modalOpen, setModalOpen] = useState(false)
+  const drawerOpen = modalOpen || fallbackOpen
+  const drawerId = useId()
   const closeDrawer = () => {
     setFallbackFor(null)
     const dialog = drawerRef.current
@@ -251,6 +262,7 @@ export function AppShell({ appName, navLabel, sections, tabs = [], badges, user,
   const openDrawer = () => {
     try {
       drawerRef.current?.showModal()
+      setModalOpen(true)
     } catch {
       setFallbackFor(pathname)
     }
@@ -339,7 +351,9 @@ export function AppShell({ appName, navLabel, sections, tabs = [], badges, user,
       {fallbackOpen && <div aria-hidden="true" onClick={closeDrawer} className="fixed inset-0 z-40 bg-black/50 md:hidden print:hidden" />}
       <dialog
         ref={drawerRef}
+        id={drawerId}
         open={fallbackOpen || undefined}
+        onClose={() => setModalOpen(false)}
         data-scroll-lock=""
         aria-label={navLabel}
         onClick={(e) => {
@@ -349,7 +363,7 @@ export function AppShell({ appName, navLabel, sections, tabs = [], badges, user,
       >
         <div className="flex h-full flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]">
           <div className="flex items-center justify-between gap-2 border-b border-line py-2 pr-2 pl-4">
-            <Brand appName={appName} onNavigate={closeDrawer} />
+            <Brand appName={appName} onNavigate={closeDrawer} large />
             <button ref={closeRef} type="button" onClick={closeDrawer} aria-label="Close menu" className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-ink/70 hover:bg-mist">
               <Icon name="close" />
             </button>
@@ -369,8 +383,17 @@ export function AppShell({ appName, navLabel, sections, tabs = [], badges, user,
               <Icon name="back" />
             </Link>
           )}
-          <button type="button" onClick={openDrawer} aria-label="Open menu" className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-ink/80 hover:bg-mist md:hidden">
-            <Icon name="menu" />
+          {/* Phones: the brand mark is the menu button; the drawer it opens shows the full lockup with our name. */}
+          <button
+            type="button"
+            onClick={openDrawer}
+            aria-label="Open menu"
+            aria-expanded={drawerOpen}
+            aria-controls={drawerId}
+            className="inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-lg px-1.5 text-ink/70 hover:bg-mist md:hidden"
+          >
+            <img src="/brand/icon.png" alt="" width={423} height={600} className="h-8 w-auto" />
+            <Icon name="menu" className="size-4" />
           </button>
           <p className="min-w-0 flex-1 truncate text-base font-semibold text-ink md:hidden">{title ?? appName}</p>
           <div className="hidden min-w-0 flex-1 md:block" />

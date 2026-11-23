@@ -21,6 +21,7 @@ import { GoogleLoginReturn } from './GoogleLoginReturn.tsx'
 import { SearchBox } from './SearchBox.tsx'
 
 const year = new Date().getFullYear()
+const MENU_ID = 'site-menu'
 
 const onDark = 'transition-colors hover:bg-white/10 focus-visible:outline-white'
 const iconLink = `relative grid size-11 place-items-center rounded-full text-white ${onDark}`
@@ -93,6 +94,23 @@ function MegaMenu({ categories }: { categories: CategoryNode[] }) {
 const drawerRow = 'flex min-h-14 w-full items-center gap-3 px-5 text-left text-base'
 const drawerSubRow = 'flex min-h-11 items-center px-8 text-sm'
 
+/** Phones: the brand mark opens the menu, whose header shows the full logo with our name and a Home link. */
+export function MenuLogoButton({ open, onOpen }: { open: boolean; onOpen: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label="Open menu"
+      aria-expanded={open}
+      aria-controls={MENU_ID}
+      className={`-ml-1 flex h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-xl px-1.5 text-white md:hidden ${onDark}`}
+    >
+      <img src="/brand/icon.png" alt="" width={423} height={600} className="h-9 w-auto" />
+      <MenuIcon className="size-4" />
+    </button>
+  )
+}
+
 export function MobileDrawer({ categories, onClose }: { categories: CategoryNode[]; onClose: () => void }) {
   const [open, setOpen] = useState<number | null>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
@@ -115,15 +133,18 @@ export function MobileDrawer({ categories, onClose }: { categories: CategoryNode
   }, [onClose])
 
   return (
-    <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
+    <div id={MENU_ID} className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
       <button type="button" aria-label="Close menu" className="absolute inset-0 bg-night/50" onClick={onClose} />
       <div className="absolute inset-y-0 left-0 flex w-[85%] max-w-sm flex-col overflow-y-auto bg-white shadow-lift">
-        <div className="flex items-center justify-between bg-night px-4 py-2">
-          <img src="/brand/wordmark.png" alt="Boon Baby" width={506} height={122} className="h-8 w-auto" />
+        <div className="flex items-center justify-between gap-2 bg-night py-3 pl-4 pr-2">
+          <img src="/brand/logo-full.png" alt="Boon Baby" width={600} height={180} className="h-14 w-auto min-w-0" />
           <button ref={closeRef} type="button" onClick={onClose} aria-label="Close menu" className={iconLink}>
             <CloseIcon />
           </button>
         </div>
+        <Link to="/" onClick={onClose} className={`${drawerRow} border-b border-line font-semibold`}>
+          Home
+        </Link>
         <p className="eyebrow px-5 pb-2 pt-5">Shop by category</p>
         <ul className="divide-y divide-line border-y border-line">
           {categories.map((c) => (
@@ -289,10 +310,18 @@ export function Layout() {
       </div>
       <header className={`sticky top-0 z-20 bg-night ${compact ? 'shadow-lift' : ''}`}>
         <div className={`container-page flex items-center gap-2 sm:gap-4 ${compact ? 'h-14' : 'h-16 lg:h-20'}`}>
-          <button type="button" onClick={() => setDrawer(true)} aria-label="Open menu" className={`${iconLink} -ml-2 lg:hidden`}>
+          <button
+            type="button"
+            onClick={() => setDrawer(true)}
+            aria-label="Open menu"
+            aria-expanded={drawer}
+            aria-controls={MENU_ID}
+            className={`${iconLink} -ml-2 max-md:hidden lg:hidden`}
+          >
             <MenuIcon />
           </button>
-          <Link to="/" aria-label="Boon Baby home" className="shrink-0 rounded-lg focus-visible:outline-white">
+          <MenuLogoButton open={drawer} onOpen={() => setDrawer(true)} />
+          <Link to="/" aria-label="Boon Baby home" className="shrink-0 rounded-lg focus-visible:outline-white max-md:hidden">
             <img
               src="/brand/logo-full.png"
               width={600}
