@@ -6,9 +6,9 @@ import { prisma } from "../../lib/prisma.js";
 import { HttpError } from "../../middleware/error.js";
 import { submitBody, submitToWebsite } from "../admin-products/pipeline.js";
 import { idParam, listQuery, productBody } from "../admin-products/schema.js";
-import { categoryTree, createProduct, getProduct, listProducts, updateProduct } from "../admin-products/service.js";
+import { categoryTree, createCategory, createProduct, getProduct, listProducts, updateProduct } from "../admin-products/service.js";
 import { receiveStock, undoReceipt } from "./receive.js";
-import { movementParam, receiveBody } from "./schema.js";
+import { categoryBody, movementParam, receiveBody } from "./schema.js";
 import { productStockSummary, stockAddedByProduct } from "./stock.js";
 
 /**
@@ -55,6 +55,13 @@ storeProductsRouter.get("/", async (req, res) => {
 
 storeProductsRouter.get("/categories", async (_req, res) => {
   res.json({ categories: await categoryTree() });
+});
+
+/** Add product's category picker: a new top-level category from just its name. */
+storeProductsRouter.post("/categories", async (req, res) => {
+  const category = await createCategory(categoryBody.parse(req.body).name);
+  await audit(req, { action: "category.create", targetType: "category", targetId: category.id });
+  res.status(201).json({ category });
 });
 
 /** Suppliers named on products, for the list filter. Names only: purchase bill data stays owner/developer. */

@@ -90,7 +90,7 @@ export type VariantInput = {
   id?: number
   sku: string
   label: string
-  ageBand: AgeBand | null
+  ageBand?: AgeBand | null
   mrp: number
   price: number
   barcode: string | null
@@ -160,6 +160,9 @@ export const fetchProductSuppliers = async () =>
 
 export const fetchCategories = async () =>
   (await request<{ categories: CategoryNode[] }>('GET', '/store-products/categories')).categories
+
+export const createCategory = async (name: string) =>
+  (await request<{ category: { id: number; name: string; slug: string } }>('POST', '/store-products/categories', { name })).category
 
 export const createProduct = async (input: ProductInput) =>
   (await request<{ product: Product }>('POST', '/store-products', input)).product

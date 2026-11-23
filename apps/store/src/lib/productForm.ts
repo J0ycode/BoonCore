@@ -3,8 +3,6 @@ import { DEFAULT_RESERVE, type AgeBand, type Gender, type Product, type ProductI
 
 /** The store product form (product page and "Add products" on a purchase bill): its state, and the API body it becomes. */
 
-export const NEW_CATEGORY = 'new'
-
 export type VariantRow = {
   rowKey: string
   id?: number
@@ -28,8 +26,6 @@ export type FormState = {
   reserve: string
   reserveNotApplicable: boolean
   category: string
-  newSubName: string
-  newSubParent: string
   variants: VariantRow[]
 }
 
@@ -58,8 +54,6 @@ export function toForm(product?: Product): FormState {
       reserve: String(DEFAULT_RESERVE),
       reserveNotApplicable: false,
       category: '',
-      newSubName: '',
-      newSubParent: '',
       variants: [blankVariant()],
     }
   }
@@ -71,8 +65,6 @@ export function toForm(product?: Product): FormState {
     reserve: String(product.websiteReserve || DEFAULT_RESERVE),
     reserveNotApplicable: product.websiteReserve === 0,
     category: String(product.categoryId),
-    newSubName: '',
-    newSubParent: '',
     variants: product.variants.map((v) => ({
       rowKey: `v${v.id}`,
       id: v.id,
@@ -126,11 +118,6 @@ export function toInput(form: FormState, withCost: boolean): ProductInput | stri
     isActive: form.isActive,
     websiteReserve: reserve,
     variants,
-  }
-  if (form.category === NEW_CATEGORY) {
-    if (form.newSubName.trim().length < 2) return 'Enter a name for the new subcategory.'
-    if (!form.newSubParent) return 'Choose the main category for the new subcategory.'
-    return { ...base, newSubcategory: { name: form.newSubName.trim(), parentId: Number(form.newSubParent) } }
   }
   if (!form.category) return 'Choose a category.'
   return { ...base, categoryId: Number(form.category) }

@@ -237,6 +237,31 @@ describe("admin inventory", () => {
     expect(await levelOf(v.a, mainId)).toBe(6);
   });
 
+  it("splits one source across several destinations, one transfer each, within source stock", async () => {
+    const second = await prisma.location.create({ data: { code: "P4INV-S2", name: "P4INV Shop 2", type: "STORE" } });
+    const body = (qtyA: number) => ({
+      fromLocationId: mainId,
+      destinations: [
+        { toLocationId: storeId, items: [{ variantId: v.a, qty: qtyA }] },
+        { toLocationId: second.id, items: [{ variantId: v.a, qty: 2 }] },
+      ],
+    });
+    const search = await agent.get("/api/admin/inventory/variants").query({ q: "p4inv-a", locationId: mainId }).expect(200);
+    expect(search.body.items.find((x: { id: number }) => x.id === v.a).available).toBe(6);
+
+    // 5 + 2 is more than the 6 at the source, even though each line alone fits.
+    const over = await agent.post("/api/admin/inventory/transfers").send(body(5));
+    expect(over.status).toBe(409);
+    expect(await prisma.stockTransfer.count({ where: { toLocationId: second.id } })).toBe(0);
+
+    const created = await agent.post("/api/admin/inventory/transfers").send(body(4)).expect(201);
+    expect(created.body).toHaveLength(2);
+    expect(created.body.map((t: { toLocation: { id: number } }) => t.toLocation.id)).toEqual([storeId, second.id]);
+    for (const t of created.body) await agent.post(`/api/admin/inventory/transfers/${t.id}/cancel`).expect(200);
+    await prisma.stockTransfer.deleteMany({ where: { toLocationId: second.id } });
+    await prisma.location.delete({ where: { id: second.id } });
+  });
+
   it("a shop's stock counts towards the website once received", async () => {
     await agent.post("/api/admin/inventory/adjust").send({ locationId: mainId, variantId: v.a, delta: -5, reason: "ADJUST" }).expect(200);
     expect(await levelOf(v.a, mainId)).toBe(1);

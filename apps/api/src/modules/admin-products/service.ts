@@ -362,6 +362,15 @@ export async function categoryTree() {
   return roots;
 }
 
+/** A top-level category with just a name. Names are unique regardless of case, so a duplicate is a 409. */
+export async function createCategory(name: string) {
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.category.findFirst({ where: { name: { equals: name, mode: "insensitive" } }, select: { id: true } });
+    if (existing) throw new HttpError(409, "A category with this name already exists");
+    return tx.category.create({ data: { name, slug: await uniqueCategorySlug(tx, name) }, select: { id: true, name: true, slug: true } });
+  });
+}
+
 export function listCollections() {
   return prisma.collection.findMany({ orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: { id: true, name: true } });
 }

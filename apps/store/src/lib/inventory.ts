@@ -21,6 +21,8 @@ export type LocationInput = Pick<Location, 'name' | 'code' | 'type' | 'address' 
 export type LocationRef = { id: number; name: string; code: string }
 
 export type VariantRef = { id: number; sku: string; label: string; product: { id: number; name: string } }
+/** A search result asked for at a location: `available` is its stock there. */
+export type StockedVariant = VariantRef & { available?: number }
 
 export type InventoryLevel = {
   id: number
@@ -89,11 +91,11 @@ export type Transfer = Omit<TransferListItem, '_count'> & {
   request?: { id: number; number: string; type: 'SHOP_REQUEST' | 'RETURN_REQUEST' } | null
   items: { id: number; qty: number; receivedQty?: number | null; variant: VariantRef }[]
 }
+/** One source to one or more destinations; the API creates one draft transfer per destination. */
 export type TransferInput = {
   fromLocationId: number
-  toLocationId: number
   note?: string
-  items: { variantId: number; qty: number }[]
+  destinations: { toLocationId: number; items: { variantId: number; qty: number }[] }[]
 }
 export type TransferAction = 'send' | 'receive' | 'cancel'
 
@@ -133,8 +135,8 @@ export const updateThreshold = (levelId: number, lowStockThreshold: number) =>
   request<InventoryLevel>('PUT', `/inventory/levels/${levelId}/threshold`, { lowStockThreshold })
 export const adjustStock = (input: AdjustInput) => request<InventoryLevel | null>('POST', '/inventory/adjust', input)
 
-export const searchVariants = async (q: string) =>
-  (await request<{ items: VariantRef[] }>('GET', withQuery('/inventory/variants', { q }))).items
+export const searchVariants = async (q: string, locationId?: number) =>
+  (await request<{ items: StockedVariant[] }>('GET', withQuery('/inventory/variants', { q, locationId }))).items
 
 export type MovementParams = {
   variantId?: number
@@ -150,6 +152,6 @@ export type TransferParams = { q?: string; status?: TransferStatus; page?: numbe
 export const fetchTransfers = (params: TransferParams) =>
   request<Page<TransferListItem>>('GET', withQuery('/inventory/transfers', params))
 export const fetchTransfer = (id: number) => request<Transfer>('GET', `/inventory/transfers/${id}`)
-export const createTransfer = (input: TransferInput) => request<Transfer>('POST', '/inventory/transfers', input)
+export const createTransfers = (input: TransferInput) => request<Transfer[]>('POST', '/inventory/transfers', input)
 export const advanceTransfer = (id: number, action: TransferAction) =>
   request<Transfer>('POST', `/inventory/transfers/${id}/${action}`)

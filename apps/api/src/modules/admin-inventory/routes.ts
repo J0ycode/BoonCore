@@ -63,8 +63,8 @@ adminInventoryRouter.get("/low-stock", async (req, res) => {
 });
 
 adminInventoryRouter.get("/variants", async (req, res) => {
-  const { q } = variantsQuery.parse(req.query);
-  res.json({ items: await inventory.searchVariants(q) });
+  const { q, locationId } = variantsQuery.parse(req.query);
+  res.json({ items: await inventory.searchVariants(q, locationId) });
 });
 
 adminInventoryRouter.post("/adjust", async (req, res) => {

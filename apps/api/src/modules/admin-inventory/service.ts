@@ -165,13 +165,16 @@ export async function setThreshold(id: number, lowStockThreshold: number) {
   return prisma.inventoryLevel.findUniqueOrThrow({ where: { id }, select: levelSelect });
 }
 
-export function searchVariants(q: string) {
-  return prisma.productVariant.findMany({
+/** With a locationId, each variant also carries `available`: its stock there (0 when it has none or is below zero). */
+export async function searchVariants(q: string, locationId?: number) {
+  const variants = await prisma.productVariant.findMany({
     where: variantSearch(q),
-    select: variantSelect,
+    select: { ...variantSelect, ...(locationId && { inventory: { where: { locationId }, select: { quantity: true } } }) },
     orderBy: [{ product: { name: "asc" } }, { sortOrder: "asc" }],
     take: 20,
   });
+  if (!locationId) return variants;
+  return variants.map(({ inventory, ...v }) => ({ ...v, available: Math.max(0, inventory?.[0]?.quantity ?? 0) }));
 }
 
 export async function adjustStock(input: z.infer<typeof adjustBody>, userId: number) {
@@ -268,30 +271,64 @@ export async function getTransfer(id: number) {
   return transfer;
 }
 
-export async function createTransfer(input: z.infer<typeof transferBody>, userId: number) {
+type TransferInput = z.infer<typeof transferBody>;
+
+/**
+ * Creates DRAFT transfers from one source: one per destination, in one transaction. The destinations form is checked
+ * against source stock (summed over destinations); stock itself only moves on send, which re-checks with a
+ * conditional decrement, so a sale made after the draft cannot take the source below zero.
+ */
+async function createTransfers(input: TransferInput, userId: number, checkStock: boolean) {
+  const destinations = "destinations" in input ? input.destinations : [{ toLocationId: input.toLocationId, items: input.items }];
   return prisma.$transaction(async (tx) => {
+    const locationIds = [input.fromLocationId, ...destinations.map((d) => d.toLocationId)];
     // The website sells pooled stock, so ONLINE locations take no part in transfers.
     const locations = await tx.location.count({
-      where: { id: { in: [input.fromLocationId, input.toLocationId] }, active: true, type: { not: "ONLINE" } },
+      where: { id: { in: locationIds }, active: true, type: { not: "ONLINE" } },
     });
-    if (locations !== 2) throw new HttpError(400, "Pick two active locations");
-    const variantIds = input.items.map((i) => i.variantId);
+    if (locations !== locationIds.length) throw new HttpError(400, "Pick active locations");
+    const wanted = new Map<number, number>();
+    for (const item of destinations.flatMap((d) => d.items)) wanted.set(item.variantId, (wanted.get(item.variantId) ?? 0) + item.qty);
+    const variantIds = [...wanted.keys()];
     if ((await tx.productVariant.count({ where: { id: { in: variantIds } } })) !== variantIds.length) {
       throw new HttpError(400, "One or more variants do not exist");
     }
-    const number = `TR-${String(await nextNumber(tx, "transfer")).padStart(6, "0")}`;
-    return tx.stockTransfer.create({
-      data: {
-        number,
-        fromLocationId: input.fromLocationId,
-        toLocationId: input.toLocationId,
-        note: input.note,
-        createdById: userId,
-        items: { create: input.items },
-      },
-      include: transferInclude,
-    });
+    if (checkStock) {
+      const levels = await tx.inventoryLevel.findMany({
+        where: { locationId: input.fromLocationId, variantId: { in: variantIds } },
+        select: { variantId: true, quantity: true },
+      });
+      const held = new Map(levels.map((l) => [l.variantId, l.quantity]));
+      if (variantIds.some((id) => wanted.get(id)! > Math.max(0, held.get(id) ?? 0))) {
+        throw new HttpError(409, "Not enough stock at the source for these quantities");
+      }
+    }
+    const created = [];
+    for (const destination of destinations) {
+      const number = `TR-${String(await nextNumber(tx, "transfer")).padStart(6, "0")}`;
+      created.push(
+        await tx.stockTransfer.create({
+          data: {
+            number,
+            fromLocationId: input.fromLocationId,
+            toLocationId: destination.toLocationId,
+            note: input.note,
+            createdById: userId,
+            items: { create: destination.items },
+          },
+          include: transferInclude,
+        }),
+      );
+    }
+    return created;
   });
+}
+
+/** The single-destination form returns the transfer; the destinations form returns one transfer per destination. */
+export async function createTransfer(input: TransferInput, userId: number) {
+  if ("destinations" in input) return createTransfers(input, userId, true);
+  const [transfer] = await createTransfers(input, userId, false);
+  return transfer;
 }
 
 export type TransferAction = "send" | "receive" | "cancel";

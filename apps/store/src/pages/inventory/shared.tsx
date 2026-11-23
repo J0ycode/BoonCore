@@ -7,6 +7,7 @@ import {
   locationsQueryKey,
   searchVariants,
   type TransferStatus,
+  type StockedVariant,
   type VariantRef,
 } from '../../lib/inventory.ts'
 
@@ -54,10 +55,12 @@ const MIN_SEARCH = 2
 export const variantName = (v: VariantRef) => `${v.product.name} · ${v.label}`
 
 /** Search box that lists matching variants (SKU, label or product name) as you type; picking one closes the list. */
-export function VariantPicker({ label, onPick, exclude = [] }: {
+export function VariantPicker({ label, onPick, exclude = [], locationId }: {
   label: string
-  onPick: (variant: VariantRef) => void
+  onPick: (variant: StockedVariant) => void
   exclude?: number[]
+  /** Shows each result's stock at this location. */
+  locationId?: number
 }) {
   const inputId = useId()
   const listId = useId()
@@ -65,15 +68,15 @@ export function VariantPicker({ label, onPick, exclude = [] }: {
   const typed = text.trim()
   const q = useDebounced(typed, 250)
   const results = useQuery({
-    queryKey: ['admin', 'inventory', 'variants', q],
-    queryFn: () => searchVariants(q),
+    queryKey: ['admin', 'inventory', 'variants', q, locationId],
+    queryFn: () => searchVariants(q, locationId),
     enabled: q.length >= MIN_SEARCH,
   })
   const options = (results.data ?? []).filter((v) => !exclude.includes(v.id))
   // The list shows only while the box holds a search; picking clears the box, which closes it.
   const showing = typed.length >= MIN_SEARCH
   const settled = q === typed
-  const pick = (v: VariantRef) => {
+  const pick = (v: StockedVariant) => {
     onPick(v)
     setText('')
   }
@@ -119,7 +122,10 @@ export function VariantPicker({ label, onPick, exclude = [] }: {
                     className="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-mist focus-visible:bg-mist"
                   >
                     <span>{variantName(v)}</span>
-                    <span className="font-mono text-xs text-ink/60">{v.sku}</span>
+                    <span className="shrink-0 text-right font-mono text-xs text-ink/60">
+                      {v.sku}
+                      {v.available !== undefined && <span className="block font-sans">{v.available} in stock</span>}
+                    </span>
                   </button>
                 </li>
               ))}

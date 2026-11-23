@@ -101,22 +101,35 @@ export const movementsQuery = z.object({
     .optional(),
 });
 
-export const variantsQuery = z.object({ q: z.string().trim().min(1).max(100) });
+export const variantsQuery = z.object({ q: z.string().trim().min(1).max(100), locationId: queryId.optional() });
 
 export const transfersQuery = z.object({
   ...paging,
   status: z.enum(["DRAFT", "SENT", "RECEIVED", "CANCELLED"]).optional(),
 });
 
-export const transferBody = z
+const transferItems = z
+  .array(z.object({ variantId: positiveId, qty: z.number().int().min(1).max(100_000) }))
+  .min(1)
+  .max(200)
+  .refine((items) => new Set(items.map((i) => i.variantId)).size === items.length, "Each variant may appear once");
+
+/** One destination, kept for existing callers. The draft is not checked against source stock; send is. */
+const singleTransferBody = z
+  .object({ fromLocationId: positiveId, toLocationId: positiveId, note: optionalText(300), items: transferItems })
+  .refine((b) => b.fromLocationId !== b.toLocationId, "Source and destination must differ");
+
+/** One source to one or more destinations: one transfer per destination, all checked against source stock. */
+const multiTransferBody = z
   .object({
     fromLocationId: positiveId,
-    toLocationId: positiveId,
     note: optionalText(300),
-    items: z
-      .array(z.object({ variantId: positiveId, qty: z.number().int().min(1).max(100_000) }))
+    destinations: z
+      .array(z.object({ toLocationId: positiveId, items: transferItems }))
       .min(1)
-      .max(200),
+      .max(50),
   })
-  .refine((b) => b.fromLocationId !== b.toLocationId, "Source and destination must differ")
-  .refine((b) => new Set(b.items.map((i) => i.variantId)).size === b.items.length, "Each variant may appear once");
+  .refine((b) => b.destinations.every((d) => d.toLocationId !== b.fromLocationId), "Source and destination must differ")
+  .refine((b) => new Set(b.destinations.map((d) => d.toLocationId)).size === b.destinations.length, "Each destination may appear once");
+
+export const transferBody = z.union([multiTransferBody, singleTransferBody]);

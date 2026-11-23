@@ -1,6 +1,6 @@
 import { request } from './api.ts'
 import { parseRupees } from './format.ts'
-import type { AgeBand, Product, ProductInput } from './products.ts'
+import type { Product, ProductInput } from './products.ts'
 import { toInput, type FormState } from './productForm.ts'
 
 /** Add product (from Products): the received quantities next to the product form, and the API body they become. */
@@ -116,7 +116,6 @@ export type RestockRow = {
 export type NewSizeRow = {
   rowKey: string
   label: string
-  ageBand: AgeBand | ''
   sku: string
   barcode: string
   mrp: string
@@ -130,7 +129,7 @@ export const restockRows = (product: Product): RestockRow[] =>
     .filter((v) => v.isActive)
     .map((v) => ({ variantId: v.id, label: v.label, sku: v.sku, qty: '', cost: '', mrp: rupees(v.mrp), price: rupees(v.price), updateMrp: false, updatePrice: false }))
 
-export const blankNewSize = (): NewSizeRow => ({ rowKey: crypto.randomUUID(), label: '', ageBand: '', sku: '', barcode: '', mrp: '', price: '', qty: '', cost: '' })
+export const blankNewSize = (): NewSizeRow => ({ rowKey: crypto.randomUUID(), label: '', sku: '', barcode: '', mrp: '', price: '', qty: '', cost: '' })
 
 /** Existing product: the sizes with a quantity, plus new sizes. Unit costs are sent only by those who may see costs. */
 export function restockReceive(
@@ -173,7 +172,6 @@ export function restockReceive(
       newSize: {
         sku: n.sku.trim(),
         label: n.label.trim(),
-        ageBand: n.ageBand || null,
         mrp,
         price,
         barcode: n.barcode.trim() || null,

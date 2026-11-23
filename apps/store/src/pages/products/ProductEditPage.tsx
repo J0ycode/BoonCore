@@ -2,15 +2,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { Badge, Banner, Button, ButtonLink, CameraScanButton, Card, controlClass, ErrorState, LoadingState, Page, PageLayout, SaveBar, breakpoints, useIsBelow } from '@boon/ui'
+import { CategoryPicker } from '../../components/CategoryPicker.tsx'
 import { DiscountBadge } from '../../components/DiscountBadge.tsx'
 import { LabelPreview } from '../../components/LabelPreview.tsx'
 import { fetchMe, meQueryKey } from '../../lib/api.ts'
 import { formatDate, formatPaise, parseRupees } from '../../lib/format.ts'
-import { blankVariant, NEW_CATEGORY, toForm, toInput, type FormState, type VariantRow } from '../../lib/productForm.ts'
+import { blankVariant, toForm, toInput, type FormState, type VariantRow } from '../../lib/productForm.ts'
 import { inventoryQueryKey } from '../../lib/inventory.ts'
 import { fetchLabelLayout, labelLayoutQueryKey, regenerateBarcode, type LabelLayout } from '../../lib/labels.ts'
 import {
-  AGE_BANDS,
   GENDERS,
   canSeeCost,
   categoriesQueryKey,
@@ -21,7 +21,6 @@ import {
   productsQueryKey,
   updateProduct,
   WEBSITE_STATUS_LABEL,
-  type AgeBand,
   type Gender,
   type Product,
   type ProductInput,
@@ -59,6 +58,7 @@ function ProductForm({ product }: { product?: Product }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const formId = useId()
+  const categoryId = useId()
   const [initial, setInitial] = useState(() => toForm(product))
   const [form, setForm] = useState(initial)
   const [formError, setFormError] = useState<string | null>(null)
@@ -80,7 +80,6 @@ function ProductForm({ product }: { product?: Product }) {
     onSuccess: (saved) => {
       queryClient.invalidateQueries({ queryKey: productsQueryKey })
       queryClient.invalidateQueries({ queryKey: inventoryQueryKey })
-      if (form.category === NEW_CATEGORY) queryClient.invalidateQueries({ queryKey: categoriesQueryKey })
       queryClient.setQueryData(productQueryKey(saved.id), saved)
       if (!product) navigate(`/products/${saved.id}`, { replace: true })
     },
@@ -247,40 +246,9 @@ function ProductForm({ product }: { product?: Product }) {
               </Card>
 
               <Card title="Organisation">
-                <label className="block text-sm font-medium">
-                  Category
-                  <select className={fieldClass} value={form.category} onChange={(e) => set('category', e.target.value)}>
-                    <option value="">Choose a category</option>
-                    {categories.data?.map((root) => (
-                      <optgroup key={root.id} label={root.name}>
-                        <option value={root.id}>{root.name}</option>
-                        {root.children.map((c) => (
-                          <option key={c.id} value={c.id}>{root.name} › {c.name}</option>
-                        ))}
-                      </optgroup>
-                    ))}
-                    <option value={NEW_CATEGORY}>+ Create subcategory…</option>
-                  </select>
-                </label>
+                <label htmlFor={categoryId} className="block text-sm font-medium">Category</label>
+                <CategoryPicker id={categoryId} className={fieldClass} value={form.category} onChange={(id) => set('category', id)} categories={categories.data} />
                 {categories.isError && <p className="mt-1 text-xs text-critical">Could not load categories.</p>}
-                {form.category === NEW_CATEGORY && (
-                  <fieldset className="mt-3 rounded-lg border border-line bg-mist/60 p-3">
-                    <legend className="px-1 text-xs font-medium text-ink/70">New subcategory</legend>
-                    <label className="block text-sm">
-                      Name
-                      <input className={fieldClass} value={form.newSubName} onChange={(e) => set('newSubName', e.target.value)} />
-                    </label>
-                    <label className="mt-2 block text-sm">
-                      Inside
-                      <select className={fieldClass} value={form.newSubParent} onChange={(e) => set('newSubParent', e.target.value)}>
-                        <option value="">Choose a main category</option>
-                        {categories.data?.map((root) => (
-                          <option key={root.id} value={root.id}>{root.name}</option>
-                        ))}
-                      </select>
-                    </label>
-                  </fieldset>
-                )}
 
                 <label className="mt-4 block text-sm font-medium">
                   Gender
@@ -379,14 +347,6 @@ function VariantsTable({
       n,
       sku: <input aria-label={`${n} SKU`} {...text('sku')} />,
       label: <input aria-label={`${n} label`} placeholder="0–3 M" {...text('label')} />,
-      age: (
-        <select aria-label={`${n} age band`} className={cellInput} value={v.ageBand} onChange={(e) => onChange(v.rowKey, { ageBand: e.target.value as AgeBand | '' })}>
-          <option value="">None</option>
-          {AGE_BANDS.map((a) => (
-            <option key={a.value} value={a.value}>{a.label}</option>
-          ))}
-        </select>
-      ),
       mrp: <input aria-label={`${n} MRP in rupees`} inputMode="decimal" {...text('mrp')} />,
       price: <input aria-label={`${n} price in rupees`} inputMode="decimal" {...text('price')} />,
       cost: <input aria-label={`${n} purchase price in rupees`} inputMode="decimal" placeholder="—" {...text('cost')} />,
@@ -437,7 +397,6 @@ function VariantsTable({
                 {cell('MRP (₹)', f.mrp)}
                 {cell('Price (₹)', f.price)}
                 {withCost && cell('Purchase price (₹)', f.cost)}
-                {cell('Age', f.age)}
                 {cell('Discount', <span aria-live="polite">{f.discount}</span>)}
               </div>
               {cell('Barcode', f.barcode)}
@@ -456,7 +415,6 @@ function VariantsTable({
           <tr>
             <th scope="col" className="px-3 py-2">SKU</th>
             <th scope="col" className="px-3 py-2">Size</th>
-            <th scope="col" className="px-3 py-2">Age</th>
             <th scope="col" className="px-3 py-2">MRP (₹)</th>
             <th scope="col" className="px-3 py-2">Price (₹)</th>
             {withCost && <th scope="col" className="px-3 py-2">Cost (₹)</th>}
@@ -474,7 +432,6 @@ function VariantsTable({
               <tr key={v.rowKey} className="border-b border-ink/5 last:border-0">
                 <td className="px-3 py-2">{f.sku}</td>
                 <td className="px-3 py-2">{f.label}</td>
-                <td className="px-3 py-2">{f.age}</td>
                 <td className="px-3 py-2">{f.mrp}</td>
                 <td className="px-3 py-2">{f.price}</td>
                 {withCost && <td className="px-3 py-2">{f.cost}</td>}

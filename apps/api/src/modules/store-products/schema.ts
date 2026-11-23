@@ -51,3 +51,5 @@ export const receiveBody = z
 export type ReceiveInput = z.infer<typeof receiveBody>;
 
 export const movementParam = z.object({ movementId: z.coerce.number().int().positive() });
+
+export const categoryBody = z.object({ name: z.string().trim().min(2).max(80) });

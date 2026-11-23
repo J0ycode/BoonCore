@@ -31,6 +31,7 @@ async function cleanup() {
   await prisma.purchaseBill.deleteMany({ where: { uploadedBy: { username: { startsWith: "p9rc-" } } } });
   await prisma.supplier.deleteMany({ where: { name: { startsWith: "p9rc" } } });
   await prisma.product.deleteMany({ where: { slug: { startsWith: "p9rc" } } });
+  await prisma.category.deleteMany({ where: { slug: { startsWith: "p9rc" } } });
   await prisma.location.deleteMany({ where: { code: "P9RC-SHOP" } });
   await prisma.user.deleteMany({ where: { username: { startsWith: "p9rc-" } } });
 }
@@ -204,5 +205,15 @@ describe("add product: with a bill linked", () => {
     const res = await receive("owner", { locationId: mainId, billId: bill, productId, sizes: [{ variantId: v.small, qty: 1 }] });
     expect(res.status).toBe(409);
     expect(await prisma.purchaseBill.findUniqueOrThrow({ where: { id: bill }, select: { uploadedById: true } })).toEqual({ uploadedById: ownerId });
+  });
+});
+
+describe("POST /api/admin/store-products/categories", () => {
+  it("adds a top-level category from a name and refuses a duplicate in any case", async () => {
+    const res = await agents.storeStaff.post("/api/admin/store-products/categories").send({ name: " p9rc Cat New " }).expect(201);
+    expect(res.body.category).toMatchObject({ name: "p9rc Cat New", slug: "p9rc-cat-new" });
+    expect((await prisma.category.findUniqueOrThrow({ where: { id: res.body.category.id } })).parentId).toBeNull();
+    await agents.owner.post("/api/admin/store-products/categories").send({ name: "P9RC CAT NEW" }).expect(409);
+    await agents.owner.post("/api/admin/store-products/categories").send({ name: "x" }).expect(400);
   });
 });

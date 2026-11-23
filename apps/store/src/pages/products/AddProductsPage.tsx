@@ -36,12 +36,12 @@ import {
   type Receipt,
   type RestockRow,
 } from '../../lib/addProducts.ts'
+import { CategoryPicker } from '../../components/CategoryPicker.tsx'
 import { fetchMe, meQueryKey } from '../../lib/api.ts'
 import { formatDate } from '../../lib/format.ts'
 import { inventoryQueryKey, searchVariants } from '../../lib/inventory.ts'
-import { blankVariant, NEW_CATEGORY, toForm, type FormState, type VariantRow } from '../../lib/productForm.ts'
+import { blankVariant, toForm, type FormState, type VariantRow } from '../../lib/productForm.ts'
 import {
-  AGE_BANDS,
   GENDERS,
   canSeeCost,
   categoriesQueryKey,
@@ -49,7 +49,6 @@ import {
   fetchProduct,
   productQueryKey,
   productsQueryKey,
-  type AgeBand,
   type Gender,
   type Product,
 } from '../../lib/products.ts'
@@ -324,16 +323,7 @@ function NewProductForm(props: FormProps) {
       </Field>
       <FieldGroup>
         <Field label="Category">
-          <Select value={form.category} onChange={(e) => set('category', e.target.value)}>
-            <option value="">Choose a category</option>
-            {categories.data?.map((root) => (
-              <optgroup key={root.id} label={root.name}>
-                <option value={root.id}>{root.name}</option>
-                {root.children.map((c) => <option key={c.id} value={c.id}>{root.name} › {c.name}</option>)}
-              </optgroup>
-            ))}
-            <option value={NEW_CATEGORY}>+ Create subcategory…</option>
-          </Select>
+          <CategoryPicker value={form.category} onChange={(id) => set('category', id)} categories={categories.data} />
         </Field>
         <Field label="Gender">
           <Select value={form.gender} onChange={(e) => set('gender', e.target.value as Gender)}>
@@ -342,17 +332,6 @@ function NewProductForm(props: FormProps) {
         </Field>
       </FieldGroup>
       {categories.isError && <p className="text-xs text-critical">Could not load categories.</p>}
-      {form.category === NEW_CATEGORY && (
-        <FieldGroup>
-          <Field label="New subcategory name"><Input value={form.newSubName} onChange={(e) => set('newSubName', e.target.value)} maxLength={80} /></Field>
-          <Field label="Under">
-            <Select value={form.newSubParent} onChange={(e) => set('newSubParent', e.target.value)}>
-              <option value="">Choose the main category</option>
-              {categories.data?.map((root) => <option key={root.id} value={root.id}>{root.name}</option>)}
-            </Select>
-          </Field>
-        </FieldGroup>
-      )}
 
       <fieldset className="grid gap-2">
         <legend className="text-sm font-semibold">Sizes and what came in</legend>
@@ -363,12 +342,6 @@ function NewProductForm(props: FormProps) {
             <div key={v.rowKey} className="grid gap-2 rounded-lg border border-line p-3">
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <Labelled label="Size label"><input aria-label={`${n} label`} className={cell} value={v.label} onChange={(e) => setVariant(v.rowKey, { label: e.target.value })} placeholder="0-3M" /></Labelled>
-                <Labelled label="Age band">
-                  <select aria-label={`${n} age band`} className={cell} value={v.ageBand} onChange={(e) => setVariant(v.rowKey, { ageBand: e.target.value as AgeBand | '' })}>
-                    <option value="">—</option>
-                    {AGE_BANDS.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
-                  </select>
-                </Labelled>
                 <Labelled label="SKU">
                   <input aria-label={`${n} SKU`} className={cell} value={v.sku} onChange={(e) => setVariant(v.rowKey, { sku: e.target.value })} placeholder={suggestSku(form.name, v.label)} maxLength={64} />
                 </Labelled>
@@ -527,12 +500,6 @@ function RestockForm({ product, onChangeProduct, ...props }: FormProps & { produ
             <div key={n.rowKey} className="grid gap-2 rounded-lg border border-dashed border-line-strong p-3">
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <Labelled label="Size label"><input aria-label={`${label} label`} className={cell} value={n.label} onChange={(e) => setNew(n.rowKey, { label: e.target.value })} /></Labelled>
-                <Labelled label="Age band">
-                  <select aria-label={`${label} age band`} className={cell} value={n.ageBand} onChange={(e) => setNew(n.rowKey, { ageBand: e.target.value as AgeBand | '' })}>
-                    <option value="">—</option>
-                    {AGE_BANDS.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
-                  </select>
-                </Labelled>
                 <Labelled label="SKU"><input aria-label={`${label} SKU`} className={cell} value={n.sku} onChange={(e) => setNew(n.rowKey, { sku: e.target.value })} placeholder={suggestSku(product.name, n.label)} maxLength={64} /></Labelled>
                 <Labelled label="Barcode">
                   <span className="flex gap-1">
