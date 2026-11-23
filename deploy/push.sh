@@ -15,6 +15,18 @@ deployer=${deployer:-${USER:-${USERNAME:-unknown}}}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
+# The server runs these files directly; a CR (Windows checkout) breaks bash and systemd, so refuse to ship one.
+# Counted with tr and octal \015: Git Bash drops a $'\r' literal in scripts, so grep for it matches every file.
+crlf=
+for f in deploy/*.sh deploy/*.mjs deploy/*.service deploy/*.timer deploy/Caddyfile Dockerfile docker-compose.prod.yml; do
+  [ "$(tr -cd '\015' <"$f" | wc -c)" -eq 0 ] || crlf="$crlf $f"
+done
+if [ -n "$crlf" ]; then
+  echo "CRLF line endings in: $crlf" >&2
+  echo "Fix (if those files have no uncommitted edits): rm <files> && git checkout -- <files>" >&2
+  exit 1
+fi
+
 # The release entry is built here (git history lives on this machine), and written on the server only after a good deploy.
 "${ssh_cmd[@]}" 'cat /opt/boonbaby/releases/releases.json 2>/dev/null || true' >"$work/previous.json"
 node deploy/release-record.mjs "$work/previous.json" "$work/releases.json" "$deployer" >"$work/prune.txt"
