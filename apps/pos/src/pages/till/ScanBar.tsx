@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react'
-import { Badge, CameraScanButton, Icon, Spinner } from '@boon/ui'
+import { CameraScanButton, Icon, Spinner } from '@boon/ui'
 import { formatPaise } from '../../lib/format.ts'
 import { errorMessage } from '../../lib/forms.ts'
 import { searchProducts, type ProductHit } from '../../lib/pos.ts'
@@ -157,11 +157,7 @@ export function ScanBar({
               </span>
               <span className="text-right">
                 <span className="block font-semibold tabular-nums">{formatPaise(hit.price)}</span>
-                {hit.quantity > 0 ? (
-                  <span className="text-xs text-ink/60">{hit.quantity} here</span>
-                ) : (
-                  <Badge tone="critical">Out of stock here</Badge>
-                )}
+                {hit.quantity > 0 && <span className="text-xs text-ink/60">{hit.quantity} here</span>}
               </span>
             </li>
           ))}

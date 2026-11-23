@@ -233,7 +233,7 @@ export function TillPage() {
     // In return mode the return panel sits above the bill; bring the new items into view.
     if (returnMode) requestAnimationFrame(() => billRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
     setTerm('')
-    setNotice(hit.quantity <= 0 ? `${hit.productName} (${hit.label}) shows no stock at this shop.` : null)
+    setNotice(null)
     focusScan()
   }
 

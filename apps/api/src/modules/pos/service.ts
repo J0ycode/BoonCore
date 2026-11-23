@@ -470,6 +470,8 @@ async function saleInTx(
       refType: "ORDER",
       refId: order.id,
       userId: staff.id,
+      // Stock was just imported and is not yet trusted: the till bills what the shop hands over, even below zero.
+      allowNegative: true,
     });
   }
   return {

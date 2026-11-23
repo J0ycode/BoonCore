@@ -17,7 +17,7 @@ export type BillLine = {
   listPrice: number
   price: number
   qty: number
-  /** Shop stock when the item was added; a warning shows when qty goes beyond it. */
+  /** Shop stock when the item was added. The till bills beyond it without a warning (stock is not yet trusted). */
   stock: number
   note: string
 }
@@ -62,7 +62,6 @@ export function addHit(lines: BillLine[], hit: ProductHit): { lines: BillLine[];
 }
 
 export const lineAmount = (l: BillLine) => l.price * l.qty
-export const overStock = (l: BillLine) => l.qty > l.stock
 
 /** Paise to add so the total lands on a whole rupee (50 paise rounds up). Matches the API. */
 export const roundOffFor = (payable: number, enabled: boolean) => (enabled ? Math.round(payable / 100) * 100 - payable : 0)

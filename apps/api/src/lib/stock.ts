@@ -7,7 +7,8 @@ import { triggerBackInStock } from "../modules/back-in-stock/service.js";
  * - InventoryLevel holds the quantity per (variant, location). Every change writes one StockMovement.
  * - All stock is received at the MAIN warehouse and transferred from there to the shops.
  * - The website sells pooled stock: per variant, the sum over every active physical location (not ONLINE) minus the
- *   product's websiteReserve, floored at 0. ProductVariant.stock caches that number and is refreshed by every change
+ *   product's websiteReserve, floored at 0. A level below zero (only a POS sale can do that) counts as 0.
+ *   ProductVariant.stock caches that number and is refreshed by every change
  *   made through applyStockChange, so POS sales, transfers and adjustments update the website at once.
  * - Online orders take real stock from a physical location (MAIN first, then the shop with the most) and return it there.
  * - Call these only inside a transaction so the level, the cache and the movement commit together.
@@ -26,6 +27,8 @@ export interface StockChange {
   refId?: number;
   note?: string;
   userId?: number;
+  /** POS_SALE only: the shop may bill a size the system shows no stock for, taking its level below zero. */
+  allowNegative?: boolean;
 }
 
 export async function mainLocationId(tx: Tx): Promise<number> {
@@ -41,14 +44,22 @@ export async function onlineLocationId(tx: Tx): Promise<number> {
 }
 
 /**
- * Applies one stock change. A negative delta fails with 409 instead of taking the level below zero.
+ * Applies one stock change. A negative delta fails with 409 instead of taking the level below zero, except for a
+ * POS_SALE with allowNegative, which may take the shop's level below zero (the website pool floors each level at 0).
  * Returns the ledger movement's id (null for a zero change, which writes nothing).
  */
 export async function applyStockChange(tx: Tx, change: StockChange): Promise<number | null> {
   const { variantId, locationId, delta } = change;
   if (delta === 0) return null;
 
-  if (delta < 0) {
+  if (delta < 0 && change.allowNegative && change.reason === "POS_SALE") {
+    // The upsert locks the level row like the conditional decrement; a size with no level row starts at delta.
+    await tx.inventoryLevel.upsert({
+      where: { variantId_locationId: { variantId, locationId } },
+      create: { variantId, locationId, quantity: delta },
+      update: { quantity: { increment: delta } },
+    });
+  } else if (delta < 0) {
     // Conditional decrement: Postgres re-checks the predicate after the row lock, so the level never goes below zero.
     const { count } = await tx.inventoryLevel.updateMany({
       where: { variantId, locationId, quantity: { gte: -delta } },
@@ -92,7 +103,7 @@ export async function syncWebsiteStock(tx: Tx, variantIds: number[]): Promise<vo
   await tx.$queryRaw`SELECT id FROM "ProductVariant" WHERE id = ANY(${ids}::int[]) ORDER BY id FOR NO KEY UPDATE`;
   await tx.$executeRaw`
     UPDATE "ProductVariant" v SET stock = GREATEST(0, COALESCE((
-      SELECT SUM(il.quantity) FROM "InventoryLevel" il JOIN "Location" l ON l.id = il."locationId"
+      SELECT SUM(GREATEST(il.quantity, 0)) FROM "InventoryLevel" il JOIN "Location" l ON l.id = il."locationId"
       WHERE il."variantId" = v.id AND l.type <> 'ONLINE' AND l.active
     ), 0) - p."websiteReserve")
     FROM "Product" p
@@ -133,7 +144,8 @@ export async function takeOnlineStock(
     FOR UPDATE OF il`;
   const [{ websiteReserve }] = await tx.$queryRaw<{ websiteReserve: number }[]>`
     SELECT p."websiteReserve" FROM "Product" p JOIN "ProductVariant" v ON v."productId" = p.id WHERE v.id = ${input.variantId}`;
-  const total = levels.reduce((sum, l) => sum + l.quantity, 0);
+  // A shop level below zero (POS billed stock the system did not show) counts as 0, matching syncWebsiteStock.
+  const total = levels.reduce((sum, l) => sum + Math.max(l.quantity, 0), 0);
   if (total - websiteReserve < input.qty) return null;
 
   const order = [...levels]

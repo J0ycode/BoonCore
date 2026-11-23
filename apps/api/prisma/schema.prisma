@@ -556,7 +556,7 @@ model Location {
   stockImports   StockImport[]
 }
 
-/// quantity >= 0 is enforced by the DB check constraint InventoryLevel_quantity_nonnegative.
+/// quantity >= 0 is enforced in applyStockChange; only a POS sale may take a shop level below 0 (migration 20261123120000_pos_negative_stock).
 model InventoryLevel {
   id                Int            @id @default(autoincrement())
   variantId         Int

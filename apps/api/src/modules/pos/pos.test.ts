@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../../app.js";
 import { prisma } from "../../lib/prisma.js";
 import { loginIpLimiter } from "../admin/routes.js";
+import { applyStockChange, takeOnlineStock } from "../../lib/stock.js";
 import { approvalLimiter, DEFAULT_POS_SETTINGS, WALK_IN_PHONE } from "./service.js";
 
 // Integration tests against the dev database. Every row created here is prefixed pos- / POS-TEST and removed again.
@@ -173,12 +174,6 @@ describe("pos", () => {
     const receipt = await agent.get(`/api/admin/pos/sales/${orderNo}/receipt`).expect(200);
     expect(receipt.body).toMatchObject({ orderNo, total: 112_500, shop: { id: shopId, name: "pos Test Shop" } });
     expect(receipt.body.customer).toMatchObject({ phone: PHONE });
-  });
-
-  it("refuses a sale above the shop stock with 409 and leaves stock alone", async () => {
-    const res = await sale({ lines: [{ variantId: v.b, qty: 5 }], payments: [{ method: "CASH", amount: 150_000 }] });
-    expect(res.status).toBe(409);
-    expect(await levelOf(v.b, shopId)).toBe(1);
   });
 
   it("requires payments to equal the total and refuses prices above MRP", async () => {
@@ -492,5 +487,26 @@ describe("pos v2", () => {
       const bill = await billFrom(6);
       await owner.post(`/api/admin/pos/sales/${bill.orderNo}/returns`).send(ret(bill.line.id)).expect(201);
     });
+  });
+});
+
+// Runs last: it takes a shop level below zero.
+describe("pos sale below zero stock", () => {
+  it("bills a size with no shop stock, taking the level to -1, while other paths still refuse", async () => {
+    await prisma.inventoryLevel.update({ where: { variantId_locationId: { variantId: v.a, locationId: shopId } }, data: { quantity: 0 } });
+    await prisma.inventoryLevel.update({ where: { variantId_locationId: { variantId: v.a, locationId: webId } }, data: { quantity: 0 } });
+
+    await sale({ lines: [{ variantId: v.a, qty: 1 }], payments: [{ method: "CASH", amount: 50_000 }] }).expect(201);
+    expect(await levelOf(v.a, shopId)).toBe(-1);
+    // The website pool counts a negative level as 0, never below.
+    expect(await stockOf(v.a)).toBe(0);
+
+    const transfer = prisma.$transaction((tx) => applyStockChange(tx, { variantId: v.a, locationId: shopId, delta: -1, reason: "TRANSFER_OUT" }));
+    await expect(transfer).rejects.toMatchObject({ status: 409 });
+    const adjust = prisma.$transaction((tx) => applyStockChange(tx, { variantId: v.a, locationId: shopId, delta: -1, reason: "ADJUST", allowNegative: true }));
+    await expect(adjust).rejects.toMatchObject({ status: 409 });
+    const online = await prisma.$transaction((tx) => takeOnlineStock(tx, { variantId: v.a, qty: 1, orderId: 0 }));
+    expect(online).toBeNull();
+    expect(await levelOf(v.a, shopId)).toBe(-1);
   });
 });

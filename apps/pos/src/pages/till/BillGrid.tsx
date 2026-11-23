@@ -1,5 +1,5 @@
 import { Icon } from '@boon/ui'
-import { lineAmount, lineSaving, MAX_QTY, maxPrice, overStock, priceAdjustable, type BillLine } from '../../lib/bill.ts'
+import { lineAmount, lineSaving, MAX_QTY, maxPrice, priceAdjustable, type BillLine } from '../../lib/bill.ts'
 import { formatPaise } from '../../lib/format.ts'
 import type { LineField } from './dialogs.tsx'
 
@@ -88,7 +88,6 @@ export function BillGrid({
                     </span>
                   )}
                 </p>
-                {overStock(l) && <p className="text-xs font-semibold text-warning">Only {l.stock} in stock here</p>}
                 {l.note && <p className="text-xs text-ink/60 [overflow-wrap:anywhere]">Note: {l.note}</p>}
               </div>
               <div className="flex items-center gap-1 max-sm:order-2">

@@ -65,9 +65,7 @@ export function QuickItems({ shopId, onAdd }: { shopId: number; onAdd: (hit: Pro
               </span>
               <span className="mt-1 flex items-baseline justify-between gap-1 text-xs">
                 <span className="text-sm font-semibold tabular-nums">{formatPaise(hit.price)}</span>
-                <span className={hit.quantity > 0 ? 'text-ink/60' : 'font-semibold text-critical'}>
-                  {hit.quantity > 0 ? `${hit.quantity} left` : 'Out'}
-                </span>
+                {hit.quantity > 0 && <span className="text-ink/60">{hit.quantity} left</span>}
               </span>
             </button>
           </li>
