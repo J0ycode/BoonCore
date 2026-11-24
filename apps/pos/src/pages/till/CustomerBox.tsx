@@ -24,7 +24,8 @@ export function useCustomer(phone: string) {
 
 /**
  * Phone lookup with history, a quick-add name for new customers, and "Walk-in" when the phone is empty. Shows the
- * Boon Credits balance and, on a bill of Rs 2000+ (`bill`: after discounts, before credits), how many to use.
+ * Boon Credits balance and, on a bill of Rs 2000+ (`bill`: at MRP, before credits), how many to use. Credits are only
+ * for a saved customer (a phone number), and using them removes the bill's discounts (`discounted`).
  */
 export function CustomerBox({
   phone,
@@ -34,6 +35,7 @@ export function CustomerBox({
   phoneRef,
   bill,
   credits,
+  discounted,
   onCredits,
 }: {
   phone: string
@@ -43,6 +45,7 @@ export function CustomerBox({
   phoneRef: RefObject<HTMLInputElement | null>
   bill: number
   credits: number
+  discounted: boolean
   onCredits: (credits: number) => void
 }) {
   const { valid, customer, found } = useCustomer(phone)
@@ -134,6 +137,15 @@ export function CustomerBox({
                       {credits === usable ? 'Clear' : 'Use all'}
                     </button>
                   </div>
+                )}
+                {usable > 0 && (
+                  <p className="mt-1 text-xs text-ink/70">
+                    {credits > 0
+                      ? 'No item or bill discounts while credits are used.'
+                      : discounted
+                        ? 'Using credits removes the item and bill discounts.'
+                        : 'Credits cannot be combined with discounts.'}
+                  </p>
                 )}
               </div>
             )}

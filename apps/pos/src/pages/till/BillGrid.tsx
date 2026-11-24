@@ -19,6 +19,7 @@ export function BillGrid({
   onQty,
   onRemove,
   onEdit,
+  pricesLocked = false,
 }: {
   lines: BillLine[]
   selected: number
@@ -26,6 +27,8 @@ export function BillGrid({
   onQty: (index: number, qty: number) => void
   onRemove: (index: number) => void
   onEdit: (index: number, field?: LineField) => void
+  /** Boon Credits are on the bill: prices stay at MRP, so the price buttons are hidden. */
+  pricesLocked?: boolean
 }) {
   if (lines.length === 0) {
     return (
@@ -69,7 +72,7 @@ export function BillGrid({
                   </span>
                 </p>
                 <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[13px] tabular-nums">
-                  {priceAdjustable(l) ? (
+                  {priceAdjustable(l) && !pricesLocked ? (
                     <button
                       type="button"
                       aria-label={`Price ${formatPaise(l.price)} each. Change price of ${l.productName}`}

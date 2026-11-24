@@ -155,9 +155,12 @@ export type LowStockRow = {
 }
 
 export const fetchSales = (r: Range) => request<SalesReport>('GET', `/ops/reports/sales?${query(r)}`)
-export const fetchTopProducts = (r: Range) => request<TopProducts>('GET', `/ops/reports/top-products?${query(r)}`)
-export const fetchCategories = async (r: Range) =>
-  (await request<{ categories: CategoryRow[] }>('GET', `/ops/reports/categories?${query(r)}`)).categories
+/** Reports page shows the top 5; leave limit off for the full list (CSV export). */
+export const REPORT_TOP_N = 5
+export const fetchTopProducts = (r: Range, limit?: number) =>
+  request<TopProducts>('GET', `/ops/reports/top-products?${query({ ...r, limit })}`)
+export const fetchCategories = async (r: Range, limit?: number) =>
+  (await request<{ categories: CategoryRow[] }>('GET', `/ops/reports/categories?${query({ ...r, limit })}`)).categories
 export const fetchDiscounts = (r: Range) => request<DiscountsReport>('GET', `/ops/reports/discounts?${query(r)}`)
 export const fetchStockValue = async () =>
   (await request<{ locations: StockValueRow[] }>('GET', '/ops/reports/stock-value')).locations

@@ -4,6 +4,7 @@ import { Link, NavLink, Outlet, ScrollRestoration, useLocation } from 'react-rou
 import { useCategories, type CategoryNode } from '../lib/api.ts'
 import { useCmsPages } from '../lib/cms.ts'
 import { listenForProductPrefetch } from '../lib/prefetch.ts'
+import { useSwipe } from '../lib/swipe.ts'
 import { useCart, useWishlist } from '../lib/shop.ts'
 import { freeDeliveryCopy, SOCIAL_LABELS, usePublicSettings, whatsappLink, type SocialProfiles } from '../lib/settings.ts'
 import { cartCount } from '../lib/store.ts'
@@ -96,6 +97,18 @@ const drawerSubRow = 'flex min-h-11 items-center px-8 text-sm'
 export function MobileDrawer({ categories, onClose }: { categories: CategoryNode[]; onClose: () => void }) {
   const [open, setOpen] = useState<number | null>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const [dragX, setDragX] = useState(0)
+
+  // Swiping toward the left edge drags the panel; past a third of its width or a quick flick closes it, else it snaps back.
+  const swipe = useSwipe({
+    onMove: (dx) => setDragX(Math.min(0, dx)),
+    onEnd: (dx, velocity) => {
+      setDragX(0)
+      const width = panelRef.current?.offsetWidth ?? window.innerWidth
+      if (dx < -width / 3 || velocity < -0.5) onClose()
+    },
+  })
 
   // Focus moves into the drawer on open and back to the menu button on close.
   useEffect(() => {
@@ -115,9 +128,13 @@ export function MobileDrawer({ categories, onClose }: { categories: CategoryNode
   }, [onClose])
 
   return (
-    <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
+    <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu" {...swipe}>
       <button type="button" aria-label="Close menu" className="absolute inset-0 bg-night/50" onClick={onClose} />
-      <div className="absolute inset-y-0 left-0 flex w-[85%] max-w-sm flex-col overflow-y-auto bg-white shadow-lift">
+      <div
+        ref={panelRef}
+        className={`absolute inset-y-0 left-0 flex w-[85%] max-w-sm touch-pan-y flex-col overflow-y-auto bg-white shadow-lift motion-reduce:transition-none ${dragX ? '' : 'transition-transform duration-200'}`}
+        style={dragX ? { transform: `translateX(${dragX}px)` } : undefined}
+      >
         <div className="flex items-center justify-between bg-night px-4 py-2">
           <img src="/brand/wordmark.png" alt="Boon Baby" width={506} height={122} className="h-8 w-auto" />
           <button ref={closeRef} type="button" onClick={onClose} aria-label="Close menu" className={iconLink}>

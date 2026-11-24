@@ -258,6 +258,7 @@ model User {
   refundTasksCreated    RefundTask[]        @relation("RefundTaskCreatedBy")
   refundTasksDone       RefundTask[]        @relation("RefundTaskDoneBy")
   stockImports          StockImport[]
+  savedLabelBatches     SavedLabelBatch[]
   /// argon2 hash of the 4-6 digit attendance kiosk PIN. Set by a DEVELOPER on the Roles page; never returned.
   attendancePinHash     String?
 }
@@ -1120,8 +1121,26 @@ model PosDayClose {
   finalizedAt      DateTime?
   /// Finalized without any tally saved: countedCash and variance are null.
   noTally          Boolean   @default(false)
+  saves            PosTallySave[]
 
   @@unique([locationId, day])
+}
+
+/// One tally save of a day, kept as history; the PosDayClose row holds the latest one.
+model PosTallySave {
+  id            Int         @id @default(autoincrement())
+  dayCloseId    Int
+  dayClose      PosDayClose @relation(fields: [dayCloseId], references: [id], onDelete: Cascade)
+  expectedCash  Int
+  countedCash   Int?
+  variance      Int?
+  denominations Json?
+  note          String?
+  savedById     Int
+  savedByName   String
+  savedAt       DateTime    @default(now())
+
+  @@index([dayCloseId, savedAt])
 }
 
 enum PosReturnCondition {
@@ -1890,4 +1909,22 @@ model ReleaseRollback {
   finishedAt      DateTime?
 
   @@index([status, createdAt])
+}
+
+/// A label list saved on the store "Print labels" screen to print later. Kept 48 hours (expiresAt), then deleted on the next list.
+/// Items hold variant ids and counts only, so a print uses the size's current name, MRP and barcode.
+model SavedLabelBatch {
+  id            Int      @id @default(autoincrement())
+  name          String
+  /// [{ variantId, quantity }] in the order picked.
+  items         Json
+  /// { skip, locationId, layout }: layout is null when the saved label setup was in use.
+  settings      Json
+  createdById   Int?
+  createdBy     User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdByName String
+  createdAt     DateTime @default(now())
+  expiresAt     DateTime
+
+  @@index([expiresAt])
 }

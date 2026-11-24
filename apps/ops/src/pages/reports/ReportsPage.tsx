@@ -1,8 +1,8 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
-import { csvRupees, downloadCsv, fieldClass, nextParams } from '../../components/shared.tsx'
-import { Button, Card, EmptyState, ErrorState, LoadingState, Page, ResponsiveTable } from '@boon/ui'
+import { csvRupees, downloadCsv, errorMessage, fieldClass, nextParams } from '../../components/shared.tsx'
+import { Banner, Button, Card, EmptyState, ErrorState, LoadingState, Page, ResponsiveTable } from '@boon/ui'
 import { formatPaise } from '../../lib/format.ts'
 import {
   fetchCategories,
@@ -11,6 +11,7 @@ import {
   fetchSales,
   fetchStockValue,
   fetchTopProducts,
+  REPORT_TOP_N,
   locationsQueryKey,
   fetchLocations,
   type Range,
@@ -159,26 +160,28 @@ function SalesSection({ range }: { range: Range }) {
 }
 
 function TopProductsSection({ range }: { range: Range }) {
-  const top = useQuery({ queryKey: ['ops', 'reports', 'top', range], queryFn: () => fetchTopProducts(range) })
-  const exportCsv = () =>
-    top.data &&
-    downloadCsv(`top-products-${range.from}-${range.to}.csv`, [
-      ['Product', 'Units', 'Revenue (INR)'],
-      ...top.data.byRevenue.map((p) => [p.name, p.qty, csvRupees(p.revenue)]),
-    ])
+  const top = useQuery({ queryKey: ['ops', 'reports', 'top', range], queryFn: () => fetchTopProducts(range, REPORT_TOP_N) })
+  const exportCsv = useMutation({
+    mutationFn: async () =>
+      downloadCsv(`top-products-${range.from}-${range.to}.csv`, [
+        ['Product', 'Units', 'Revenue (INR)'],
+        ...(await fetchTopProducts(range)).byRevenue.map((p) => [p.name, p.qty, csvRupees(p.revenue)]),
+      ]),
+  })
   return (
-    <Card title="Top products" actions={<Button onClick={exportCsv} disabled={!top.data?.byRevenue.length}>Export CSV</Button>}>
+    <Card title={`Top ${REPORT_TOP_N} products`} actions={<Button onClick={() => exportCsv.mutate()} disabled={!top.data?.byRevenue.length || exportCsv.isPending}>Export CSV</Button>}>
+      {exportCsv.isError && <Banner tone="critical">{errorMessage(exportCsv.error)}</Banner>}
       <QueryState query={top} isEmpty={(d) => d.byRevenue.length === 0}>
         {(d) => (
           <div className="grid gap-6 sm:grid-cols-2">
             <section>
               <h3 className="mb-2 text-sm font-semibold">By revenue</h3>
-              <HBars rows={d.byRevenue.slice(0, 10).map((p) => ({ key: `${p.productId}-${p.name}`, label: p.name, value: p.revenue }))} />
+              <HBars rows={d.byRevenue.map((p) => ({ key: `${p.productId}-${p.name}`, label: p.name, value: p.revenue }))} />
             </section>
             <section>
               <h3 className="mb-2 text-sm font-semibold">By units sold</h3>
               <HBars
-                rows={d.byQty.slice(0, 10).map((p) => ({ key: `${p.productId}-${p.name}`, label: p.name, value: p.qty }))}
+                rows={d.byQty.map((p) => ({ key: `${p.productId}-${p.name}`, label: p.name, value: p.qty }))}
                 format={(n) => `${n} units`}
               />
             </section>
@@ -190,15 +193,17 @@ function TopProductsSection({ range }: { range: Range }) {
 }
 
 function CategoriesSection({ range }: { range: Range }) {
-  const categories = useQuery({ queryKey: ['ops', 'reports', 'categories', range], queryFn: () => fetchCategories(range) })
-  const exportCsv = () =>
-    categories.data &&
-    downloadCsv(`categories-${range.from}-${range.to}.csv`, [
-      ['Category', 'Units', 'Revenue (INR)'],
-      ...categories.data.map((c) => [c.name, c.qty, csvRupees(c.revenue)]),
-    ])
+  const categories = useQuery({ queryKey: ['ops', 'reports', 'categories', range], queryFn: () => fetchCategories(range, REPORT_TOP_N) })
+  const exportCsv = useMutation({
+    mutationFn: async () =>
+      downloadCsv(`categories-${range.from}-${range.to}.csv`, [
+        ['Category', 'Units', 'Revenue (INR)'],
+        ...(await fetchCategories(range)).map((c) => [c.name, c.qty, csvRupees(c.revenue)]),
+      ]),
+  })
   return (
-    <Card title="Revenue by category" actions={<Button onClick={exportCsv} disabled={!categories.data?.length}>Export CSV</Button>}>
+    <Card title={`Top ${REPORT_TOP_N} categories`} actions={<Button onClick={() => exportCsv.mutate()} disabled={!categories.data?.length || exportCsv.isPending}>Export CSV</Button>}>
+      {exportCsv.isError && <Banner tone="critical">{errorMessage(exportCsv.error)}</Banner>}
       <QueryState query={categories} isEmpty={(d) => d.length === 0}>
         {(d) => (
           <>

@@ -290,6 +290,10 @@ describe("ops reports", () => {
     const top = await agent.get("/api/admin/ops/reports/top-products").query(range);
     expect(top.body.byRevenue.map((p: { name: string }) => p.name)).toEqual(["ops-Romper", "ops-Bib"]);
     expect(top.body.byQty[0]).toMatchObject({ name: "ops-Bib", qty: 3, revenue: 30000 });
+    const top1 = await agent.get("/api/admin/ops/reports/top-products").query({ ...range, limit: 1 });
+    expect(top1.body.byRevenue.map((p: { name: string }) => p.name)).toEqual(["ops-Romper"]);
+    expect(top1.body.byQty.map((p: { name: string }) => p.name)).toEqual(["ops-Bib"]);
+    expect((await agent.get("/api/admin/ops/reports/top-products").query({ ...range, limit: 0 })).status).toBe(400);
     const discounts = await agent.get("/api/admin/ops/reports/discounts").query(range);
     expect(discounts.body).toEqual({ totalDiscount: 10000, discountedOrders: 1, byCode: [{ code: "OPS10", orders: 1, discount: 10000 }] });
     const categories = await agent.get("/api/admin/ops/reports/categories").query(range);

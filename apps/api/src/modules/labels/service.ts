@@ -1,7 +1,8 @@
+import { access } from "../../lib/access.js";
 import { nextBarcode } from "../../lib/barcode.js";
 import { prisma } from "../../lib/prisma.js";
 import { HttpError } from "../../middleware/error.js";
-import { DEFAULT_LABEL_LAYOUT, LABEL_LAYOUT_KEY, type LabelLayout, labelLayout } from "./schema.js";
+import { DEFAULT_LABEL_LAYOUT, LABEL_LAYOUT_KEY, type LabelLayout, labelLayout, SAVED_LABEL_TTL_MS, type SavedLabelBatchInput } from "./schema.js";
 
 /** The saved layout, or the defaults when none is saved (or the saved one no longer validates). */
 export async function getLabelLayout(): Promise<{ layout: LabelLayout; isDefault: boolean }> {
@@ -124,4 +125,56 @@ export async function regenerateBarcode(variantId: number) {
     await tx.productVariant.update({ where: { id: variantId }, data: { barcode } });
     return { variantId, barcode };
   });
+}
+
+type Staff = { id: number; name: string; role: string };
+const batchSummary = { id: true, name: true, createdById: true, createdByName: true, createdAt: true, expiresAt: true } as const;
+
+export async function saveLabelBatch(input: SavedLabelBatchInput, staff: Staff) {
+  const createdAt = new Date();
+  return prisma.savedLabelBatch.create({
+    data: {
+      name: input.name,
+      items: input.items,
+      settings: input.settings,
+      createdById: staff.id,
+      createdByName: staff.name,
+      createdAt,
+      expiresAt: new Date(createdAt.getTime() + SAVED_LABEL_TTL_MS),
+    },
+    select: batchSummary,
+  });
+}
+
+/** Saved lists that have not expired, newest first. Expired ones are deleted here. */
+export async function listLabelBatches() {
+  const now = new Date();
+  await prisma.savedLabelBatch.deleteMany({ where: { expiresAt: { lte: now } } });
+  const rows = await prisma.savedLabelBatch.findMany({ where: { expiresAt: { gt: now } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { ...batchSummary, items: true } });
+  return {
+    batches: rows.map(({ items, ...b }) => ({ ...b, sizes: Array.isArray(items) ? items.length : 0 })),
+  };
+}
+
+/** A saved list with each size as it is now (current name, MRP, barcode); sizes deleted since saving are counted in `skipped`. */
+export async function getLabelBatch(id: number) {
+  const row = await prisma.savedLabelBatch.findFirst({ where: { id, expiresAt: { gt: new Date() } }, select: { ...batchSummary, items: true, settings: true } });
+  if (!row) throw new HttpError(404, "Saved labels not found or expired");
+  const saved = row.items as SavedLabelBatchInput["items"];
+  const settings = row.settings as SavedLabelBatchInput["settings"];
+  const { items } = await labelItems(saved.map((i) => i.variantId), settings.locationId ?? undefined);
+  const qty = new Map(saved.map((i) => [i.variantId, i.quantity]));
+  return {
+    batch: { id: row.id, name: row.name, createdById: row.createdById, createdByName: row.createdByName, createdAt: row.createdAt, expiresAt: row.expiresAt, settings },
+    items: items.map((i) => ({ ...i, quantity: qty.get(i.variantId) ?? 0 })),
+    skipped: saved.length - items.length,
+  };
+}
+
+/** Deletes a saved list. Only the person who saved it, or the owner/developer, may. */
+export async function deleteLabelBatch(id: number, staff: Staff) {
+  const row = await prisma.savedLabelBatch.findFirst({ where: { id, expiresAt: { gt: new Date() } }, select: { createdById: true } });
+  if (!row) throw new HttpError(404, "Saved labels not found or expired");
+  if (row.createdById !== staff.id && !(access.full as readonly string[]).includes(staff.role)) throw new HttpError(403, "Only the person who saved this list, or the owner, can delete it");
+  await prisma.savedLabelBatch.delete({ where: { id } });
 }

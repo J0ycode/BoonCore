@@ -85,13 +85,6 @@ export function BillReceipt({ data, printable = true, whatsapp }: { data: Receip
           </>
         )}
       </dl>
-      {data.creditBalance != null && (
-        <dl className="mt-2 space-y-0.5 border-t border-dashed border-ink/60 pt-2">
-          {!!data.creditsRedeemed && <Row label="Boon Credits used" value={String(data.creditsRedeemed)} />}
-          <Row label="Boon Credits earned" value={String(data.creditsEarned ?? 0)} />
-          <Row label="Boon Credits balance" value={`${data.creditBalance} (${receiptPaise(data.creditBalance * 500)})`} strong />
-        </dl>
-      )}
       {data.returns.length > 0 && (
         <dl className="mt-2 space-y-0.5 border-t border-dashed border-ink/60 pt-2">
           {data.returns.flatMap((r) =>

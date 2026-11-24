@@ -14,6 +14,7 @@ import {
   exchangeSplit,
   MAX_QTY,
   maxCredits,
+  maxPrice,
   needsOwnerApproval,
   NO_RETURN,
   discountLeft,
@@ -172,10 +173,21 @@ export function TillPage() {
   const discount = parseDiscount(discountType, discountText)
   const takeBack = takeBackText.trim() ? parseRupees(takeBackText) : 0
   const returned = returnMode ? (returnReceipt.data ? returnBreakdown(returnReceipt.data, picks, takeBack ?? 0) : NO_RETURN) : null
-  // Boon Credits: what the cashier asked for, held within what this customer and bill allow right now.
+  // Boon Credits: what the cashier asked for, held within what this customer and bill allow right now. Credits and
+  // discounts do not mix: using credits puts every line back at MRP and clears the bill discount, so the Rs 2000
+  // minimum is checked on the bill at MRP.
   const lookedUp = useCustomer(phone).found
   const beforeCredits = billTotals(lines, discount.value, settings?.roundOff ?? true)
-  const credits = returnMode ? 0 : Math.min(creditsWanted, maxCredits(lookedUp?.credits?.balance ?? 0, beforeCredits.subtotal - beforeCredits.billDiscount))
+  const discounted = beforeCredits.itemSavings > 0 || beforeCredits.billDiscount > 0
+  const creditBill = returnMode ? 0 : beforeCredits.mrpTotal
+  const credits = discounted ? 0 : Math.min(creditsWanted, maxCredits(lookedUp?.credits?.balance ?? 0, creditBill))
+  const useCredits = (wanted: number) => {
+    if (wanted > 0) {
+      setLines((ls) => ls.map((l) => ({ ...l, price: maxPrice(l) })))
+      setDiscountText('')
+    }
+    setCreditsWanted(wanted)
+  }
   const totals = billTotals(lines, discount.value, settings?.roundOff ?? true, credits * CREDIT_VALUE)
   const split = exchangeSplit(totals.total, returned?.net ?? null)
   const due = split.due
@@ -532,6 +544,7 @@ export function TillPage() {
               onQty={setQty}
               onRemove={removeLine}
               onEdit={(i, field) => openLineEdit(field ?? 'qty', i)}
+              pricesLocked={credits > 0}
             />
           </div>
           {!returnMode && lines.length >= 4 && (
@@ -589,9 +602,10 @@ export function TillPage() {
                 }}
                 onName={setCustomerName}
                 phoneRef={phoneRef}
-                bill={returnMode ? 0 : beforeCredits.subtotal - beforeCredits.billDiscount}
+                bill={creditBill}
                 credits={credits}
-                onCredits={setCreditsWanted}
+                discounted={discounted}
+                onCredits={useCredits}
               />
               <AssistedBy value={assistedById ?? null} onChange={setAssistedBy} />
               <SummaryPanel
@@ -603,6 +617,7 @@ export function TillPage() {
                 onDiscountType={setDiscountType}
                 onDiscountText={setDiscountText}
                 discountRef={discountRef}
+                discountLocked={credits > 0}
                 returned={returned}
                 damaged={damaged}
               />
@@ -669,6 +684,7 @@ export function TillPage() {
       <LineEditDialog
         line={dialog === 'line' ? (lines[selectedIndex] ?? null) : null}
         field={lineField}
+        priceLocked={credits > 0}
         onSave={(line) => {
           setLines((ls) => ls.map((l) => (l.variantId === line.variantId ? line : l)))
           setDialog(null)

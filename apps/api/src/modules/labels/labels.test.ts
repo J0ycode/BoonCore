@@ -20,6 +20,7 @@ const size = (sku: string, extra: Record<string, unknown> = {}) => ({ sku, label
 const body = (name: string, variants: ReturnType<typeof size>[]) => ({ name, categoryId, gender: "UNISEX", variants });
 
 async function cleanup() {
+  await prisma.savedLabelBatch.deleteMany({ where: { name: { startsWith: "p8lb" } } });
   await prisma.stockMovement.deleteMany({ where: { variant: { sku: { startsWith: "p8lb-" } } } });
   await prisma.inventoryLevel.deleteMany({ where: { variant: { sku: { startsWith: "p8lb-" } } } });
   await prisma.product.deleteMany({ where: { name: { startsWith: "p8lb" } } });
@@ -229,5 +230,88 @@ describe("stock added summary", () => {
     expect(res.body.recent).toHaveLength(2);
     const list = await agents.storeStaff.get("/api/admin/store-products").query({ q: "p8lb Muslin" }).expect(200);
     expect(list.body.items[0].stockAdded).toBe(12);
+  });
+});
+
+describe("saved label lists", () => {
+  const settings = { skip: 3, locationId: null, layout: null };
+  let variantIds: number[] = [];
+
+  beforeAll(async () => {
+    const res = await agents.storeStaff
+      .post("/api/admin/store-products")
+      .send(body("p8lb Saved Romper", [size("p8lb-saved-s1"), size("p8lb-saved-s2")]))
+      .expect(201);
+    variantIds = (res.body.product.variants as { id: number }[]).map((v) => v.id);
+  });
+
+  it("saves a list, lists it with who and when, and loads current product details", async () => {
+    const saved = await agents.storeStaff
+      .post("/api/admin/labels/saved")
+      .send({ name: "  p8lb Monday rack  ", items: [{ variantId: variantIds[1], quantity: 4 }, { variantId: variantIds[0], quantity: 2 }], settings })
+      .expect(201);
+    const { id, expiresAt, createdAt } = saved.body.batch as { id: number; expiresAt: string; createdAt: string };
+    expect(saved.body.batch.name).toBe("p8lb Monday rack");
+    expect(new Date(expiresAt).getTime() - new Date(createdAt).getTime()).toBe(48 * 3600_000);
+
+    const list = await agents.owner.get("/api/admin/labels/saved").expect(200);
+    const row = (list.body.batches as { id: number; createdByName: string; sizes: number }[]).find((b) => b.id === id);
+    expect(row).toMatchObject({ createdByName: "p8lb storeStaff", sizes: 2 });
+
+    await prisma.productVariant.update({ where: { id: variantIds[1] }, data: { mrp: 149_900 } });
+    const got = await agents.owner.get(`/api/admin/labels/saved/${id}`).expect(200);
+    expect(got.body.batch.settings).toEqual(settings);
+    expect(got.body.skipped).toBe(0);
+    expect((got.body.items as { variantId: number; quantity: number; mrp: number }[]).map((i) => [i.variantId, i.quantity, i.mrp])).toEqual([
+      [variantIds[1], 4, 149_900],
+      [variantIds[0], 2, 129_900],
+    ]);
+  });
+
+  it("skips sizes deleted since saving", async () => {
+    const saved = await agents.owner
+      .post("/api/admin/labels/saved")
+      .send({ name: "p8lb gone", items: [{ variantId: variantIds[0], quantity: 1 }, { variantId: 2_000_000_000, quantity: 1 }], settings })
+      .expect(201);
+    const got = await agents.owner.get(`/api/admin/labels/saved/${saved.body.batch.id}`).expect(200);
+    expect(got.body.skipped).toBe(1);
+    expect(got.body.items).toHaveLength(1);
+  });
+
+  it("rejects bad input", async () => {
+    const item = { variantId: variantIds[0], quantity: 1 };
+    await agents.owner.post("/api/admin/labels/saved").send({ name: "   ", items: [item], settings }).expect(400);
+    await agents.owner.post("/api/admin/labels/saved").send({ name: "p".repeat(81), items: [item], settings }).expect(400);
+    await agents.owner.post("/api/admin/labels/saved").send({ name: "p8lb empty", items: [], settings }).expect(400);
+    await agents.owner.post("/api/admin/labels/saved").send({ name: "p8lb dup", items: [item, item], settings }).expect(400);
+    await agents.owner.post("/api/admin/labels/saved").send({ name: "p8lb qty", items: [{ ...item, quantity: 1000 }], settings }).expect(400);
+    const many = Array.from({ length: 501 }, (_, i) => ({ variantId: i + 1, quantity: 1 }));
+    await agents.owner.post("/api/admin/labels/saved").send({ name: "p8lb many", items: many, settings }).expect(400);
+  });
+
+  it("hides and deletes expired lists", async () => {
+    const saved = await agents.owner.post("/api/admin/labels/saved").send({ name: "p8lb old", items: [{ variantId: variantIds[0], quantity: 1 }], settings }).expect(201);
+    const id = saved.body.batch.id as number;
+    await prisma.savedLabelBatch.update({ where: { id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    await agents.owner.get(`/api/admin/labels/saved/${id}`).expect(404);
+    const list = await agents.owner.get("/api/admin/labels/saved").expect(200);
+    expect((list.body.batches as { id: number }[]).some((b) => b.id === id)).toBe(false);
+    expect(await prisma.savedLabelBatch.findUnique({ where: { id } })).toBeNull();
+  });
+
+  it("lets the saver or the owner delete, not other label users", async () => {
+    const item = { variantId: variantIds[0], quantity: 1 };
+    const mine = await agents.owner.post("/api/admin/labels/saved").send({ name: "p8lb owners", items: [item], settings }).expect(201);
+    await agents.storeStaff.delete(`/api/admin/labels/saved/${mine.body.batch.id}`).expect(403);
+    await agents.owner.delete(`/api/admin/labels/saved/${mine.body.batch.id}`).expect(204);
+    await agents.owner.get(`/api/admin/labels/saved/${mine.body.batch.id}`).expect(404);
+    const theirs = await agents.storeStaff.post("/api/admin/labels/saved").send({ name: "p8lb staffs", items: [item], settings }).expect(201);
+    await agents.owner.delete(`/api/admin/labels/saved/${theirs.body.batch.id}`).expect(204);
+  });
+
+  it("is closed to roles without label access and to signed-out requests", async () => {
+    await agents.staff.get("/api/admin/labels/saved").expect(403);
+    await agents.staff.post("/api/admin/labels/saved").send({ name: "p8lb x", items: [{ variantId: variantIds[0], quantity: 1 }], settings }).expect(403);
+    await request(app).get("/api/admin/labels/saved").expect(401);
   });
 });

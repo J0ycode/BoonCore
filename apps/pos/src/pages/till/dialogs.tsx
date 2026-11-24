@@ -113,22 +113,37 @@ const rupeesText = (paise: number) => (paise / 100).toFixed(2).replace(/\.00$/, 
 export function LineEditDialog({
   line,
   field,
+  priceLocked = false,
   onSave,
   onClose,
 }: {
   line: BillLine | null
   field: LineField
+  /** Boon Credits are on the bill, so the price stays at MRP (credits and discounts do not mix). */
+  priceLocked?: boolean
   onSave: (line: BillLine) => void
   onClose: () => void
 }) {
   return (
     <Dialog open={!!line} title={line ? `${line.productName} · ${line.label}` : 'Edit line'} onClose={onClose} dismissible={false}>
-      {line && <LineEditForm key={`${line.variantId}-${field}`} line={line} field={field} onSave={onSave} onClose={onClose} />}
+      {line && <LineEditForm key={`${line.variantId}-${field}`} line={line} field={field} priceLocked={priceLocked} onSave={onSave} onClose={onClose} />}
     </Dialog>
   )
 }
 
-function LineEditForm({ line, field, onSave, onClose }: { line: BillLine; field: LineField; onSave: (line: BillLine) => void; onClose: () => void }) {
+function LineEditForm({
+  line,
+  field,
+  priceLocked,
+  onSave,
+  onClose,
+}: {
+  line: BillLine
+  field: LineField
+  priceLocked: boolean
+  onSave: (line: BillLine) => void
+  onClose: () => void
+}) {
   const [qty, setQty] = useState(String(line.qty))
   const [price, setPrice] = useState(rupeesText(line.price))
   const [discType, setDiscType] = useState<'FLAT' | 'PERCENT'>('FLAT')
@@ -136,13 +151,17 @@ function LineEditForm({ line, field, onSave, onClose }: { line: BillLine; field:
   const [note, setNote] = useState(line.note)
 
   const mrp = maxPrice(line)
-  const adjustable = priceAdjustable(line)
+  const adjustable = priceAdjustable(line) && !priceLocked
   const qtyN = Number(qty)
   const qtyOk = Number.isInteger(qtyN) && qtyN >= 1 && qtyN <= MAX_QTY
   const priceN = parseRupees(price)
   const priceOk = priceN !== null && priceInRange(line, priceN)
   const ok = qtyOk && priceOk
-  const range = adjustable ? `MRP ${formatPaise(mrp)} · Min ${formatPaise(line.listPrice)}` : `Fixed at ${formatPaise(mrp)}`
+  const range = adjustable
+    ? `MRP ${formatPaise(mrp)} · Min ${formatPaise(line.listPrice)}`
+    : priceLocked && priceAdjustable(line)
+      ? `Fixed at MRP ${formatPaise(mrp)}: no discounts while Boon Credits are used`
+      : `Fixed at ${formatPaise(mrp)}`
 
   /** A discount off MRP sets the price; anything beyond the selling price shows as an out-of-range price. */
   const applyDiscount = (text: string, type: 'FLAT' | 'PERCENT') => {

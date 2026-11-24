@@ -3,8 +3,8 @@ import { access } from "../../lib/access.js";
 import { audit } from "../../lib/audit.js";
 import { requireRole } from "../../lib/auth.js";
 import { idParam } from "../../lib/validators.js";
-import { itemsQuery, labelLayout, searchQuery } from "./schema.js";
-import { billLabelLines, importLabelLines, getLabelLayout, labelItems, recentLabelItems, regenerateBarcode, resetLabelLayout, saveLabelLayout, searchLabelItems } from "./service.js";
+import { itemsQuery, labelLayout, savedLabelBatch, searchQuery } from "./schema.js";
+import { billLabelLines, deleteLabelBatch, getLabelBatch, importLabelLines, getLabelLayout, listLabelBatches, saveLabelBatch, labelItems, recentLabelItems, regenerateBarcode, resetLabelLayout, saveLabelLayout, searchLabelItems } from "./service.js";
 
 /** Barcode labels, mounted at /api/admin/labels for the catalog roles (see app.ts). Layout changes are owner/developer only. */
 export const labelsRouter = Router();
@@ -52,4 +52,27 @@ labelsRouter.post("/variants/:id/barcode", async (req, res) => {
   const result = await regenerateBarcode(id);
   await audit(req, { action: "variant.barcode.regenerate", targetType: "variant", targetId: id });
   res.json(result);
+});
+
+// Label lists saved to print later (kept 48 hours). Shared by everyone who prints labels, like the label setup.
+labelsRouter.get("/saved", async (_req, res) => {
+  res.json(await listLabelBatches());
+});
+
+labelsRouter.post("/saved", async (req, res) => {
+  const batch = await saveLabelBatch(savedLabelBatch.parse(req.body), req.staff!);
+  await audit(req, { action: "labels.saved.create", targetType: "savedLabelBatch", targetId: batch.id });
+  res.status(201).json({ batch });
+});
+
+labelsRouter.get("/saved/:id", async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  res.json(await getLabelBatch(id));
+});
+
+labelsRouter.delete("/saved/:id", async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  await deleteLabelBatch(id, req.staff!);
+  await audit(req, { action: "labels.saved.delete", targetType: "savedLabelBatch", targetId: id });
+  res.status(204).end();
 });

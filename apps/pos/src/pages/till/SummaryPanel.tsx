@@ -33,6 +33,7 @@ export function SummaryPanel({
   onDiscountType,
   onDiscountText,
   discountRef,
+  discountLocked = false,
   returned,
   damaged,
 }: {
@@ -44,6 +45,8 @@ export function SummaryPanel({
   onDiscountType: (type: 'FLAT' | 'PERCENT') => void
   onDiscountText: (text: string) => void
   discountRef: RefObject<HTMLInputElement | null>
+  /** Boon Credits are on the bill: no bill discount (credits and discounts do not mix). */
+  discountLocked?: boolean
   /** Set in return mode: the lines being returned, priced as the API does. */
   returned: ReturnBreakdown | null
   /** The return was ticked as damaged when bought: what the new items do not use is refunded in cash. */
@@ -72,11 +75,12 @@ export function SummaryPanel({
             ref={discountRef}
             value={discountText}
             onChange={(e) => onDiscountText(e.target.value)}
+            disabled={discountLocked}
             inputMode="decimal"
             placeholder="0"
             aria-invalid={!!discountError}
             aria-describedby="discount-help"
-            className={`${fieldClass} h-11 w-full text-base`}
+            className={`${fieldClass} h-11 w-full text-base disabled:bg-mist disabled:opacity-60`}
           />
         </label>
         <div role="group" aria-label="Discount type" className="flex overflow-hidden rounded-lg border border-line-strong">
@@ -86,7 +90,8 @@ export function SummaryPanel({
               type="button"
               aria-pressed={discountType === t}
               onClick={() => onDiscountType(t)}
-              className={`h-11 w-12 text-sm font-semibold ${discountType === t ? 'bg-night text-on-night' : 'bg-surface hover:bg-mist'}`}
+              disabled={discountLocked}
+              className={`h-11 w-12 text-sm font-semibold ${discountType === t ? 'bg-night text-on-night' : 'bg-surface hover:bg-mist'} disabled:opacity-40`}
             >
               {t === 'FLAT' ? '₹' : '%'}
             </button>
@@ -95,7 +100,9 @@ export function SummaryPanel({
       </div>
       <p id="discount-help" className={`mt-1 text-xs ${discountError ? 'text-critical' : 'text-ink/60'}`}>
         {discountError ??
-          (settings ? `Staff limit: ${settings.maxBillDiscountPct}% a bill. More needs owner approval.` : '')}
+          (discountLocked
+            ? 'No discounts while Boon Credits are used. Clear the credits to give a discount.'
+            : settings ? `Staff limit: ${settings.maxBillDiscountPct}% a bill. More needs owner approval.` : '')}
       </p>
       <dl className="mt-2 space-y-0.5 border-t border-line pt-2 text-sm">
         {totals.billDiscount > 0 && <Row label="Bill discount" value={minus(totals.billDiscount)} tone="save" />}

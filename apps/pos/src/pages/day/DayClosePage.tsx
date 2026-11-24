@@ -18,6 +18,7 @@ import {
   type DayClose,
   type DayReport,
   type Denominations,
+  type TallySave,
 } from '../../lib/pos.ts'
 
 type Totals = DayReport['report']
@@ -232,6 +233,47 @@ function TallyForm({ shopId, day, data, onSaved }: { shopId: number; day: string
   )
 }
 
+/** What changed against the save before it: counted cash and note. */
+function changeText(save: TallySave, previous: TallySave | undefined) {
+  if (!previous) return 'First save of the day'
+  const changes: string[] = []
+  if (save.countedCash !== previous.countedCash) {
+    changes.push(
+      save.countedCash === null || previous.countedCash === null
+        ? 'Count changed'
+        : `Counted ${signed(save.countedCash - previous.countedCash)}`,
+    )
+  }
+  if (save.note !== previous.note) changes.push('Note changed')
+  return changes.length ? `${changes.join(' · ')} vs previous` : 'Same as previous'
+}
+
+/** Every tally save of the day, newest first; the top one is the current tally. */
+function TallyHistory({ saves }: { saves: TallySave[] }) {
+  return (
+    <ol className="divide-y divide-ink/10 text-sm">
+      {saves.map((s, i) => (
+        <li key={s.id} className="py-2 first:pt-0 last:pb-0">
+          <p className="flex flex-wrap justify-between gap-x-3">
+            <span className="font-medium">
+              {formatIst(s.savedAt)} · {s.savedByName}
+              {i === 0 && <span className="ml-2 rounded bg-mist px-1.5 py-0.5 text-xs">Current</span>}
+            </span>
+            <span className="tabular-nums">
+              Counted {s.countedCash === null ? '—' : formatPaise(s.countedCash)} · Expected {formatPaise(s.expectedCash)}
+            </span>
+          </p>
+          <p className="text-ink/70">
+            {s.variance !== null && <span className={s.variance === 0 ? 'text-success' : 'text-critical'}>Variance {signed(s.variance)} · </span>}
+            {changeText(s, saves[i + 1])}
+          </p>
+          {s.note && <p className="break-words text-ink/70">Note: {s.note}</p>}
+        </li>
+      ))}
+    </ol>
+  )
+}
+
 /** A past day: closed automatically after midnight and read-only. */
 function ClosedDay({ data }: { data: DayReport }) {
   const closed = data.closed
@@ -321,6 +363,11 @@ export function DayClosePage() {
             ) : (
               <Card title={final ? 'Day closed' : 'Day not closed'}>
                 <ClosedDay data={data} />
+              </Card>
+            )}
+            {data.tallySaves.length > 0 && (
+              <Card title="Tally saves">
+                <TallyHistory saves={data.tallySaves} />
               </Card>
             )}
           </div>

@@ -91,6 +91,9 @@ export const rangeQuery = z
 const istYmd = (daysAgo = 0) => new Date(Date.now() + 330 * 60_000 - daysAgo * 24 * 3600_000).toISOString().slice(0, 10);
 
 /** Staff performance: defaults to the last 30 IST days including today. */
+/** Optional cap on ranked report rows (e.g. the Reports page asks for its top 5). */
+export const reportLimitQuery = z.object({ limit: z.coerce.number().int().min(1).max(100).optional() });
+
 export const staffPerformanceQuery = z
   .object({
     from: ymd.default(() => istYmd(29)),

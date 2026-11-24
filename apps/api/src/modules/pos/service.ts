@@ -345,6 +345,10 @@ async function saleInTx(
   const d = body.discount;
   const discount = !d ? 0 : d.type === "FLAT" ? d.value : Math.round((subtotal * d.value) / 100);
   if (discount > subtotal) throw new HttpError(400, "Discount cannot be more than the bill");
+  // A bill that uses Boon Credits takes no discount at all: every line at MRP and no bill discount.
+  if ((body.credits ?? 0) > 0 && (discount > 0 || items.some((i) => i.lineDiscount > 0))) {
+    throw new HttpError(400, "Boon Credits cannot be used with discounts. Remove the item and bill discounts, or do not use credits.");
+  }
   const overBill = discount * 100 > subtotal * settings.maxBillDiscountPct;
 
   const needsApproval = !hasFullAccess(staff.role) && overBill;
@@ -950,9 +954,12 @@ export const countDenominations = (d: Denominations) =>
 export async function dayReport(locationId: number, day = istYmd()) {
   const shop = await requireShop(prisma, locationId);
   if (day < istYmd()) await ensurePastDaysFinal(new Date(), locationId);
-  const [report, closed, opened, extra, cash] = await Promise.all([
+  const [report, closeRow, opened, extra, cash] = await Promise.all([
     buildReport(prisma, locationId, day),
-    prisma.posDayClose.findUnique({ where: { locationId_day: { locationId, day } } }),
+    prisma.posDayClose.findUnique({
+      where: { locationId_day: { locationId, day } },
+      include: { saves: { orderBy: [{ savedAt: "desc" }, { id: "desc" }] } },
+    }),
     prisma.posDayOpen.findUnique({ where: { locationId_day: { locationId, day } } }),
     prisma.posSale.aggregate({
       where: { locationId, order: { createdAt: dayRange(day) } },
@@ -961,6 +968,7 @@ export async function dayReport(locationId: number, day = istYmd()) {
     dayCash(prisma, locationId, day),
   ]);
   const openingFloat = opened?.openingFloat ?? 0;
+  const { saves, ...closed } = closeRow ?? { saves: [] };
   return {
     shop,
     brand: await brandName(),
@@ -974,7 +982,9 @@ export async function dayReport(locationId: number, day = istYmd()) {
     },
     cashEntries: cash.entries,
     opened,
-    closed,
+    closed: closeRow ? (closed as Omit<typeof closeRow, "saves">) : null,
+    /** Every tally save of the day, newest first; the first one is what `closed` holds. */
+    tallySaves: saves,
   };
 }
 
@@ -1027,7 +1037,7 @@ export async function openDay(
 
 /**
  * Saves today's tally: recomputes the figures so far and stores the count, denominations and note. Staff may save any
- * number of times; each save overwrites the row and nothing else is blocked. Past days are finalized automatically.
+ * number of times; each save overwrites the row (the current tally) and is also kept in PosTallySave as history. Past days are finalized automatically.
  */
 export async function saveTally(
   locationId: number,
@@ -1069,6 +1079,19 @@ export async function saveTally(
         select: { id: true, finalizedAt: true },
       });
       if (row.finalizedAt) throw new HttpError(409, "This day is closed. Past days close automatically at midnight.");
+      await tx.posTallySave.create({
+        data: {
+          dayCloseId: row.id,
+          expectedCash,
+          countedCash,
+          variance: data.variance,
+          denominations: data.denominations,
+          note: data.note,
+          savedById: staff.id,
+          savedByName: staff.name,
+          savedAt: data.lastSavedAt,
+        },
+      });
       return row.id;
     });
   } catch (err) {

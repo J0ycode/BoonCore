@@ -157,6 +157,17 @@ export type CashEntry = {
 export type CashInput = { locationId: number; type: CashType; category: string; amount: number; note?: string }
 /** The last closed day's counted cash, offered as the next day's float. */
 export type FloatSuggestion = { amount: number; fromDay: string; counted: boolean }
+/** One tally save of a day, kept as history. */
+export type TallySave = {
+  id: number
+  expectedCash: number
+  countedCash: number | null
+  variance: number | null
+  denominations: Denominations | null
+  note: string | null
+  savedByName: string
+  savedAt: string
+}
 export type OpenInput = { openingFloat?: number; floatSource: 'CARRIED' | 'MANUAL'; overrideReason?: string }
 
 export type DayReport = {
@@ -166,6 +177,8 @@ export type DayReport = {
   cashEntries: CashEntry[]
   opened: DayOpen | null
   closed: DayClose | null
+  /** Every tally save of the day, newest first. */
+  tallySaves: TallySave[]
 }
 
 export type SaleResult = { orderNo: string; total: number; roundOff: number; changeGiven: number; approverName: string | null }

@@ -70,7 +70,7 @@ export async function salesReport(r: Range) {
   return { range: r, series, byChannel, totals, byLocation };
 }
 
-export async function topProducts(r: Range) {
+export async function topProducts(r: Range, limit = TOP_LIMIT) {
   const rows = await prisma.$queryRaw<{ productId: number | null; name: string; qty: bigint; revenue: bigint }[]>`
     SELECT i."productId", MAX(i."productName") AS "name", SUM(i."qty")::bigint AS "qty", SUM(i."price" * i."qty")::bigint AS "revenue"
     FROM "OrderItem" i JOIN "Order" o ON o."id" = i."orderId"
@@ -78,13 +78,13 @@ export async function topProducts(r: Range) {
     GROUP BY i."productId", CASE WHEN i."productId" IS NULL THEN i."productName" END`;
   const products = rows.map((p) => ({ productId: p.productId, name: p.name, qty: num(p.qty), revenue: num(p.revenue) }));
   return {
-    byRevenue: [...products].sort((a, b) => b.revenue - a.revenue).slice(0, TOP_LIMIT),
-    byQty: [...products].sort((a, b) => b.qty - a.qty).slice(0, TOP_LIMIT),
+    byRevenue: [...products].sort((a, b) => b.revenue - a.revenue).slice(0, limit),
+    byQty: [...products].sort((a, b) => b.qty - a.qty).slice(0, limit),
   };
 }
 
 /** Line revenue (before order-level discounts) per category. Lines of deleted products are grouped as "Deleted products". */
-export async function revenueByCategory(r: Range) {
+export async function revenueByCategory(r: Range, limit?: number) {
   const rows = await prisma.$queryRaw<{ categoryId: number | null; name: string | null; qty: bigint; revenue: bigint }[]>`
     SELECT c."id" AS "categoryId", c."name", SUM(i."qty")::bigint AS "qty", SUM(i."price" * i."qty")::bigint AS "revenue"
     FROM "OrderItem" i JOIN "Order" o ON o."id" = i."orderId"
@@ -94,7 +94,7 @@ export async function revenueByCategory(r: Range) {
     GROUP BY c."id", c."name"
     ORDER BY 4 DESC`;
   return {
-    categories: rows.map((c) => ({
+    categories: rows.slice(0, limit).map((c) => ({
       categoryId: c.categoryId,
       name: c.name ?? "Deleted products",
       qty: num(c.qty),
@@ -118,23 +118,40 @@ export async function discountsReport(r: Range) {
   };
 }
 
-/** Current stock value per location at variant sale price and MRP, and at purchase price where a size has one (owner/developer route). */
+/** Locator of the "In transit" row: sent transfers have left the sender's level and are not yet in the receiver's. */
+export const IN_TRANSIT_ROW = { locationId: 0, name: "In transit", code: "TRANSIT" } as const;
+
+/**
+ * Current stock value per location at variant sale price and MRP, and at purchase price where a size has one
+ * (owner/developer route), plus one row for stock in sent, not yet received transfers.
+ * A level below zero (a shop may bill sizes it shows no stock for) counts as zero, so it cannot cancel out other stock.
+ */
 export async function stockValue() {
-  const rows = await prisma.$queryRaw<
-    { locationId: number; name: string; code: string; units: bigint; value: bigint; mrpValue: bigint; costValue: bigint; costedUnits: bigint }[]
-  >`
+  type Row = { locationId: number; name: string; code: string; units: bigint; value: bigint; mrpValue: bigint; costValue: bigint; costedUnits: bigint };
+  const rows = await prisma.$queryRaw<Row[]>`
     SELECT l."id" AS "locationId", l."name", l."code",
-           COALESCE(SUM(s."quantity"), 0)::bigint AS "units",
-           COALESCE(SUM(s."quantity" * v."price"), 0)::bigint AS "value",
-           COALESCE(SUM(s."quantity" * v."mrp"), 0)::bigint AS "mrpValue",
-           COALESCE(SUM(s."quantity" * v."costPrice"), 0)::bigint AS "costValue",
-           COALESCE(SUM(s."quantity") FILTER (WHERE v."costPrice" IS NOT NULL), 0)::bigint AS "costedUnits"
+           COALESCE(SUM(GREATEST(s."quantity", 0)), 0)::bigint AS "units",
+           COALESCE(SUM(GREATEST(s."quantity", 0)::bigint * v."price"), 0)::bigint AS "value",
+           COALESCE(SUM(GREATEST(s."quantity", 0)::bigint * v."mrp"), 0)::bigint AS "mrpValue",
+           COALESCE(SUM(GREATEST(s."quantity", 0)::bigint * v."costPrice"), 0)::bigint AS "costValue",
+           COALESCE(SUM(GREATEST(s."quantity", 0)) FILTER (WHERE v."costPrice" IS NOT NULL), 0)::bigint AS "costedUnits"
     FROM "Location" l
     LEFT JOIN "InventoryLevel" s ON s."locationId" = l."id"
     LEFT JOIN "ProductVariant" v ON v."id" = s."variantId"
     WHERE l."active" = true
     GROUP BY l."id", l."name", l."code"
     ORDER BY l."name"`;
+  const [transit] = await prisma.$queryRaw<Omit<Row, "locationId" | "name" | "code">[]>`
+    SELECT COALESCE(SUM(i."qty"), 0)::bigint AS "units",
+           COALESCE(SUM(i."qty"::bigint * v."price"), 0)::bigint AS "value",
+           COALESCE(SUM(i."qty"::bigint * v."mrp"), 0)::bigint AS "mrpValue",
+           COALESCE(SUM(i."qty"::bigint * v."costPrice"), 0)::bigint AS "costValue",
+           COALESCE(SUM(i."qty") FILTER (WHERE v."costPrice" IS NOT NULL), 0)::bigint AS "costedUnits"
+    FROM "StockTransfer" t
+    JOIN "StockTransferItem" i ON i."transferId" = t."id"
+    JOIN "ProductVariant" v ON v."id" = i."variantId"
+    WHERE t."status" = 'SENT'`;
+  if (transit && transit.units > 0n) rows.push({ ...IN_TRANSIT_ROW, ...transit });
   return {
     locations: rows.map((l) => ({
       ...l,

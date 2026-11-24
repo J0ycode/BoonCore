@@ -28,6 +28,7 @@ import {
   type PrintJob,
 } from '../../lib/labels.ts'
 import { LabelSetupPanel } from './LabelSetupPanel.tsx'
+import { SavedLabelsCard } from './SavedLabelsCard.tsx'
 
 type Line = { item: LabelItem; quantity: number }
 
@@ -89,6 +90,7 @@ export function LabelsPage() {
       key={`${layout.dataUpdatedAt}`}
       saved={layout.data}
       canEdit={me.data ? canEditLayout(me.data) : false}
+      userId={Number(me.data?.id)}
       locations={physical}
       defaultLocationId={defaultLocation?.id ?? 0}
       initialLines={prefill.data}
@@ -99,12 +101,14 @@ export function LabelsPage() {
 function LabelsWorkspace({
   saved,
   canEdit,
+  userId,
   locations,
   defaultLocationId,
   initialLines,
 }: {
   saved: { layout: LabelLayout; isDefault: boolean }
   canEdit: boolean
+  userId: number
   locations: Location[]
   defaultLocationId: number
   initialLines: Line[]
@@ -386,6 +390,24 @@ function LabelsWorkspace({
             )}
             {missingBarcode > 0 && <div className="mt-3"><Banner tone="warning">{missingBarcode} size{missingBarcode === 1 ? ' has' : 's have'} no barcode; their labels print without bars.</Banner></div>}
           </Card>
+
+          <SavedLabelsCard
+            items={lines.map((l) => ({ variantId: l.item.variantId, quantity: l.quantity }))}
+            settings={{ skip: safeSkip, locationId: locationId || null, layout: layoutDirty ? draft : null }}
+            userId={userId}
+            canDeleteAny={canEdit}
+            onLoad={({ batch, items, skipped }) => {
+              setLines(items.map(({ quantity, ...item }) => ({ item, quantity })))
+              setSkip(batch.settings.skip)
+              if (batch.settings.locationId && locations.some((l) => l.id === batch.settings.locationId)) setLocationId(batch.settings.locationId)
+              setDraft(batch.settings.layout ?? saved.layout)
+              setNotice(
+                `Opened "${batch.name}".` +
+                  (skipped ? ` ${skipped} size${skipped === 1 ? ' was' : 's were'} deleted since it was saved and ${skipped === 1 ? 'is' : 'are'} skipped.` : '') +
+                  (batch.settings.layout ? ' It uses the label setup it was saved with (shown as unsaved).' : ''),
+              )
+            }}
+          />
 
           <Card title="Preview" subtitle={labels.length ? `${labels.length} labels on ${pages.length} sheet${pages.length === 1 ? '' : 's'}${layoutDirty ? ' · using unsaved setup' : ''}` : undefined}>
             {problem ? (

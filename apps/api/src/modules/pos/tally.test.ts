@@ -110,6 +110,20 @@ describe("pos day tally", () => {
     expect(await prisma.auditLog.count({ where: { action: "pos.tally_saved", targetId: String(first.body.closed.id) } })).toBe(2);
   });
 
+  it("keeps every save as history, newest first, and the day report prefills from the latest", async () => {
+    const report = await agent.get("/api/admin/pos/day").query({ locationId: shopId, day: today }).expect(200);
+    expect(report.body.closed).toMatchObject({ saveCount: 2, countedCash: 100_000, denominations: denominations(2), note: null });
+    expect(report.body.closed.saves).toBeUndefined();
+    expect(report.body.tallySaves).toHaveLength(2);
+    expect(report.body.tallySaves[0]).toMatchObject({ countedCash: 100_000, variance: 35_000, note: null, savedByName: "Tally Cashier" });
+    expect(report.body.tallySaves[1]).toMatchObject({ countedCash: 50_000, expectedCash: 60_000, note: "first", denominations: denominations(1) });
+
+    const third = await tally({ denominations: denominations(3), note: "recount" }).expect(201);
+    expect(third.body.closed).toMatchObject({ saveCount: 3, countedCash: 150_000, note: "recount" });
+    expect(third.body.tallySaves.map((s: { countedCash: number }) => s.countedCash)).toEqual([150_000, 100_000, 50_000]);
+    expect(await prisma.posTallySave.count({ where: { dayCloseId: third.body.closed.id } })).toBe(3);
+  });
+
   it("finalizes a past day with full-day totals and the last counted cash", async () => {
     const day = shift(-1);
     await prisma.posDayOpen.create({ data: { locationId: shopId, day, openingFloat: 30_000, openedById: 0, openedByName: "test" } });

@@ -1,25 +1,47 @@
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import type { CmsBanner } from '../lib/cms.ts'
 import { SIZES, srcsetOf } from '../lib/images.ts'
+import { useSwipe } from '../lib/swipe.ts'
 import { ResponsiveImage } from './ResponsiveImage.tsx'
 import { SmartLink } from './SmartLink.tsx'
 
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-/** Homepage hero from CMS banners. Autoplay stops on hover/focus, with the pause button, and never runs under reduced motion. */
+/**
+ * Homepage hero from CMS banners. Autoplay stops on hover/focus/touch, with the pause button, and never runs under reduced motion.
+ * On touch screens a horizontal swipe changes slide (the track follows the finger unless reduced motion is on).
+ */
 export function BannerCarousel({ banners }: { banners: CmsBanner[] }) {
   const [index, setIndex] = useState(0)
   const [paused, setPaused] = useState(() => reducedMotion())
   const [hovered, setHovered] = useState(false)
+  const [touching, setTouching] = useState(false)
+  const [dragX, setDragX] = useState(0)
   const count = banners.length
   const current = Math.min(index, count - 1)
   const go = (i: number) => setIndex((i + count) % count)
 
   useEffect(() => {
-    if (paused || hovered || count < 2) return
+    if (paused || hovered || touching || count < 2) return
     const t = setInterval(() => setIndex((i) => (i + 1) % count), 6000)
     return () => clearInterval(t)
-  }, [paused, hovered, count])
+  }, [paused, hovered, touching, count])
+
+  // A swipe past a fifth of the width, or a quick flick, changes slide; anything less snaps back.
+  const swipe = useSwipe({
+    onStart: () => setTouching(true),
+    onMove: (dx) => {
+      if (count > 1 && !reducedMotion()) setDragX(dx)
+    },
+    onEnd: (dx, velocity) => {
+      setTouching(false)
+      setDragX(0)
+      if (count < 2) return
+      const width = window.innerWidth
+      if (dx < -width / 5 || velocity < -0.5) go(current + 1)
+      else if (dx > width / 5 || velocity > 0.5) go(current - 1)
+    },
+  })
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'ArrowRight') go(current + 1)
@@ -38,10 +60,11 @@ export function BannerCarousel({ banners }: { banners: CmsBanner[] }) {
       onFocus={() => setHovered(true)}
       onBlur={() => setHovered(false)}
       onKeyDown={onKeyDown}
+      {...swipe}
     >
       <div
-        className="flex transition-transform duration-500 motion-reduce:transition-none"
-        style={{ transform: `translateX(-${current * 100}%)` }}
+        className={`flex touch-pan-y motion-reduce:transition-none ${dragX ? '' : 'transition-transform duration-500'}`}
+        style={{ transform: `translateX(calc(${-current * 100}% + ${dragX}px))` }}
         aria-live={paused ? 'polite' : 'off'}
       >
         {banners.map((b, i) => (

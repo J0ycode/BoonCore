@@ -31,6 +31,7 @@ import {
   noteBody,
   passwordResetBody,
   rangeQuery,
+  reportLimitQuery,
   staffCreateBody,
   staffPerformanceQuery,
   staffUpdateBody,
@@ -222,11 +223,11 @@ opsRouter.get("/reports/sales", async (req, res) => {
 });
 
 opsRouter.get("/reports/top-products", async (req, res) => {
-  res.json(await topProducts(rangeQuery.parse(req.query)));
+  res.json(await topProducts(rangeQuery.parse(req.query), reportLimitQuery.parse(req.query).limit));
 });
 
 opsRouter.get("/reports/categories", async (req, res) => {
-  res.json(await revenueByCategory(rangeQuery.parse(req.query)));
+  res.json(await revenueByCategory(rangeQuery.parse(req.query), reportLimitQuery.parse(req.query).limit));
 });
 
 opsRouter.get("/reports/discounts", async (req, res) => {

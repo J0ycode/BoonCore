@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { expandQuantities, labelsPerSheet, layoutProblem, paginate, slotPosition, wrapText, type LabelLayout } from './labels.ts'
+import { expandQuantities, labelsPerSheet, layoutProblem, paginate, slotPosition, timeLeft, wrapText, type LabelLayout } from './labels.ts'
 
 /** The API defaults (65-up A4). */
 const layout: LabelLayout = {
@@ -68,5 +68,14 @@ describe('wrapText', () => {
 
   it('shortens a single very long word', () => {
     expect(wrapText('Supercalifragilistic', 10, 2)).toEqual(['Supercali…'])
+  })
+})
+
+describe('timeLeft', () => {
+  const now = Date.parse('2026-11-24T10:00:00Z')
+  it('shows hours and minutes until expiry, never below zero', () => {
+    expect(timeLeft('2026-11-26T09:55:00Z', now)).toBe('47 h 55 min left')
+    expect(timeLeft('2026-11-24T10:20:30Z', now)).toBe('20 min left')
+    expect(timeLeft('2026-11-24T09:00:00Z', now)).toBe('0 min left')
   })
 })

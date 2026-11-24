@@ -16,13 +16,15 @@ const username = "credits-owner";
 const password = "credits-correct-horse-battery";
 const SLUG = "credits-test-product";
 const SHOP_CODE = "CREDITS-TEST-SHOP";
-const PHONES = { a: "+919000000771", b: "+919000000772", c: "+919000000773", d: "+919000000774", e: "+919000000775", f: "+919000000776", g: "+919000000777" };
+const PHONES = { a: "+919000000771", b: "+919000000772", c: "+919000000773", d: "+919000000774", e: "+919000000775", f: "+919000000776", g: "+919000000777", h: "+919000000778" };
 type Agent = ReturnType<typeof request.agent>;
 
 let agent: Agent;
 let shopId = 0;
 let ownerId = 0;
 let variantId = 0;
+/** Rs 600 selling price under a Rs 700 MRP, so it can carry an item discount. */
+let discountableId = 0;
 
 async function cleanup() {
   const customers = await prisma.customer.findMany({ where: { phone: { in: Object.values(PHONES) } }, select: { id: true } });
@@ -56,13 +58,24 @@ beforeAll(async () => {
       price: 60_000,
       mrp: 60_000,
       categoryId: category.id,
-      variants: { create: [{ sku: "credits-test-a", label: "A", price: 60_000, mrp: 60_000, sortOrder: 0 }] },
+      variants: {
+        create: [
+          { sku: "credits-test-a", label: "A", price: 60_000, mrp: 60_000, sortOrder: 0 },
+          { sku: "credits-test-b", label: "B", price: 60_000, mrp: 70_000, sortOrder: 1 },
+        ],
+      },
     },
     include: { variants: true },
   });
-  variantId = product.variants[0].id;
+  variantId = product.variants.find((v) => v.sku === "credits-test-a")!.id;
+  discountableId = product.variants.find((v) => v.sku === "credits-test-b")!.id;
   shopId = (await prisma.location.create({ data: { name: "credits Test Shop", code: SHOP_CODE, billPrefix: `T${SHOP_CODE}`, type: "STORE" } })).id;
-  await prisma.inventoryLevel.create({ data: { variantId, locationId: shopId, quantity: 200 } });
+  await prisma.inventoryLevel.createMany({
+    data: [
+      { variantId, locationId: shopId, quantity: 200 },
+      { variantId: discountableId, locationId: shopId, quantity: 200 },
+    ],
+  });
   agent = request.agent(app);
   await agent.post("/api/admin/auth/login").send({ username, password }).expect(200);
 });
@@ -143,6 +156,46 @@ describe("Boon Credits at the till", () => {
     expect(over.body.usableCredits).toBe(4);
     await sell(4, null, 1).expect(400);
     expect(await balanceOf(PHONES.a)).toBe(4);
+  });
+
+  it("refuses credits together with a bill discount or an item discount", async () => {
+    await sell(4, PHONES.h).expect(201); // 4 credits
+    const message = "Boon Credits cannot be used with discounts. Remove the item and bill discounts, or do not use credits.";
+    const billDiscount = await agent
+      .post("/api/admin/pos/sales")
+      .send({
+        locationId: shopId,
+        lines: [{ variantId, qty: 4 }],
+        customer: { phone: PHONES.h },
+        discount: { type: "FLAT", value: 1_000 },
+        credits: 2,
+        payments: [{ method: "CASH", amount: 240_000 - 1_000 - 1_000 }],
+      })
+      .expect(400);
+    expect(billDiscount.body.error).toBe(message);
+    const itemDiscount = await agent
+      .post("/api/admin/pos/sales")
+      .send({
+        locationId: shopId,
+        lines: [{ variantId: discountableId, qty: 4, unitPrice: 65_000 }],
+        customer: { phone: PHONES.h },
+        credits: 2,
+        payments: [{ method: "CASH", amount: 260_000 - 1_000 }],
+      })
+      .expect(400);
+    expect(itemDiscount.body.error).toBe(message);
+    // At MRP with no bill discount the same credits go through.
+    await agent
+      .post("/api/admin/pos/sales")
+      .send({
+        locationId: shopId,
+        lines: [{ variantId: discountableId, qty: 4 }],
+        customer: { phone: PHONES.h },
+        credits: 2,
+        payments: [{ method: "CASH", amount: 280_000 - 1_000 }],
+      })
+      .expect(201);
+    expect(await balanceOf(PHONES.h)).toBe(4 - 2 + 5);
   });
 
   it("spends the soonest-expiring lot first and shows it on the receipt", async () => {

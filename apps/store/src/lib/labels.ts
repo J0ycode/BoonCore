@@ -146,3 +146,22 @@ export const labelTitle = (item: Pick<LabelItem, 'productName' | 'label'>) => (i
 /** What the print window reads: written to localStorage just before it opens (same origin, so not sent anywhere). */
 export const PRINT_JOB_KEY = 'boon.labels.printJob'
 export type PrintJob = { layout: LabelLayout; skip: number; mode: 'labels' | 'alignment'; items: LabelItem[] }
+
+/** A label list saved to print later (kept 48 hours by the API). Layout is null when the saved label setup was in use. */
+export type SavedLabelSettings = { skip: number; locationId: number | null; layout: LabelLayout | null }
+export type SavedLabelBatch = { id: number; name: string; createdById: number | null; createdByName: string; createdAt: string; expiresAt: string }
+export const savedLabelsQueryKey = ['admin', 'labels', 'saved'] as const
+export const fetchSavedLabels = () => request<{ batches: (SavedLabelBatch & { sizes: number })[] }>('GET', '/labels/saved')
+export const saveLabelList = (body: { name: string; items: { variantId: number; quantity: number }[]; settings: SavedLabelSettings }) =>
+  request<{ batch: SavedLabelBatch }>('POST', '/labels/saved', body)
+/** The saved sizes as they are now; `skipped` counts sizes deleted since saving. */
+export const fetchSavedLabelList = (id: number) =>
+  request<{ batch: SavedLabelBatch & { settings: SavedLabelSettings }; items: (LabelItem & { quantity: number })[]; skipped: number }>('GET', `/labels/saved/${id}`)
+export const deleteSavedLabelList = (id: number) => request<void>('DELETE', `/labels/saved/${id}`)
+
+/** "47 h 5 min left" until `expiresAt`. */
+export function timeLeft(expiresAt: string, now: number): string {
+  const minutes = Math.max(0, Math.floor((new Date(expiresAt).getTime() - now) / 60_000))
+  const h = Math.floor(minutes / 60)
+  return `${h ? `${h} h ` : ''}${minutes % 60} min left`
+}

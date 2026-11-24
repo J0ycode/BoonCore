@@ -106,3 +106,29 @@ export const searchQuery = z
     recent: z.coerce.number().int().min(1).max(MAX_RECENT_PRODUCTS).optional(),
   })
   .refine((v) => (v.q === undefined) !== (v.recent === undefined), "Give a search or a number of recent products, not both");
+
+/** Saved label lists are kept this long, then expire. */
+export const SAVED_LABEL_TTL_MS = 48 * 60 * 60 * 1000;
+export const MAX_SAVED_LABEL_SIZES = 500;
+
+/** A label list saved to print later: the sizes and counts plus the screen's print settings. */
+export const savedLabelBatch = z
+  .object({
+    name: z.string().trim().min(1, "Give the list a name").max(80),
+    items: z
+      .array(z.object({ variantId: z.number().int().positive(), quantity: z.number().int().min(0).max(999) }).strict())
+      .min(1, "Add at least one size")
+      .max(MAX_SAVED_LABEL_SIZES, "Too many sizes")
+      .refine((a) => new Set(a.map((i) => i.variantId)).size === a.length, "Each size can be listed once"),
+    settings: z
+      .object({
+        skip: z.number().int().min(0).max(800),
+        locationId: z.number().int().positive().nullable(),
+        /** An unsaved label setup in use when the list was saved; null means print with the saved setup. */
+        layout: labelLayout.nullable(),
+      })
+      .strict(),
+  })
+  .strict();
+
+export type SavedLabelBatchInput = z.infer<typeof savedLabelBatch>;
