@@ -15,7 +15,8 @@ server is called once per refresh, not once per field.
 
 1. Long-press the home screen > Widgets > KWGT > pick the 4x2 size and drop it on the home screen.
 2. Tap the empty widget. KWGT opens the editor with a blank widget.
-3. Background: open the "Background" tab, set Type to "Flat color", colour `#FFF8F1` (or `#1C1B22` for dark).
+3. Background: open the "Background" tab, set Type to "Flat color", colour `#FFF8F1` (or `#16152B` for dark).
+   For the full brand look, follow "Branded layout" below instead of steps 3 to 5.
 4. Tap "+" > "Stack Layout". Set Type to "Vertical", padding 12. Add all items below inside this stack.
 5. For each line in the table, tap "+" > "Text", then tap the "Text" field > the formula button
    (`f(x)`) and paste the formula with `URL` replaced by your widget URL. Use the same URL every time.
@@ -50,23 +51,77 @@ message instead, use for the Total line:
 $if(wg("URL", json, ".total.netText")="", "Can't reach server", "Total " + wg("URL", json, ".total.netText"))$
 ```
 
-## Simple layout
+## Branded layout (Boon Baby theme)
+
+There is no ready-to-import preset: a hand-made `.kwgt` file could not be checked on a phone, so build it
+with these steps instead. It takes about 10 minutes. See `../previews/` for how it should look.
 
 ```
-+--------------------------------------+
-| Today                     (bold, pink)|
-| Boon Baby shop              ₹12,340  |
-| Boon Baby                    ₹8,210  |
-| Website (3)                  ₹2,450  |
-|--------------------------------------|
-| Total                       ₹23,000  |
-| updated 14:05             (small grey)|
-+--------------------------------------+
++--------------------------------------------+
+| [logo] boon baby          Wed, 25 Nov 14:05 |
+| === === ===   (sky, berry, tangerine bars)  |
+| (sky)   Boon Baby shop  14 bills    ₹12,340 |
+| (berry) Boon Baby        9 bills     ₹8,210 |
+| (tang.) Website          3 orders    ₹2,450 |
+|                                             |
+| Total                              ₹23,000  |
++--------------------------------------------+
 ```
 
-For each shop row use a "Stack Layout" of Type "Horizontal" holding the name text (left) and the net
-text (right, align right). Sizes: title 16, rows 14, total 18 bold, updated 10. Pink accent `#E2768C`,
-text `#2B2A33`, grey `#77727F`.
+### Colours
+
+| Use | Light | Dark |
+| --- | --- | --- |
+| Background (top to bottom gradient) | `#FFF8F1` to `#FFFFFF` | `#252447` to `#16152B` |
+| Main text | `#16152B` | `#FFFFFF` |
+| Grey text (bills, date, updated) | `#6E6C80` | `#A9A8C2` |
+| Shop 1 dot / first bar | `#00AEEF` (sky) | same |
+| Shop 2 dot / second bar | `#E6197E` (berry) | same |
+| Website dot / third bar | `#F26522` (tangerine) | same |
+| Total amount | `#E6197E` (berry) | same |
+
+To follow the phone's dark mode, use a formula in a colour field instead of a fixed colour, for example
+main text: `$if(si(darkmode)=1, "#FFFFFF", "#16152B")$`. Or make two widgets, one light and one dark.
+
+### Font
+
+Poppins is the brand font. KWGT does not include it by default:
+
+1. On the phone, open https://fonts.google.com/specimen/Poppins and download the family (zip).
+2. Unzip it and copy `Poppins-Regular.ttf`, `Poppins-Medium.ttf`, `Poppins-SemiBold.ttf` and
+   `Poppins-Bold.ttf` into the phone folder `Kustom/fonts` (create the folder if it is missing).
+3. In KWGT, select a text item > Font > the folder list now shows the Poppins files.
+
+Use Bold for the title and total, SemiBold for shop names and amounts, Regular for grey text. If you skip
+this, the default font works fine.
+
+### Steps
+
+1. Long-press the home screen > Widgets > KWGT > pick the 4x2 size and drop it on the home screen.
+2. Tap the empty widget to open the editor.
+3. Background tab: Type "Gradient" (or "Flat color" `#FFF8F1` if your version has no gradient), colours
+   from the table, angle top to bottom. Root "Layer" tab: corner radius 22 if offered.
+4. "+" > "Stack Layout", Type "Vertical", padding 14 (left/right 16). Put everything below inside it.
+5. Header: "+" > "Stack Layout" Type "Horizontal". Inside it:
+   - "+" > "Image". Bitmap > formula button (`f(x)`) > `https://www.boonbaby.in/brand/icon.png`.
+     Width 22. KWGT downloads and caches it, so it still shows offline. Or save the image to the phone
+     and pick it from the gallery.
+   - "+" > "Text" `boon baby`, size 15, Bold, main text colour.
+   - "+" > "Text" `$df("EEE, d MMM")$ · $wg("URL", json, ".updatedText")$`, size 11, grey,
+     align right. Set the header stack to fill the width so it sits on the right.
+6. Brand bars: "+" > "Stack Layout" Type "Horizontal", spacing 3. Inside it add three "Shape" items,
+   Rectangle, width 16, height 3, corner 2, colours sky, berry, tangerine.
+7. One row per shop: "+" > "Stack Layout" Type "Horizontal", fill width. Inside it:
+   - "Shape" Circle, size 8, colour sky (`shops[0]`), berry (`shops[1]`), green `#8CC63F` (`shops[2]`).
+   - "Text" shop name formula, size 13, SemiBold, main text colour.
+   - "Text" `$wg("URL", json, ".shops[0].bills")$ bills`, size 11, grey.
+   - "Text" net formula, size 14, SemiBold, main text colour, align right.
+   Copy the row (long-press > Copy, then Paste) for shop 2 and change `[0]` to `[1]` and the dot colour.
+8. Website row: same as a shop row, tangerine dot, label `Website`, sub text
+   `$wg("URL", json, ".website.orders")$ orders`, value `$wg("URL", json, ".website.salesText")$`.
+9. Total row: "Stack Layout" Horizontal, fill width, a little space above. Text `Total` size 14 Bold, and
+   `$wg("URL", json, ".total.netText")$` size 20 Bold, berry, align right.
+10. Tap to open ops, refresh rate and save: steps 6 to 8 of "Step by step" above.
 
 ## The key in the URL
 

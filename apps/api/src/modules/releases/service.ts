@@ -39,6 +39,8 @@ const releaseSchema = z.object({
   deployedBy: z.string(),
   /** Deployed from a working tree with uncommitted changes: the code is not exactly the commit. */
   dirty: z.boolean().default(false),
+  /** Owner-friendly summary (markdown) from RELEASE_NOTES.md; missing on releases recorded before notes. */
+  notes: z.string().max(20_000).optional(),
   /** Commits since the previous release, newest first. */
   commits: z.array(commitSchema).default([]),
   /** Prisma migration folder names in this release's code. */

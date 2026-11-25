@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Badge, Banner, Button, Card, Checkbox, Dialog, EmptyState, ErrorState, Field, Input, LoadingState, Page, ResponsiveTable, StatCard, StatGrid, StatusBadge } from '@boon/ui'
 import { errorMessage } from '../../components/shared.tsx'
-import { fetchReleases, isActiveRollback, releasesKey, requestRollback, type Release, type Rollback } from '../../lib/releases.ts'
+import { fetchReleases, isActiveRollback, notesForRelease, notesGroups, releasesKey, requestRollback, type Release, type Rollback } from '../../lib/releases.ts'
 
 const ist = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })
 const formatIst = (iso: string | null) => (iso ? `${ist.format(new Date(iso))} IST` : '—')
@@ -14,6 +14,48 @@ const ROLLBACK_BADGE: Record<Rollback['status'], { status: string; label: string
   FAILED: { status: 'failed', label: 'Failed' },
 }
 const RollbackBadge = ({ r }: { r: Rollback }) => <StatusBadge {...ROLLBACK_BADGE[r.status]} />
+
+const COLLAPSED_BULLETS = 3
+
+/** Release notes: "### " groups of bullets, collapsed to the first few bullets with a "Show all" toggle. */
+function ReleaseNotes({ markdown }: { markdown: string | null }) {
+  const [expanded, setExpanded] = useState(false)
+  if (!markdown) return <p className="text-sm text-ink/60">No notes</p>
+  const groups = notesGroups(markdown)
+  const total = groups.reduce((n, g) => n + g.bullets.length, 0)
+  let budget = expanded ? Infinity : COLLAPSED_BULLETS
+  const shown = groups.flatMap((g) => {
+    if (budget <= 0) return []
+    const bullets = g.bullets.slice(0, budget)
+    budget -= bullets.length
+    return [{ ...g, bullets }]
+  })
+  return (
+    <div className="grid gap-2 text-sm">
+      {shown.map((g, i) => (
+        <div key={`${i}-${g.heading ?? ''}`}>
+          {g.heading && <h3 className="text-xs font-semibold uppercase text-ink/60">{g.heading}</h3>}
+          {g.text.map((t) => <p key={t} className="break-words">{t}</p>)}
+          {g.bullets.length > 0 && (
+            <ul className="mt-1 grid list-disc gap-1 pl-5">
+              {g.bullets.map((b) => <li key={b} className="break-words">{b}</li>)}
+            </ul>
+          )}
+        </div>
+      ))}
+      {total > COLLAPSED_BULLETS && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((v) => !v)}
+          className="justify-self-start rounded text-sm font-medium text-ink/70 underline focus-visible:outline-2 focus-visible:outline-offset-2"
+        >
+          {expanded ? 'Show less' : `Show all (${total})`}
+        </button>
+      )}
+    </div>
+  )
+}
 
 export function ReleasesPage() {
   const queryClient = useQueryClient()
@@ -64,6 +106,10 @@ export function ReleasesPage() {
         <StatCard label="Migrations" value={live ? live.migrations.length : '—'} hint={live?.migrations.at(-1)} />
       </StatGrid>
 
+      <Card title={`What's new in the live version${current.version ? ` (${current.version})` : ''}`}>
+        <ReleaseNotes markdown={notesForRelease(current.version, live?.notes)} />
+      </Card>
+
       <Card title="Release history">
         {releases.length === 0 ? (
           <EmptyState heading="No releases yet" icon="history">Releases are listed here from the next deploy on.</EmptyState>
@@ -90,8 +136,11 @@ export function ReleasesPage() {
                     </Button>
                   )}
                 </div>
+                <div className="mt-2">
+                  <ReleaseNotes markdown={notesForRelease(r.version, r.notes)} />
+                </div>
                 <details className="mt-2 text-sm">
-                  <summary className="cursor-pointer rounded text-ink/70 focus-visible:outline-2 focus-visible:outline-offset-2">Details</summary>
+                  <summary className="cursor-pointer rounded text-ink/70 focus-visible:outline-2 focus-visible:outline-offset-2">Technical details</summary>
                   <div className="mt-2 grid gap-3">
                     <p className="text-xs break-all text-ink/60">Full sha: <code>{r.sha}</code></p>
                     <div>

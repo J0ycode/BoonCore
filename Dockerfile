@@ -14,7 +14,7 @@ COPY apps/ops/package.json apps/ops/
 COPY packages/ui/package.json packages/ui/
 COPY packages/dev-dashboard/package.json packages/dev-dashboard/
 RUN npm ci
-COPY tsconfig.base.json VERSION ./
+COPY tsconfig.base.json VERSION RELEASE_NOTES.md ./
 COPY apps ./apps
 COPY packages ./packages
 # prisma generate reads DATABASE_URL from prisma.config.ts but never connects during the build.

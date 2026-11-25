@@ -6,6 +6,7 @@
 # boonbaby-api:<sha> and boonbaby-web:<sha>, so deploy/rollback-watcher.sh can put an earlier release back.
 # Versions: VERSION holds major.minor (shown as V1.4). Once v<VERSION> is tagged, the next deploy bumps the minor and
 # commits VERSION alone (other uncommitted edits are left as they are); a good deploy tags that commit v<VERSION>.
+# Every version needs a section in RELEASE_NOTES.md (shown on the ops Releases page); the deploy stops without one.
 # For a new major, set VERSION to e.g. 2.0 before deploying: an untagged version ships as it is.
 set -euo pipefail
 target=${1:?usage: deploy/push.sh user@host [ssh-key]}
@@ -34,6 +35,8 @@ version=$(tr -d ' \015\012' <VERSION)
 while git rev-parse -q --verify "refs/tags/v$version" >/dev/null; do
   version="${version%%.*}.$(( ${version#*.} + 1 ))"
 done
+# Checked before VERSION is bumped or committed, so a refused deploy leaves the repo as it was.
+node deploy/release-notes.mjs check "V$version"
 printf '%s\n' "$version" >VERSION
 if [ -n "$(git status --porcelain -- VERSION)" ]; then
   git add VERSION
@@ -49,7 +52,7 @@ prune=$(tr '\n' ' ' <"$work/prune.txt")
 tar czf - \
   --exclude=node_modules --exclude=dist --exclude=coverage --exclude=.git --exclude=.claude \
   --exclude=apps/api/src/generated --exclude=apps/api/uploads --exclude='.env' --exclude=logo \
-  package.json package-lock.json tsconfig.base.json VERSION Dockerfile .dockerignore docker-compose.prod.yml apps packages deploy \
+  package.json package-lock.json tsconfig.base.json VERSION RELEASE_NOTES.md Dockerfile .dockerignore docker-compose.prod.yml apps packages deploy \
   | "${ssh_cmd[@]}" 'set -e
     mkdir -p /opt/boonbaby
     # Clear the old source first so files deleted locally do not linger. .env and the Docker volumes are untouched.

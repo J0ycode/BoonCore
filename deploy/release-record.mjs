@@ -5,6 +5,7 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { notesFor } from "./release-notes.mjs";
 
 const KEEP = 10;
 const MAX_COMMITS = 50;
@@ -66,9 +67,15 @@ const entry = {
   deployedAtIst: `${ist} IST`,
   deployedBy: deployer,
   dirty,
+  // Owner-friendly summary from RELEASE_NOTES.md (deploy/push.sh has checked it exists).
+  notes: notesFor(version) ?? undefined,
   commits,
   migrations,
 };
+// Releases recorded before notes existed get theirs from RELEASE_NOTES.md.
+for (const r of previous) {
+  if (!r.notes && r.version) r.notes = notesFor(r.version) ?? undefined;
+}
 
 // Newest first; a redeploy of the same commit replaces its older entry.
 const all = [entry, ...previous.filter((r) => r.sha !== sha)];

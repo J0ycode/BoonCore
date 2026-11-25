@@ -1,0 +1,35 @@
+# Release notes
+
+What changed in each release, in plain words. Shown on the ops Releases page.
+deploy/push.sh refuses to deploy a version that has no section here.
+Each section starts with "## V<version> — <date>" and holds "### New", "### Improved" or "### Fixed" groups of "- " bullets.
+
+## V1.2 — 2026-11-25
+
+### Improved
+- Releases page shows a short summary of what changed in each release.
+- Sales widgets get the Boon Baby logo and brand colours, light and dark themes, a Large size with yesterday's comparison, and show the last figures when offline (update the script on each phone).
+
+### Fixed
+- Sales widget keys stop working as soon as the staff member who created them is deleted, deactivated or is no longer an owner or developer.
+
+## V1.1 — 2026-11-25
+
+### New
+- Homepage photo banners.
+- Countdown to the 10 December launch, with a button to join the WhatsApp launch list.
+- Admin Marketing section: campaigns, calendar, plans, video scripts and posts (with Malayalam), copy caption, mark as posted and image downloads.
+- Sales widgets for iPhone (Scriptable) and Android (KWGT), with a separate widget key for each phone in ops.
+- Staff users can be deleted in ops Roles.
+
+### Improved
+- The bottom menu bar stays pinned on phones.
+- Access logs hide widget keys.
+
+## V1.0 — 2026-11-25
+
+### Improved
+- Website is faster: the page no longer jumps while it loads, and the first banner loads first.
+- Swipe works on the built-in homepage slideshow.
+- Apps update and reload by themselves, without asking. The POS never reloads during a bill, and no app reloads over an unsaved form or checkout.
+- Release version numbers (V1.x) are shown in the staff apps and on the Releases page.

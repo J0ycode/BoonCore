@@ -18,6 +18,7 @@ const users: Record<string, StaffRole> = { "rel-developer": "DEVELOPER", "rel-ow
 const LIVE = "a".repeat(40);
 const OLD = "b".repeat(40);
 const UNKNOWN = "c".repeat(40);
+const NOTES = "### New\n- Owner-friendly change.";
 const release = (sha: string, subject: string, migrations: string[]) => ({
   sha,
   shortSha: sha.slice(0, 7),
@@ -56,7 +57,7 @@ beforeAll(async () => {
   // OLD knows only the first applied migration, so every later one is "newer than" it.
   await writeFile(
     path.join(dir, "releases.json"),
-    JSON.stringify({ releases: [release(LIVE, "Live release", applied), release(OLD, "Old release", applied.slice(0, 1)), { sha: "not-a-sha" }] }),
+    JSON.stringify({ releases: [{ ...release(LIVE, "Live release", applied), version: "V1.3", notes: NOTES }, release(OLD, "Old release", applied.slice(0, 1)), { sha: "not-a-sha" }] }),
   );
   process.env.RELEASES_FILE = path.join(dir, "releases.json");
   process.env.RELEASE_SHA = LIVE;
@@ -116,6 +117,18 @@ describe("release history", () => {
 
     const current = await agent.get("/api/admin/releases/current").expect(200);
     expect(current.body.release.subject).toBe("Live release");
+    expect(current.body.release.notes).toBe(NOTES);
+    expect(current.body.release.commits).toEqual([{ sha: LIVE, subject: "Live release", author: "tester", date: "2026-11-20T09:00:00Z" }]);
+  });
+
+  it("returns release notes and commits, and no notes for releases recorded before them", async () => {
+    const agent = await login("rel-developer");
+    const res = await agent.get("/api/admin/releases").expect(200);
+    const [live, old] = res.body.releases;
+    expect(live).toMatchObject({ version: "V1.3", notes: NOTES });
+    expect(live.commits).toHaveLength(1);
+    expect(old.notes).toBeUndefined();
+    expect(old.commits[0]).toMatchObject({ sha: OLD, subject: "Old release" });
   });
 });
 
