@@ -16,6 +16,14 @@ export function currentSha(): string | null {
 
 export const FULL_SHA = /^[0-9a-f]{40}$/;
 
+/** The release version ("V1.4") baked in at build time (Dockerfile ARG RELEASE_VERSION from the repo's VERSION file). */
+export function currentVersion(): string | null {
+  const version = process.env.RELEASE_VERSION?.trim();
+  return version && RELEASE_VERSION.test(version) ? version : null;
+}
+
+export const RELEASE_VERSION = /^V\d+\.\d+$/;
+
 /** A rollback request not picked up by the watcher within this long is failed, so it never fires by surprise later. */
 export const PENDING_EXPIRY_MS = 30 * 60_000;
 
@@ -24,6 +32,8 @@ const commitSchema = z.object({ sha: z.string(), subject: z.string(), author: z.
 const releaseSchema = z.object({
   sha: z.string().regex(FULL_SHA),
   shortSha: z.string().max(40),
+  /** Release version ("V1.4"); missing on releases recorded before versioning. */
+  version: z.string().regex(RELEASE_VERSION).optional(),
   subject: z.string(),
   deployedAt: z.string(),
   deployedBy: z.string(),

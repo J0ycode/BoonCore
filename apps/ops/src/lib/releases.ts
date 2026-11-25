@@ -6,6 +6,8 @@ export type ReleaseCommit = { sha: string; subject: string; author: string; date
 export type Release = {
   sha: string
   shortSha: string
+  /** Release version ("V1.4"); missing on releases recorded before versioning. */
+  version?: string
   subject: string
   deployedAt: string
   deployedBy: string
@@ -35,7 +37,7 @@ export type Rollback = {
 export type ReleasesInfo = {
   /** False until the first push.sh deploy has written releases.json on the server. */
   configured: boolean
-  current: { sha: string | null; shortSha: string | null }
+  current: { sha: string | null; shortSha: string | null; version: string | null }
   appliedMigrations: string[]
   releases: Release[]
   rollbacks: Rollback[]

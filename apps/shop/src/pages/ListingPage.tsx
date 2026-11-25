@@ -50,7 +50,7 @@ export function ListingPage({ mode }: { mode: Mode }) {
   const { slug } = useParams()
   const [url, setUrl] = useSearchParams()
   const [showFilters, setShowFilters] = useState(false)
-  const { data: categories = [] } = useCategories()
+  const { data: categories = [], isPending: categoriesPending } = useCategories()
   const { data: collections = [] } = useCollections()
   const query = useProducts(apiParams(mode, slug, url))
   const { data, isPending, isError, error, isPlaceholderData } = query
@@ -151,8 +151,16 @@ export function ListingPage({ mode }: { mode: Mode }) {
               {title && <li aria-current="page" className="text-ink">/ {title}</li>}
             </ol>
           </nav>
-          <h1 className="type-h1 mt-2">{title || ' '}</h1>
+          <h1 className="type-h1 mt-2">{title || ' '}</h1>
 
+          {/* Row of chip-sized placeholders while the category tree loads, so the products below do not jump when the chips arrive. */}
+          {mode === 'category' && categoriesPending && (
+            <ul aria-hidden className="-mx-4 mt-5 flex gap-2 overflow-hidden px-4 pb-1 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0">
+              {Array.from({ length: 4 }, (_, i) => (
+                <li key={i} className="h-11 w-24 shrink-0 animate-pulse rounded-pill bg-mist" />
+              ))}
+            </ul>
+          )}
           {mode === 'category' && top && top.children.length > 0 && (
             <ul className="-mx-4 mt-5 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:-mx-6 sm:px-6 lg:mx-0 lg:flex-wrap lg:px-0">
               {[{ slug: top.slug, name: 'All' }, ...top.children].map((c) => (
@@ -280,7 +288,8 @@ export function ListingPage({ mode }: { mode: Mode }) {
               ) : (
                 <>
                   <ul className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 sm:gap-x-6 sm:gap-y-10 xl:grid-cols-4">
-                    {data.items.map((p) => <li key={p.id}><ProductCard product={p} /></li>)}
+                    {/* The first row (2 cards on phones) is above the fold; those images load first. */}
+                    {data.items.map((p, i) => <li key={p.id}><ProductCard product={p} priority={i < 2} /></li>)}
                   </ul>
                   {data.pageCount > 1 && (
                     <nav aria-label="Pagination" className="mt-12 flex items-center justify-center gap-1 sm:gap-2">

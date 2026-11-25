@@ -31,7 +31,7 @@ const release = (sha: string, subject: string, migrations: string[]) => ({
 
 let dir = "";
 let applied: string[] = [];
-const prevEnv = { file: process.env.RELEASES_FILE, sha: process.env.RELEASE_SHA };
+const prevEnv = { file: process.env.RELEASES_FILE, sha: process.env.RELEASE_SHA, version: process.env.RELEASE_VERSION };
 
 async function cleanup() {
   await prisma.releaseRollback.deleteMany({ where: { targetSha: { in: [LIVE, OLD, UNKNOWN] } } });
@@ -60,6 +60,7 @@ beforeAll(async () => {
   );
   process.env.RELEASES_FILE = path.join(dir, "releases.json");
   process.env.RELEASE_SHA = LIVE;
+  process.env.RELEASE_VERSION = "V1.3";
 });
 
 afterAll(async () => {
@@ -69,6 +70,8 @@ afterAll(async () => {
   process.env.RELEASE_SHA = prevEnv.sha;
   if (prevEnv.file === undefined) delete process.env.RELEASES_FILE;
   if (prevEnv.sha === undefined) delete process.env.RELEASE_SHA;
+  if (prevEnv.version === undefined) delete process.env.RELEASE_VERSION;
+  else process.env.RELEASE_VERSION = prevEnv.version;
 });
 
 beforeEach(async () => {
@@ -77,9 +80,9 @@ beforeEach(async () => {
 });
 
 describe("public version", () => {
-  it("returns only the short sha", async () => {
+  it("returns only the release version and short sha", async () => {
     const res = await request(app).get("/api/version").expect(200);
-    expect(res.body).toEqual({ version: LIVE.slice(0, 7) });
+    expect(res.body).toEqual({ version: "V1.3", commit: LIVE.slice(0, 7) });
   });
 });
 
@@ -103,7 +106,7 @@ describe("release history", () => {
     const agent = await login("rel-developer");
     const res = await agent.get("/api/admin/releases").expect(200);
     expect(res.body.configured).toBe(true);
-    expect(res.body.current).toEqual({ sha: LIVE, shortSha: LIVE.slice(0, 7) });
+    expect(res.body.current).toEqual({ sha: LIVE, shortSha: LIVE.slice(0, 7), version: "V1.3" });
     expect(res.body.releases.map((r: { sha: string }) => r.sha)).toEqual([LIVE, OLD]);
     const [live, old] = res.body.releases;
     expect(live.isCurrent).toBe(true);

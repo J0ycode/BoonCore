@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { UPDATE_CHECK_MS, applyUpdate, getPwaState, isIosInstallable, promptInstall, resetPwaForTests, startPwa, type RegisterSW } from './pwa.ts'
+import { UPDATE_CHECK_MS, getPwaState, holdUpdates, isIosInstallable, promptInstall, resetPwaForTests, startPwa, type RegisterSW } from './pwa.ts'
 
 type FakeOptions = { waiting?: boolean; controller?: boolean; onLine?: boolean; userAgent?: string }
 
@@ -34,47 +34,89 @@ function fakeRegister() {
 
 afterEach(() => resetPwaForTests())
 
+/** Lets the async update step (waiting-worker lookup) finish. */
+const settle = () => new Promise((r) => setTimeout(r, 0))
+
+/** A navigation stand-in with react-router's `subscribe` shape. */
+function fakeRouter() {
+  const subs: Array<(s: { location: { pathname: string; search: string } }) => void> = []
+  return { router: { subscribe: (fn: (typeof subs)[number]) => (subs.push(fn), () => undefined) }, navigate: () => subs.forEach((fn) => fn({ location: { pathname: '/next', search: '' } })) }
+}
+
+/** Fires an input event on the document as if the user typed into `field`. */
+function typeInto(win: Window, field: { isConnected: boolean; value: string }) {
+  const event = new Event('input')
+  Object.defineProperty(event, 'target', { value: field })
+  win.document.dispatchEvent(event)
+}
+
 describe('update flow', () => {
-  it('flags an update without reloading, and only reloads after the user asks', async () => {
+  it('applies a new version by itself when nothing is in progress', async () => {
     const { win, reload } = fakeWindow()
     const { register, calls } = fakeRegister()
     startPwa(register, win)
     calls.options!.onNeedRefresh!()
-    expect(getPwaState().updateReady).toBe(true)
-    expect(reload).not.toHaveBeenCalled()
-
-    await applyUpdate(win)
+    await settle()
     expect(calls.update).toHaveBeenCalledWith(true)
     // The new worker takes control: this tab asked for it, so it reloads.
     calls.options!.onNeedReload!()
     expect(reload).toHaveBeenCalledTimes(1)
   })
 
-  it('never reloads a tab whose user did not click, e.g. a POS mid-sale when another tab updated', () => {
-    const { win, reload } = fakeWindow()
-    const { register, calls } = fakeRegister()
-    startPwa(register, win)
-    calls.options!.onNeedReload!()
-    expect(reload).not.toHaveBeenCalled()
-    expect(getPwaState().updateReady).toBe(true)
-  })
-
-  it('reloads directly when no worker is waiting any more', async () => {
+  it('waits while held, e.g. a POS bill in progress, and applies once released', async () => {
     const { win, reload } = fakeWindow({ waiting: false })
     const { register, calls } = fakeRegister()
     startPwa(register, win)
-    await applyUpdate(win)
-    expect(calls.update).not.toHaveBeenCalled()
+    const release = holdUpdates()
+    // Another tab activated the new worker: a held tab does not reload.
+    calls.options!.onNeedReload!()
+    await settle()
+    expect(reload).not.toHaveBeenCalled()
+    release()
+    await settle()
     expect(reload).toHaveBeenCalledTimes(1)
   })
 
-  it('checks for updates hourly, skipping while offline', () => {
+  it('waits while the app says busy (checkout) and retries on navigation', async () => {
+    const { win } = fakeWindow()
+    const { register, calls } = fakeRegister()
+    const { router, navigate } = fakeRouter()
+    let busy = true
+    startPwa(register, win, { router, busy: () => busy })
+    calls.options!.onNeedRefresh!()
+    await settle()
+    expect(calls.update).not.toHaveBeenCalled()
+    busy = false
+    navigate()
+    await settle()
+    expect(calls.update).toHaveBeenCalledWith(true)
+  })
+
+  it('never reloads over unsaved input; a cleared or removed field no longer blocks', async () => {
+    const { win } = fakeWindow()
+    const { register, calls } = fakeRegister()
+    const { router, navigate } = fakeRouter()
+    startPwa(register, win, { router })
+    const field = { isConnected: true, value: 'Half a note' }
+    typeInto(win, field)
+    calls.options!.onNeedRefresh!()
+    win.document.dispatchEvent(new Event('focusout'))
+    navigate()
+    await settle()
+    expect(calls.update).not.toHaveBeenCalled()
+    field.isConnected = false
+    navigate()
+    await settle()
+    expect(calls.update).toHaveBeenCalledTimes(1)
+  })
+
+  it('checks for updates every few minutes, skipping while offline', () => {
     const { win, intervals } = fakeWindow()
     const { register, calls } = fakeRegister()
     const update = vi.fn(async () => undefined)
     startPwa(register, win)
     calls.options!.onRegisteredSW!('/sw.js', { update, installing: null } as unknown as ServiceWorkerRegistration)
-    expect(UPDATE_CHECK_MS).toBe(3_600_000)
+    expect(UPDATE_CHECK_MS).toBe(300_000)
     intervals[0]()
     expect(update).toHaveBeenCalledTimes(1)
     ;(win.navigator as { onLine: boolean }).onLine = false

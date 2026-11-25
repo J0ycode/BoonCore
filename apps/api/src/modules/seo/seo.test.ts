@@ -23,6 +23,7 @@ const env: Record<string, string | undefined> = {
 const cleanup = async () => {
   await prisma.product.deleteMany({ where: { slug: { startsWith: PREFIX } } });
   await prisma.location.deleteMany({ where: { code: { startsWith: PREFIX } } });
+  await prisma.cmsBanner.deleteMany({ where: { heading: { startsWith: PREFIX } } });
 };
 
 /** The HTML inside #root of a rendered page. */
@@ -176,6 +177,16 @@ describe("SEO renderer", () => {
       parentOrganization: { "@id": `${SHOP}/#organization` },
     });
     expect(res.text).not.toContain("<script>alert(1)");
+  });
+
+  it("home page preloads the first hero banner, with the phone image below 768px", async () => {
+    await prisma.cmsBanner.create({
+      data: { heading: `${PREFIX}hero`, imageUrl: "/brand/seo-hero.jpg", mobileImageUrl: "/brand/seo-hero-mobile.jpg", sortOrder: -100000 },
+    });
+    const res = await request(app).get("/__shop/");
+    const head = res.text.slice(0, res.text.indexOf("</head>"));
+    expect(head).toContain('<link rel="preload" as="image" href="/brand/seo-hero-mobile.jpg" media="(max-width: 767px)" fetchpriority="high" />');
+    expect(head).toContain('<link rel="preload" as="image" href="/brand/seo-hero.jpg" media="(min-width: 768px)" fetchpriority="high" />');
   });
 
   it("home page renders crawlable content inside #root", async () => {

@@ -68,6 +68,19 @@
 }
 
 /*
+ * Local font scaled to Poppins' metrics (ascent 1050, descent 350, line gap 100, wider glyphs), so text laid out
+ * before the webfont arrives keeps the same line heights and widths and does not shift on swap.
+ */
+@font-face {
+  font-family: "Poppins Fallback";
+  src: local("Arial"), local("Helvetica"), local("Roboto");
+  size-adjust: 112.16%;
+  ascent-override: 93.62%;
+  descent-override: 31.21%;
+  line-gap-override: 8.92%;
+}
+
+/*
  * Boon Baby storefront design system.
  * - Brand accents come from the logo dots. The raw accents are for fills, tints and icons;
  *   the -700 shades are the text-safe versions (>= 4.5:1 on white).
@@ -100,7 +113,7 @@
   --color-indigo: #4b53a3;
   --color-indigo-50: #eeeff8;
 
-  --font-sans: "Poppins", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Poppins", "Poppins Fallback", ui-sans-serif, system-ui, sans-serif;
   --radius-pill: 100px;
   --radius-card: 1rem;
 

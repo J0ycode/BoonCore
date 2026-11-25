@@ -21,7 +21,12 @@ export type PageMeta = {
   meta: [name: string, content: string][];
   /** Escaped HTML placed inside #root for crawlers; React replaces it on mount. */
   body: string;
+  /** Images the page shows first (the LCP candidate), fetched at high priority before the app's script runs. */
+  preloadImages?: PreloadImage[];
 };
+
+/** A <link rel="preload" as="image">; srcset/sizes must match the <img> so the browser picks the same file. */
+export type PreloadImage = { href: string; srcset?: string; sizes?: string; media?: string };
 
 const FALLBACK_TEMPLATE =
   '<!doctype html>\n<html lang="en-IN">\n  <head>\n    <meta charset="UTF-8" />\n    <meta name="viewport" content="width=device-width, initial-scale=1.0" />\n    <title>Boon Baby</title>\n  </head>\n  <body>\n    <div id="root"></div>\n  </body>\n</html>\n';
@@ -108,6 +113,12 @@ function headTags(meta: PageMeta, template: string): string {
     `<title>${escapeHtml(meta.title)}</title>`,
     `<meta name="description" content="${escapeHtml(meta.description)}" />`,
   ];
+  for (const p of meta.preloadImages ?? []) {
+    const attrs = [`rel="preload"`, `as="image"`, `href="${escapeHtml(p.href)}"`];
+    if (p.srcset) attrs.push(`imagesrcset="${escapeHtml(p.srcset)}"`, `imagesizes="${escapeHtml(p.sizes ?? "100vw")}"`);
+    if (p.media) attrs.push(`media="${escapeHtml(p.media)}"`);
+    tags.push(`<link ${attrs.join(" ")} fetchpriority="high" />`);
+  }
   if (meta.robots) tags.push(`<meta name="robots" content="${escapeHtml(meta.robots)}" />`);
   if (meta.canonical) tags.push(`<link rel="canonical" href="${escapeHtml(meta.canonical)}" />`);
   const og: [string, string][] = [

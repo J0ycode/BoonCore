@@ -14,7 +14,7 @@ COPY apps/ops/package.json apps/ops/
 COPY packages/ui/package.json packages/ui/
 COPY packages/dev-dashboard/package.json packages/dev-dashboard/
 RUN npm ci
-COPY tsconfig.base.json ./
+COPY tsconfig.base.json VERSION ./
 COPY apps ./apps
 COPY packages ./packages
 # prisma generate reads DATABASE_URL from prisma.config.ts but never connects during the build.
@@ -50,9 +50,12 @@ WORKDIR /app/apps/api
 RUN mkdir -p /data/uploads && chown -R node:node /data
 USER node
 ENV UPLOAD_DIR=/data/uploads
-# The git sha deploy/push.sh builds from; the ops Releases page and /api/version read it. Last, so it never busts the cache above.
+# The git sha and release version ("V1.4") deploy/push.sh builds; the ops Releases page and /api/version read them.
+# Last, so they never bust the cache above.
 ARG RELEASE_SHA=dev
 ENV RELEASE_SHA=$RELEASE_SHA
+ARG RELEASE_VERSION=dev
+ENV RELEASE_VERSION=$RELEASE_VERSION
 EXPOSE 4000
 CMD ["node", "dist/server.js"]
 

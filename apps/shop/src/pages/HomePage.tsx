@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { BannerCarousel } from '../components/BannerCarousel.tsx'
-import { CategoryTiles, HomeSections, TrustStrip } from '../components/HomeSections.tsx'
+import { CategoryTiles, CategoryTilesSkeleton, HomeSections, TrustStrip } from '../components/HomeSections.tsx'
 import { ProductCarousel } from '../components/ProductCarousel.tsx'
 import { useCategories, useCollections } from '../lib/api.ts'
 import { useStores } from '../lib/stores.ts'
 import { useCmsHome, useHomeMeta } from '../lib/cms.ts'
+import { useSwipe } from '../lib/swipe.ts'
 
 const slides = [
   {
@@ -34,15 +35,36 @@ const slides = [
   },
 ]
 
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/** Built-in hero shown when the CMS has no banners; swipes like BannerCarousel on touch screens. */
 function Hero() {
   const [index, setIndex] = useState(0)
   const [paused, setPaused] = useState(false)
+  const [touching, setTouching] = useState(false)
+  const [dragX, setDragX] = useState(0)
+  const go = (i: number) => setIndex((i + slides.length) % slides.length)
 
   useEffect(() => {
-    if (paused || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    if (paused || touching || reducedMotion()) return
     const t = setInterval(() => setIndex((i) => (i + 1) % slides.length), 6000)
     return () => clearInterval(t)
-  }, [paused])
+  }, [paused, touching])
+
+  // Same thresholds as BannerCarousel: a fifth of the width or a quick flick changes slide.
+  const swipe = useSwipe({
+    onStart: () => setTouching(true),
+    onMove: (dx) => {
+      if (!reducedMotion()) setDragX(dx)
+    },
+    onEnd: (dx, velocity) => {
+      setTouching(false)
+      setDragX(0)
+      const width = window.innerWidth
+      if (dx < -width / 5 || velocity < -0.5) go(index + 1)
+      else if (dx > width / 5 || velocity > 0.5) go(index - 1)
+    },
+  })
 
   return (
     <section
@@ -53,8 +75,12 @@ function Hero() {
       onMouseLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}
       onBlur={() => setPaused(false)}
+      {...swipe}
     >
-      <div className="flex transition-transform duration-500 ease-out motion-reduce:transition-none" style={{ transform: `translateX(-${index * 100}%)` }}>
+      <div
+        className={`flex touch-pan-y motion-reduce:transition-none ${dragX ? '' : 'transition-transform duration-500 ease-out'}`}
+        style={{ transform: `translateX(calc(${-index * 100}% + ${dragX}px))` }}
+      >
         {slides.map((s, i) => (
           <div
             key={s.title}
@@ -100,12 +126,14 @@ function Hero() {
 }
 
 function DefaultSections() {
-  const { data: collections = [] } = useCollections()
-  const { data: categories = [] } = useCategories()
+  const collections = useCollections()
+  const categories = useCategories()
+  // A placeholder of the tiles' size until both lists arrive, so the sections below do not jump down when they render.
+  if (collections.isPending || categories.isPending) return <CategoryTilesSkeleton />
   return (
     <>
-      <CategoryTiles id="home-categories" title="Shop by Category" categories={categories} />
-      {collections.map((c) => (
+      <CategoryTiles id="home-categories" title="Shop by Category" categories={categories.data ?? []} />
+      {(collections.data ?? []).map((c) => (
         <ProductCarousel key={c.id} title={c.name} collection={c.slug} />
       ))}
     </>

@@ -36,8 +36,8 @@ void ensureTabSession(() => request('POST', '/auth/end-tab-session')).then(() =>
   ),
 )
 
-// Updates wait for a tap on Reload, so a sale in progress is never interrupted.
-startPwa(registerSW)
+// New versions apply by themselves once the till is empty (the till holds updates while a bill is in progress).
+startPwa(registerSW, window, { router })
 
 // Web Vitals reporting loads after first render in its own chunk; the matches still describe the landing page.
 const landing = router.state.matches

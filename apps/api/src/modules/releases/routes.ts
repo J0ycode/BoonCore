@@ -9,6 +9,7 @@ import {
   FULL_SHA,
   appliedMigrations,
   currentSha,
+  currentVersion,
   expireStaleRequests,
   migrationsNewerThan,
   readReleases,
@@ -22,7 +23,7 @@ export const releasesRouter = Router();
 releasesRouter.get("/current", async (_req, res) => {
   const sha = currentSha();
   const { releases } = await readReleases();
-  res.json({ sha, shortSha: sha?.slice(0, 7) ?? null, release: releases.find((r) => r.sha === sha) ?? null });
+  res.json({ sha, shortSha: sha?.slice(0, 7) ?? null, version: currentVersion(), release: releases.find((r) => r.sha === sha) ?? null });
 });
 
 /** Release history (newest first) with what each rollback would leave applied, and recent rollback requests. */
@@ -36,7 +37,7 @@ releasesRouter.get("/", async (_req, res) => {
   const sha = currentSha();
   res.json({
     configured,
-    current: { sha, shortSha: sha?.slice(0, 7) ?? null },
+    current: { sha, shortSha: sha?.slice(0, 7) ?? null, version: currentVersion() },
     appliedMigrations: applied,
     releases: releases.map((r) => ({ ...r, isCurrent: r.sha === sha, migrationsNewerThanRelease: migrationsNewerThan(r, applied) })),
     rollbacks,

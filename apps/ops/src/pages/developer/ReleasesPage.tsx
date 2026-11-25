@@ -54,7 +54,11 @@ export function ReleasesPage() {
       )}
 
       <StatGrid>
-        <StatCard label="Live version" value={current.shortSha ?? 'Unknown'} hint={current.sha ? undefined : 'This build was not deployed by push.sh'} />
+        <StatCard
+          label="Live version"
+          value={current.version ?? current.shortSha ?? 'Unknown'}
+          hint={current.sha ? (current.version ? `Commit ${current.shortSha}` : undefined) : 'This build was not deployed by push.sh'}
+        />
         <StatCard label="Deployed" value={live ? formatIst(live.deployedAt) : '—'} hint={live ? `by ${live.deployedBy}` : undefined} />
         <StatCard label="Commit" value={live?.subject ?? '—'} />
         <StatCard label="Migrations" value={live ? live.migrations.length : '—'} hint={live?.migrations.at(-1)} />
@@ -70,6 +74,7 @@ export function ReleasesPage() {
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                      {r.version && <span className="font-semibold">{r.version}</span>}
                       <code>{r.shortSha}</code>
                       {r.isCurrent && <Badge tone="success">Live</Badge>}
                       {r.dirty && <Badge tone="warning">Uncommitted changes</Badge>}
@@ -170,7 +175,7 @@ function RollbackDialog({ release, onClose, onRequested }: { release: Release; o
   }
 
   return (
-    <Dialog open title={`Roll back to ${release.shortSha}`} onClose={onClose} dismissible={!submit.isPending}>
+    <Dialog open title={`Roll back to ${release.version ?? release.shortSha}`} onClose={onClose} dismissible={!submit.isPending}>
       <form onSubmit={onSubmit} className="grid gap-4">
         <p className="text-sm">
           The website, admin, store, POS and ops apps and the API go back to <strong>{release.subject}</strong>, deployed {formatIst(release.deployedAt)}. The

@@ -25,6 +25,8 @@ try {
 }
 
 const sha = git("rev-parse", "HEAD");
+// deploy/push.sh has already set VERSION for this release ("1.4" is shown as V1.4).
+const version = `V${readFileSync("VERSION", "utf8").trim()}`;
 const dirty = git("status", "--porcelain", "--untracked-files=no") !== "";
 
 // Commits since the previous release; the last MAX_COMMITS when that commit is unknown here (or on the first release).
@@ -58,6 +60,7 @@ const ist = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", dateSty
 const entry = {
   sha,
   shortSha: sha.slice(0, 7),
+  version,
   subject: git("log", "-1", "--format=%s"),
   deployedAt: now.toISOString(),
   deployedAtIst: `${ist} IST`,

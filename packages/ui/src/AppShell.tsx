@@ -5,6 +5,7 @@ import { Spinner } from './Button.tsx'
 import { Icon } from './Icon.tsx'
 import { PageSkeleton } from './lazyPage.tsx'
 import { useDismiss } from './Menu.tsx'
+import { APP_VERSION } from './pwa.ts'
 import { activeNavItem, badgeLabel, formatBadge, itemCount, moreCount, shellTitle, type BadgeCounts, type ShellNavItem, type ShellNavSection } from './nav.ts'
 import { NotificationSwitches, NotificationsBell, NotificationsPrompt } from './SecurityAlerts.tsx'
 import { ThemeSwitcher } from './ThemeSwitcher.tsx'
@@ -198,6 +199,7 @@ function UserMenu({ user, onLogout, loggingOut, accountTo, notifications }: { us
             </button>
           </li>
         </ul>
+        <p className="border-t border-line px-3 pt-2 pb-1 text-xs text-ink/60">Version {APP_VERSION}</p>
       </div>
     </div>
   )

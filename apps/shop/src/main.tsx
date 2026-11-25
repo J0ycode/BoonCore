@@ -21,8 +21,8 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 )
 
-// Updates wait for a tap on Reload so a half-finished checkout is never interrupted.
-startPwa(registerSW)
+// New versions apply by themselves, never during checkout or payment, nor while a field shows unsaved input.
+startPwa(registerSW, window, { router, busy: () => window.location.pathname.startsWith('/checkout') })
 
 // Web Vitals reporting loads after first render in its own chunk; the matches still describe the landing page.
 const landing = router.state.matches

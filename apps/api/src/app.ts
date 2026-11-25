@@ -39,7 +39,7 @@ import { paymentsRouter } from "./modules/payments/routes.js";
 import { posRouter } from "./modules/pos/routes.js";
 import { purchaseBillsRouter } from "./modules/purchase-bills/routes.js";
 import { releasesRouter } from "./modules/releases/routes.js";
-import { currentSha } from "./modules/releases/service.js";
+import { currentSha, currentVersion } from "./modules/releases/service.js";
 import { reviewsRouter } from "./modules/reviews/routes.js";
 import { notificationsRouter, publicPushRouter, securityRouter } from "./modules/security/routes.js";
 import { seoRouter } from "./modules/seo/routes.js";
@@ -108,10 +108,10 @@ export function createApp() {
     }
   });
 
-  // The running build's short git sha only (null outside push.sh deploys). Release details are DEVELOPER only.
+  // The running release version and short git sha only (null outside push.sh deploys). Release details are DEVELOPER only.
   app.get("/api/version", (_req, res) => {
     res.set("Cache-Control", "no-store");
-    res.json({ version: currentSha()?.slice(0, 7) ?? null });
+    res.json({ version: currentVersion(), commit: currentSha()?.slice(0, 7) ?? null });
   });
 
   app.use("/api/settings", publicSettingsRouter);

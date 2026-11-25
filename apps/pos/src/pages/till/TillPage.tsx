@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { Banner, Button, Dialog, LoadingState } from '@boon/ui'
+import { useHoldUpdates } from '@boon/ui/pwa'
 import { useShop } from '../../components/Layout.tsx'
 import { Receipt } from '../../components/Receipt.tsx'
 import { ApiError, fetchMe, meQueryKey, needsApproval } from '../../lib/api.ts'
@@ -354,6 +355,9 @@ export function TillPage() {
       if (needsApproval(err)) setDialog('approval')
     },
   })
+  // Never reload for a new version mid-sale: lines on the bill, a dialog (payment, approval…) open, the sale saving,
+  // its receipt on screen or a return being taken. The update applies once the till is empty again.
+  useHoldUpdates(lines.length > 0 || dialog !== null || complete.isPending || done !== null || printData !== null || returnMode)
 
   const blocker = (() => {
     if (done) return 'Start a new bill (F12) or scan the next item.'

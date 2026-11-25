@@ -86,12 +86,13 @@ prev_api=$(docker image inspect -f '{{.Id}}' boonbaby-api:latest)
 prev_web=$(docker image inspect -f '{{.Id}}' boonbaby-web:latest)
 
 # The API answers /api/version with the sha baked into its image, so this proves the target code is the one serving.
+# Releases before versioning answer {version: <sha>}; later ones {version: "V1.4", commit: <sha>}.
 api_serves() {
   local want=$1 i
   for i in $(seq 1 30); do
     if "${compose[@]}" exec -T api node -e '
       fetch("http://localhost:4000/api/version").then((r) => r.json())
-        .then((j) => process.exit(j.version === process.argv[1] ? 0 : 1)).catch(() => process.exit(1))' "$want" >/dev/null 2>&1; then
+        .then((j) => process.exit((j.commit ?? j.version) === process.argv[1] ? 0 : 1)).catch(() => process.exit(1))' "$want" >/dev/null 2>&1; then
       return 0
     fi
     sleep 3

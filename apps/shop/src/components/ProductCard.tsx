@@ -6,7 +6,8 @@ import { ResponsiveImage } from './ResponsiveImage.tsx'
 import { Stars } from './Stars.tsx'
 import { WishlistButton } from './WishlistButton.tsx'
 
-export function ProductCard({ product }: { product: ProductListItem }) {
+/** priority: the card is in the first row above the fold, so its image loads eagerly (a likely LCP element). */
+export function ProductCard({ product, priority = false }: { product: ProductListItem; priority?: boolean }) {
   const { id, slug, name, price, mrp } = product
   return (
     <div className="group relative flex h-full flex-col">
@@ -20,6 +21,7 @@ export function ProductCard({ product }: { product: ProductListItem }) {
               width={product.image.width}
               height={product.image.height}
               sizes={SIZES.card}
+              priority={priority}
               className={`h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03] ${product.inStock ? '' : 'opacity-60'}`}
             />
           ) : (

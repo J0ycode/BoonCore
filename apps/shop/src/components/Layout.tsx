@@ -263,7 +263,7 @@ function Footer({ categories, chatUrl, social }: { categories: CategoryNode[]; c
   )
 }
 
-/** True once the element has scrolled out of view; used to compact the sticky header. */
+/** True once the element has scrolled out of view; the sticky header then gets a shadow. Its height never changes, so nothing below it shifts. */
 function useScrolledPast() {
   const ref = useRef<HTMLDivElement>(null)
   const [past, setPast] = useState(false)
@@ -305,7 +305,7 @@ export function Layout() {
         {freeDeliveryCopy(settings.freeDeliveryThresholdPaise)}
       </div>
       <header className={`sticky top-0 z-20 bg-night ${compact ? 'shadow-lift' : ''}`}>
-        <div className={`container-page flex items-center gap-2 sm:gap-4 ${compact ? 'h-14' : 'h-16 lg:h-20'}`}>
+        <div className="container-page flex h-16 items-center gap-2 sm:gap-4 lg:h-20">
           <button type="button" onClick={() => setDrawer(true)} aria-label="Open menu" className={`${iconLink} -ml-2 lg:hidden`}>
             <MenuIcon />
           </button>
@@ -315,7 +315,7 @@ export function Layout() {
               width={600}
               height={180}
               alt="Boon Baby"
-              className={`w-auto ${compact ? 'h-9' : 'h-10 sm:h-12'}`}
+              className="h-10 w-auto sm:h-12"
             />
           </Link>
           <SearchBox id="search-desktop" key={pathname + search} className="mx-auto hidden w-full max-w-lg md:block" />

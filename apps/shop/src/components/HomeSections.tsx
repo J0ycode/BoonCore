@@ -54,7 +54,21 @@ export function CategoryTiles({ id, title, categories }: { id: string; title: st
   )
 }
 
-type TrustPoint = { icon: typeof TruckIcon; title: string; text: string }
+/** Same box as CategoryTiles with four tiles, shown while categories load so the content below it does not jump. */
+export function CategoryTilesSkeleton() {
+  return (
+    <div role="status" aria-label="Loading" className="container-page animate-pulse py-10 sm:py-14">
+      <div className="h-9 w-1/2 rounded-lg bg-mist sm:h-10" />
+      <div className="mt-6 grid grid-cols-2 gap-4 sm:gap-6 lg:grid-cols-4">
+        {Array.from({ length: 4 }, (_, i) => (
+          <div key={i} className="aspect-[4/5] rounded-card bg-mist sm:aspect-square" />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+type TrustPoint ={ icon: typeof TruckIcon; title: string; text: string }
 
 /** Why parents shop here: each point is a promise the shop keeps today. Keep them true; edit with the owner. */
 function trustPoints(freeDelivery: string, hasWhatsApp: boolean): TrustPoint[] {

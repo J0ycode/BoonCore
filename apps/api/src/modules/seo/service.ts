@@ -1,16 +1,18 @@
 import { commerce, publicShopUrl } from "../../lib/config.js";
 import { prisma } from "../../lib/prisma.js";
 import { cached } from "../../lib/publicCache.js";
+import { srcsetOf } from "../../lib/images.js";
 import { setting } from "../../lib/serviceSettings.js";
 import { getShopSettings } from "../admin-settings/service.js";
 import { listProductsQuery } from "../catalog/schema.js";
 import { getCategoryTree, getCollections, listProducts } from "../catalog/service.js";
+import { publicHome } from "../cms/service.js";
 import { socialProfiles } from "../credentials/settings.js";
 import { ratingSummary } from "../reviews/routes.js";
 import { shopLabels, shopPlace } from "../stores/copy.js";
 import { listPublicShops, mapLinks } from "../stores/service.js";
 import { breadcrumbNav, inr, link, linkItems, pageBody, paragraph, paragraphs, productItems, section } from "./body.js";
-import { DEFAULT_DESCRIPTION, SITE, absoluteUrl, defaultImage, describe, escapeHtml, logoUrl, pageTitle, plainText, type PageMeta } from "./head.js";
+import { DEFAULT_DESCRIPTION, SITE, absoluteUrl, defaultImage, describe, escapeHtml, logoUrl, pageTitle, plainText, type PageMeta, type PreloadImage } from "./head.js";
 
 type Query = Record<string, unknown>;
 type Crumb = { name: string; path: string };
@@ -174,10 +176,23 @@ export function homeDescription(freeDeliveryThresholdPaise: number, region = hom
 
 export const homeTitle = (region = homeRegion()) => `Baby Shop in ${region} — Baby Clothes & Essentials | ${SITE}`;
 
+type Banner = Awaited<ReturnType<typeof publicHome>>["banners"][number];
+
+/** Preloads for the first hero slide, mirroring BannerCarousel's <picture>: a phone image below 768px when one is set. */
+function heroPreloads(banner: Banner | undefined): PreloadImage[] {
+  if (!banner) return [];
+  const desktop = { href: banner.imageUrl, srcset: srcsetOf(banner.imageInfo?.variants) ?? undefined };
+  if (!banner.mobileImageUrl) return [desktop];
+  return [
+    { href: banner.mobileImageUrl, srcset: srcsetOf(banner.mobileImageInfo?.variants) ?? undefined, media: "(max-width: 767px)" },
+    { ...desktop, media: "(min-width: 768px)" },
+  ];
+}
+
 async function homeMeta(): Promise<PageMeta> {
   const url = canonicalFor("/");
   const orgId = `${url}#organization`;
-  const [categories, collections, latest, intro, stores, shop] = await Promise.all([
+  const [categories, collections, latest, intro, stores, shop, cms] = await Promise.all([
     cached("categories", getCategoryTree),
     cached("collections", getCollections),
     catalogPage({ sort: "newest", limit: 12 }),
@@ -188,6 +203,8 @@ async function homeMeta(): Promise<PageMeta> {
       select: { name: true, address: true, phone: true },
     }),
     getShopSettings(),
+    // Same key as GET /api/cms/home, so the shell and the app's first request share one load.
+    cached("cms:home", () => publicHome()),
   ]);
 
   const introConfig = intro?.config as { body?: unknown } | null | undefined;
@@ -243,6 +260,7 @@ async function homeMeta(): Promise<PageMeta> {
     canonical: url,
     meta: verification,
     body,
+    preloadImages: heroPreloads(cms.banners[0]),
     jsonLd: [
       {
         "@context": "https://schema.org",

@@ -17,7 +17,7 @@ services:
       retries: 20
 
   api:
-    build: { context: ., target: api, args: { RELEASE_SHA: "${RELEASE_SHA:-dev}" } }
+    build: { context: ., target: api, args: { RELEASE_SHA: "${RELEASE_SHA:-dev}", RELEASE_VERSION: "${RELEASE_VERSION:-dev}" } }
     image: boonbaby-api
     restart: unless-stopped
     env_file: .env

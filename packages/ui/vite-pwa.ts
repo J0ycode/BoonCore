@@ -22,12 +22,13 @@ const DAY = 24 * 60 * 60
  * - The built shell (JS, CSS, HTML, icons, the latin Poppins files) is precached with revision hashes.
  * - /api/* has no route at all, so every API request goes straight to the network and is never cached.
  * - /uploads/* images are content-addressed, so they are served cache-first.
- * - Updates wait for the user ("prompt"); the app shows its own reload banner.
+ * - A new version installs in the background; @boon/ui/pwa activates it and reloads once the page holds no unsaved work.
  * - Staff apps also import /sw-push.js (staff notifications); it handles push events only, never fetches.
  */
 export function appPwa(o: AppPwaOptions) {
   const shop = o.kind === 'shop'
   const pwa = VitePWA({
+    // "prompt" keeps a new worker waiting so @boon/ui/pwa decides when it is safe to activate it and reload.
     registerType: 'prompt',
     // main.tsx registers through @boon/ui/pwa so updates and install prompts share one store.
     injectRegister: false,
@@ -119,7 +120,13 @@ export function appPwa(o: AppPwaOptions) {
       ],
     },
   })
-  return shop ? pwa : [pushHandler(), ...pwa]
+  return shop ? [releaseVersion(), ...pwa] : [releaseVersion(), pushHandler(), ...pwa]
+}
+
+/** Embeds the repo's VERSION ("1.4", bumped by deploy/push.sh) as __APP_VERSION__ ("V1.4") for the staff menus. */
+function releaseVersion(): Plugin {
+  const version = `V${readFileSync(new URL('../../VERSION', import.meta.url), 'utf8').trim()}`
+  return { name: 'boon-release-version', config: () => ({ define: { __APP_VERSION__: JSON.stringify(version) } }) }
 }
 
 /** Emits packages/ui/sw-push.js as /sw-push.js in a staff app's build, ready for the service worker to import. */

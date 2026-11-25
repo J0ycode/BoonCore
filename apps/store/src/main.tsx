@@ -34,8 +34,8 @@ void ensureTabSession(() => request('POST', '/auth/end-tab-session')).then(() =>
   ),
 )
 
-// Updates wait for a click on Reload so unsaved work is never lost.
-startPwa(registerSW)
+// New versions apply by themselves, waiting while a form shows unsaved input.
+startPwa(registerSW, window, { router })
 
 // Web Vitals reporting loads after first render in its own chunk; the matches still describe the landing page.
 const landing = router.state.matches
