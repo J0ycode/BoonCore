@@ -7,6 +7,9 @@ import { useCategories, useCollections } from '../lib/api.ts'
 import { useStores } from '../lib/stores.ts'
 import { useCmsHome, useHomeMeta } from '../lib/cms.ts'
 import { useSwipe } from '../lib/swipe.ts'
+import { SIZES } from '../lib/images.ts'
+import { freeDeliveryCopy, usePublicSettings } from '../lib/settings.ts'
+import { LaunchCountdown } from '../components/LaunchCountdown.tsx'
 
 const slides = [
   {
@@ -14,24 +17,27 @@ const slides = [
     text: 'Organic cotton rompers, swaddles and sleepwear for the first year.',
     cta: 'Shop baby clothing',
     to: '/c/baby-clothing',
+    image: 'baby',
     tint: 'bg-sky-50',
-    accent: 'bg-sky',
+    alt: 'Smiling baby in a sky-blue cotton romper lying on a soft white blanket',
   },
   {
     title: 'Comfort for every trimester',
     text: 'Maternity and nursing wear made to move with you.',
     cta: 'Shop maternity',
     to: '/c/maternity',
+    image: 'maternity',
     tint: 'bg-berry-50',
-    accent: 'bg-berry',
+    alt: 'Smiling pregnant woman in a dusty-rose kurta standing by a sunlit window',
   },
   {
     title: 'Sale on daily favourites',
     text: 'Save on rompers, sets, diapers and feeding essentials.',
     cta: 'Shop the sale',
     to: '/collections/sale',
+    image: 'sale',
     tint: 'bg-tangerine-50',
-    accent: 'bg-tangerine',
+    alt: 'Baby clothes, diapers, feeding bottles, socks and a teether laid out on a peach background',
   },
 ]
 
@@ -43,6 +49,7 @@ function Hero() {
   const [paused, setPaused] = useState(false)
   const [touching, setTouching] = useState(false)
   const [dragX, setDragX] = useState(0)
+  const { freeDeliveryThresholdPaise } = usePublicSettings()
   const go = (i: number) => setIndex((i + slides.length) % slides.length)
 
   useEffect(() => {
@@ -89,19 +96,34 @@ function Hero() {
             aria-label={`${i + 1} of ${slides.length}`}
             aria-hidden={i !== index}
             inert={i !== index}
-            className={`w-full shrink-0 ${s.tint}`}
+            className={`relative w-full shrink-0 ${s.tint}`}
           >
-            <div className="container-page grid items-center gap-8 pb-16 pt-12 sm:pb-24 sm:pt-20 md:grid-cols-[1.2fr_1fr]">
-              <div>
-                {i === 0 ? <h1 className="type-display max-w-xl">{s.title}</h1> : <h2 className="type-display max-w-xl">{s.title}</h2>}
-                <p className="mt-4 max-w-md text-base text-muted sm:text-lg">{s.text}</p>
-                <Link to={s.to} className="btn-primary btn-lg mt-8">
+            <picture>
+              <source media="(max-width: 767px)" srcSet={`/banners/${s.image}-800.webp`} width={800} height={1000} />
+              <img
+                src={`/banners/${s.image}-1280.webp`}
+                srcSet={`/banners/${s.image}-1280.webp 1280w, /banners/${s.image}-1920.webp 1920w`}
+                sizes={SIZES.hero}
+                width={1920}
+                height={938}
+                alt={s.alt}
+                loading={i === 0 ? 'eager' : 'lazy'}
+                fetchPriority={i === 0 ? 'high' : 'auto'}
+                decoding={i === 0 ? 'sync' : 'async'}
+                className="h-[26rem] w-full object-cover object-top sm:h-[32rem] md:object-right"
+              />
+            </picture>
+            <div className="absolute inset-0 bg-gradient-to-t from-white from-25% via-white/85 via-45% to-transparent to-65% md:bg-gradient-to-r md:from-white/95 md:from-25% md:via-white/70 md:via-45% md:to-transparent md:to-65%" />
+            <div className="container-page absolute inset-0 flex flex-col justify-end pb-12 md:justify-center md:pb-0">
+              <div className="max-w-xl">
+                {s.image === 'sale' && (
+                  <p className="mb-3 inline-block rounded-full bg-white px-3 py-1 text-sm font-semibold text-tangerine-700 shadow-sm">{freeDeliveryCopy(freeDeliveryThresholdPaise)}</p>
+                )}
+                {i === 0 ? <h1 className="type-display">{s.title}</h1> : <h2 className="type-display">{s.title}</h2>}
+                <p className="mt-2 max-w-md text-base text-ink/80 sm:mt-4 sm:text-lg">{s.text}</p>
+                <Link to={s.to} className="btn-primary btn-lg mt-5 sm:mt-8">
                   {s.cta}
                 </Link>
-              </div>
-              <div aria-hidden className="relative mx-auto hidden aspect-square w-72 md:block">
-                <div className={`absolute inset-6 rounded-full ${s.accent} opacity-15`} />
-                <img src="/brand/icon.png" alt="Boon Baby baby shop logo" width={423} height={600} className="relative mx-auto h-full w-auto object-contain p-10" />
               </div>
             </div>
           </div>
@@ -179,6 +201,7 @@ export function HomePage() {
   return (
     <>
       {banners.length ? <BannerCarousel banners={banners} /> : <Hero />}
+      <LaunchCountdown />
       {sections.length ? <HomeSections sections={sections} /> : <DefaultSections />}
       <TrustStrip />
       <StoresBand />

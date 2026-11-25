@@ -108,6 +108,16 @@ export function appPwa(o: AppPwaOptions) {
           },
         },
         {
+          // Built-in homepage banner photos: kept out of the precache (webp is not globbed), refreshed in the background.
+          urlPattern: ({ url, sameOrigin }: { url: URL; sameOrigin: boolean }) => sameOrigin && url.pathname.startsWith('/banners/'),
+          handler: 'StaleWhileRevalidate' as const,
+          options: {
+            cacheName: 'banners',
+            expiration: { maxEntries: 20, maxAgeSeconds: 30 * DAY, purgeOnQuotaError: true },
+            cacheableResponse: { statuses: [200] },
+          },
+        },
+        {
           // Hashed build files left out of the precache (other font subsets); immutable by name.
           urlPattern: ({ url, sameOrigin }: { url: URL; sameOrigin: boolean }) => sameOrigin && url.pathname.startsWith('/assets/'),
           handler: 'CacheFirst' as const,

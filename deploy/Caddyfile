@@ -18,6 +18,17 @@
 
 (common) {
 	encode zstd gzip
+	# Access log to stdout (docker logs). Widget keys may arrive as ?key= (KWGT cannot always set headers), so that
+	# query value is deleted before a line is written. Caddy already redacts the Authorization and Cookie headers.
+	log {
+		output stdout
+		format filter {
+			wrap json
+			request>uri query {
+				delete key
+			}
+		}
+	}
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options nosniff

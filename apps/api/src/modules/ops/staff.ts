@@ -1,4 +1,5 @@
 import argon2 from "argon2";
+import { randomBytes } from "node:crypto";
 import type { z } from "zod";
 import { Prisma } from "../../generated/prisma/client.js";
 import type { StaffRole } from "../../generated/prisma/enums.js";
@@ -25,6 +26,7 @@ const staffSelect = {
   email: true,
   role: true,
   active: true,
+  deletedAt: true,
   createdAt: true,
   lastLoginAt: true,
   lastLoginApp: true,
@@ -123,10 +125,11 @@ export async function updateStaff(
       role: true,
       active: true,
       attendancePinHash: true,
+      deletedAt: true,
       locations: { select: { locationId: true } },
     },
   });
-  if (!before) throw new HttpError(404, "Staff member not found");
+  if (!before || before.deletedAt) throw new HttpError(404, "Staff member not found");
   const { locationIds, password, attendancePin, ...rest } = input;
   const data = Object.fromEntries(
     Object.entries(rest).filter(([key, value]) => value !== undefined && value !== before[key as keyof typeof rest]),
@@ -197,8 +200,8 @@ export async function updateStaff(
 
 /** Sets a new password and ends every session of that user. Returns the new token version. */
 export async function resetPassword(actor: Actor, id: number, password: string) {
-  const target = await prisma.user.findUnique({ where: { id }, select: { role: true } });
-  if (!target) throw new HttpError(404, "Staff member not found");
+  const target = await prisma.user.findUnique({ where: { id }, select: { role: true, deletedAt: true } });
+  if (!target || target.deletedAt) throw new HttpError(404, "Staff member not found");
   assertMayManage(actor, target.role);
   const passwordHash = await argon2.hash(password);
   const updated = await prisma.user.updateMany({ where: { id }, data: { passwordHash, tokenVersion: { increment: 1 } } });
@@ -209,10 +212,107 @@ export async function resetPassword(actor: Actor, id: number, password: string) 
 
 /** Ends every session of that user by bumping tokenVersion. Returns the new token version. */
 export async function signOutStaff(actor: Actor, id: number) {
-  const target = await prisma.user.findUnique({ where: { id }, select: { role: true } });
-  if (!target) throw new HttpError(404, "Staff member not found");
+  const target = await prisma.user.findUnique({ where: { id }, select: { role: true, deletedAt: true } });
+  if (!target || target.deletedAt) throw new HttpError(404, "Staff member not found");
   assertMayManage(actor, target.role);
   const updated = await prisma.user.update({ where: { id }, data: { tokenVersion: { increment: 1 } }, select: { tokenVersion: true } });
   await forgetAllDevices(id);
   return updated.tokenVersion;
+}
+
+/** Relations that make an account part of the history. Shop access, push devices and read marks are not history. */
+const historyCount = {
+  otpsSent: true,
+  stockMovements: true,
+  transfersCreated: true,
+  transfersReceived: true,
+  websiteSubmitted: true,
+  websiteDecided: true,
+  messagesSent: true,
+  otpAccessLogs: true,
+  templatesUpdated: true,
+  customerNotes: true,
+  settingsUpdated: true,
+  auditLogs: true,
+  vaultUpdates: true,
+  vaultEntries: true,
+  attendance: true,
+  attendanceReviews: true,
+  attendanceMarked: true,
+  purchaseBillsUploaded: true,
+  purchaseBillsVerified: true,
+  stockRequestsCreated: true,
+  stockRequestsDecided: true,
+  orderPicksPicked: true,
+  orderPicksHanded: true,
+  shopAccessRequests: true,
+  shopAccessDecided: true,
+  shopAccessRevoked: true,
+  refundTasksCreated: true,
+  refundTasksDone: true,
+  stockImports: true,
+  savedLabelBatches: true,
+} satisfies Prisma.UserCountOutputTypeSelect;
+
+/** POS records keep the staff id without a foreign key, so they are counted separately. */
+async function posHistory(tx: Tx, id: number) {
+  const counts = await Promise.all([
+    tx.posSale.count({ where: { OR: [{ cashierId: id }, { assistedById: id }] } }),
+    tx.posReturn.count({ where: { cashierId: id } }),
+    tx.posDayOpen.count({ where: { openedById: id } }),
+    tx.posDayClose.count({ where: { lastSavedById: id } }),
+    tx.posTallySave.count({ where: { savedById: id } }),
+    tx.posCashEntry.count({ where: { OR: [{ createdById: id }, { voidedById: id }] } }),
+    tx.releaseRollback.count({ where: { requestedById: id } }),
+  ]);
+  return counts.some((n) => n > 0);
+}
+
+/**
+ * Deletes a staff account. Only DEVELOPER and OWNER may (the route enforces it); only a DEVELOPER may delete a
+ * DEVELOPER; nobody deletes themselves; the last active OWNER stays. An account that never signed in and has no
+ * history is removed. Otherwise login closes for good: sessions end, shop access and PIN go, the login ID and email
+ * become tombstones so they can be reused, and the name stays on old bills and reports.
+ * Returns whether the row was removed ("removed") or kept as a deleted account ("closed").
+ */
+export async function deleteStaff(actor: Actor, id: number): Promise<"removed" | "closed"> {
+  if (id === actor.id) throw new HttpError(400, "You cannot delete yourself");
+  return prisma.$transaction(async (tx) => {
+    const target = await tx.user.findUnique({
+      where: { id },
+      select: { role: true, active: true, deletedAt: true, lastLoginAt: true, _count: { select: historyCount } },
+    });
+    if (!target || target.deletedAt) throw new HttpError(404, "Staff member not found");
+    assertMayManage(actor, target.role);
+    if (target.role === "OWNER" && target.active) {
+      const owners = await tx.$queryRaw<{ id: number }[]>`
+        SELECT "id" FROM "User" WHERE "role" = 'OWNER' AND "active" = true FOR UPDATE`;
+      if (!owners.some((o) => o.id !== id)) throw new HttpError(400, "The last active owner cannot be deleted");
+    }
+    if (hasFullAccess(target.role) && target.active) await assertFullAccessRemains(tx, id);
+    if (target.role === "DEVELOPER" && target.active) await assertDeveloperRemains(tx, id);
+
+    const hasHistory =
+      target.lastLoginAt !== null || Object.values(target._count).some((n) => n > 0) || (await posHistory(tx, id));
+    if (!hasHistory) {
+      await tx.user.delete({ where: { id } });
+      return "removed";
+    }
+    await tx.staffLocation.deleteMany({ where: { userId: id } });
+    await tx.user.update({
+      where: { id },
+      data: {
+        active: false,
+        deletedAt: new Date(),
+        username: `deleted-${id}-${Date.now()}`,
+        email: null,
+        passwordHash: await argon2.hash(randomBytes(32).toString("hex")),
+        attendancePinHash: null,
+        canSendOtp: false,
+        tokenVersion: { increment: 1 },
+      },
+    });
+    await forgetAllDevices(id, tx);
+    return "closed";
+  });
 }

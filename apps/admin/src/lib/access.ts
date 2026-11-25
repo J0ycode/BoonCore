@@ -1,7 +1,7 @@
 import type { StaffUser } from './api.ts'
 
 /** Parts of the website admin. The API enforces the same rules; this only decides what to show. */
-export type Area = 'dashboard' | 'orders' | 'products' | 'otp' | 'settings' | 'content' | 'developer'
+export type Area = 'dashboard' | 'orders' | 'products' | 'otp' | 'settings' | 'content' | 'marketing' | 'developer'
 
 /** Landing page of each area, in menu order. */
 const areaHome: [Area, string][] = [
@@ -11,6 +11,7 @@ const areaHome: [Area, string][] = [
   ['otp', '/otp-requests'],
   ['settings', '/settings'],
   ['content', '/content/banners'],
+  ['marketing', '/marketing'],
   ['developer', '/developer'],
 ]
 

@@ -29,6 +29,7 @@ import { catalogRouter } from "./modules/catalog/routes.js";
 import { publicSettingsRouter } from "./modules/credentials/routes.js";
 import { adminCmsRouter, cmsRouter } from "./modules/cms/routes.js";
 import { adminCouponsRouter } from "./modules/coupons/routes.js";
+import { adminMarketingRouter } from "./modules/marketing/routes.js";
 import { metricsMiddleware } from "./modules/dev/metrics.js";
 import { rumRouter } from "./modules/dev/rum.js";
 import { adminDevRouter } from "./modules/dev/routes.js";
@@ -50,6 +51,7 @@ import { systemRouter } from "./modules/jobs/routes.js";
 import { storesRouter } from "./modules/stores/routes.js";
 import { stockImportsRouter } from "./modules/stock-imports/routes.js";
 import { storeProductsRouter } from "./modules/store-products/routes.js";
+import { widgetRouter } from "./modules/widget/routes.js";
 
 export function createApp() {
   const app = express();
@@ -114,6 +116,8 @@ export function createApp() {
     res.json({ version: currentVersion(), commit: currentSha()?.slice(0, 7) ?? null });
   });
 
+  // Home-screen widgets: their own key (header or ?key=), never a staff session.
+  app.use("/api/widget", widgetRouter);
   app.use("/api/settings", publicSettingsRouter);
   app.use("/api/stores", storesRouter);
   app.use("/api", catalogRouter);
@@ -137,6 +141,7 @@ export function createApp() {
   app.use("/api/admin/settings", requireStaff, requireRole(...access.full), adminSettingsRouter);
   app.use("/api/admin/cms", requireStaff, requireRole(...access.full), adminCmsRouter);
   app.use("/api/admin/coupons", requireStaff, requireRole(...access.full), adminCouponsRouter);
+  app.use("/api/admin/marketing", requireStaff, requireRole(...access.full), adminMarketingRouter);
   app.use("/api/cms", cmsRouter);
   app.use("/api/admin/dashboard", requireStaff, requireRole(...access.full), adminDashboardRouter);
   app.use("/api/admin/ops", requireStaff, requireRole(...access.full), opsRouter);

@@ -36,6 +36,7 @@ const securityNav: ShellNavItem[] = [
   { to: '/settings/daily-email', label: 'Daily email', icon: 'bell' },
   { to: '/settings/backups', label: 'Backups', icon: 'download' },
   { to: '/settings/uptime', label: 'Uptime', icon: 'check' },
+  { to: '/settings/widgets', label: 'Widget keys', icon: 'key' },
   { to: '/settings/audit', label: 'Audit log', icon: 'history' },
 ]
 

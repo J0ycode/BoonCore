@@ -9,6 +9,7 @@ import { HttpError } from "../../middleware/error.js";
 import { assertCurrentPassword } from "../credentials/reauth.js";
 import { auditRouter, serviceSettingsRouter, vaultRouter } from "../credentials/routes.js";
 import { getReceipt } from "../pos/service.js";
+import { widgetKeysRouter } from "../widget/routes.js";
 import { listBills } from "./bills.js";
 import { cashReport, cashReportQuery } from "./cashReport.js";
 import { toCsv } from "./csv.js";
@@ -33,12 +34,13 @@ import {
   rangeQuery,
   reportLimitQuery,
   staffCreateBody,
+  staffDeleteBody,
   staffPerformanceQuery,
   staffUpdateBody,
   stockQuery,
   tagsBody,
 } from "./schema.js";
-import { createStaff, getStaff, listStaff, resetPassword, signOutStaff, updateStaff } from "./staff.js";
+import { createStaff, deleteStaff, getStaff, listStaff, resetPassword, signOutStaff, updateStaff } from "./staff.js";
 import { staffPerformance } from "./staffPerformance.js";
 
 /** Mounted at /api/admin/ops behind requireStaff and the full-access roles, DEVELOPER and OWNER (see app.ts). */
@@ -110,6 +112,20 @@ staff.post("/:id/sign-out", async (req, res) => {
   await audit(req, { action: "staff.sign-out", targetType: "User", targetId: id });
   if (id === req.staff!.id) setSession(res, "staff", id, version);
   res.status(204).end();
+});
+
+/** Delete is open to DEVELOPER and OWNER (this router's roles); deleteStaff applies the developer and owner rules. */
+opsRouter.delete("/staff/:id", async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const { confirm, reason, password } = staffDeleteBody.parse(req.body);
+  const target = await getStaff(id);
+  if (target.deletedAt || confirm.toLowerCase() !== target.name.trim().toLowerCase()) {
+    throw new HttpError(400, "Type the staff member's name exactly to confirm");
+  }
+  await assertCurrentPassword(req.staff!.id, password);
+  const result = await deleteStaff(req.staff!, id);
+  await audit(req, { action: "staff.delete", targetType: "User", targetId: id, fields: [`reason:${reason}`, `result:${result}`] });
+  res.json({ result });
 });
 
 opsRouter.use("/staff", adminOnly, staff);
@@ -205,6 +221,9 @@ opsRouter.put("/customers/:id/tags", async (req, res) => {
 });
 
 // ---- POS bills across every shop (owners and developers; shop roles use the till's own sales list)
+
+/** Home-screen widget keys: list, create (the key is shown once), revoke. */
+opsRouter.use("/widget-keys", widgetKeysRouter);
 
 opsRouter.get("/bills", async (req, res) => {
   res.json(await listBills(billsQuery.parse(req.query)));

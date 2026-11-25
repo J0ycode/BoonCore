@@ -53,7 +53,7 @@ async function cashiersIn(query: BillsQuery) {
  * credited on them, net sales, discounts staff gave (line discounts per unit x qty plus bill discounts) and the
  * Boon Credits used.
  */
-async function billTotals(where: Prisma.OrderWhereInput) {
+export async function billTotals(where: Prisma.OrderWhereInput) {
   const [orders, returns, lines] = await Promise.all([
     prisma.order.aggregate({ where, _count: { _all: true }, _sum: { total: true, discount: true, creditDiscount: true } }),
     prisma.posReturn.aggregate({ where: { order: where }, _sum: { refundAmount: true } }),

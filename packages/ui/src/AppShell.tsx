@@ -308,7 +308,10 @@ export function AppShell({ appName, navLabel, sections, tabs = [], badges, user,
   const hasTabs = tabs.length > 0
 
   return (
-    <div className="flex min-h-dvh" style={hasTabs ? ({ '--shell-tabbar': 'calc(var(--spacing-tabbar) + env(safe-area-inset-bottom))' } as CSSProperties) : undefined}>
+    // overflow-x-clip: one too-wide child (a long word, a table) must not widen a phone's layout viewport;
+    // the fixed tab bar sits at that viewport's bottom, so it would ride up the screen while scrolling.
+    // Clip, not hidden: no scroll container, so the sticky header and sidebar keep working.
+    <div className="flex min-h-dvh overflow-x-clip" style={hasTabs ? ({ '--shell-tabbar': 'calc(var(--spacing-tabbar) + env(safe-area-inset-bottom))' } as CSSProperties) : undefined}>
       <a href="#main" className="sr-only rounded-lg bg-surface px-3 py-2 font-medium shadow-pop focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50">
         Skip to content
       </a>

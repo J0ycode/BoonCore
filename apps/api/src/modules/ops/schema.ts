@@ -2,6 +2,7 @@ import { z } from "zod";
 import { indianPhone, personName } from "../../lib/validators.js";
 import { loginId } from "../admin/routes.js";
 import { currentPassword } from "../credentials/reauth.js";
+import { deleteBody } from "../deletes/schema.js";
 
 /** TEST: a test login that picks a role at sign-in and works only in the test copy (lib/testSandbox.ts). */
 export const STAFF_ROLES = ["DEVELOPER", "OWNER", "STORE_STAFF", "STAFF", "TEST"] as const;
@@ -43,6 +44,9 @@ export const staffUpdateBody = z
   .partial();
 
 export const passwordResetBody = z.object({ password, currentPassword });
+
+/** Deleting staff, like every delete: reason and password, and the typed name must match the account's name (case and outer spaces ignored). */
+export const staffDeleteBody = deleteBody.pick({ reason: true, password: true }).extend({ confirm: z.string().trim().min(1).max(120) });
 
 export const customerListQuery = z.object({
   q: z.string().trim().max(80).optional(),

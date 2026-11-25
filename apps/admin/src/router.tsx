@@ -30,6 +30,18 @@ export const router = createBrowserRouter([
           { path: 'coupons/:id', element: <P.couponEdit /> },
         ],
       },
+      {
+        element: guard('marketing'),
+        children: [
+          { path: 'marketing', element: <P.marketing /> },
+          { path: 'marketing/ideas', element: <P.marketingIdeas /> },
+          { path: 'marketing/campaigns/new', element: <P.marketingCampaignEdit /> },
+          { path: 'marketing/campaigns/:id', element: <P.marketingCampaign /> },
+          { path: 'marketing/campaigns/:id/edit', element: <P.marketingCampaignEdit /> },
+          { path: 'marketing/items/new', element: <P.marketingItemEdit /> },
+          { path: 'marketing/items/:id', element: <P.marketingItemEdit /> },
+        ],
+      },
       { element: guard('settings'), children: [{ path: 'settings', element: <P.settings /> }] },
       { element: guard('otp'), children: [{ path: 'otp-requests', element: <P.otp /> }] },
       {

@@ -12,7 +12,7 @@ const upload = multer({
 }).single("image");
 
 /** Runs multer and turns its errors into 4xx responses with a readable message. */
-const receiveImage: RequestHandler = (req, res, next) => {
+export const receiveImage: RequestHandler = (req, res, next) => {
   upload(req, res, keepDbContext((err: unknown) => {
     if (lostTestContext(res.locals)) return next(new HttpError(500, "Test mode was lost during the upload. Nothing was saved."));
     if (!err) return next();

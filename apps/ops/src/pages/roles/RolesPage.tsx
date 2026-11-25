@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { errorMessage } from '../../components/shared.tsx'
-import { Badge, Banner, Button, Card, Checkbox, Dialog, EmptyState, ErrorState, Field, FieldGroup, Input, LoadingState, Page, ResponsiveTable, Select, Toolbar, type BadgeTone } from '@boon/ui'
+import { Badge, Banner, Button, Card, Checkbox, DeleteDialog, Dialog, EmptyState, ErrorState, Field, FieldGroup, Input, LoadingState, Page, ResponsiveTable, Select, Toolbar, type BadgeTone } from '@boon/ui'
 import { ApiError, fetchMe, meQueryKey, request, type StaffRole } from '../../lib/api.ts'
 import { signOutStaff } from '../../lib/credentials.ts'
-import { createStaff, fetchLocations, fetchStaff, locationsQueryKey, roleLabel, STAFF_ROLES, staffQueryKey, updateStaff, type Staff } from '../../lib/ops.ts'
+import { createStaff, deleteStaff, fetchLocations, fetchStaff, locationsQueryKey, roleLabel, STAFF_ROLES, staffQueryKey, updateStaff, type Staff } from '../../lib/ops.ts'
 import { diffRoleForm, emptyRoleForm, generatePassword, hasPinRole, roleFormFrom, type RoleFormValues } from '../../lib/roles.ts'
 
 const dateTime = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })
@@ -18,6 +18,8 @@ export function RolesPage() {
   const [editing, setEditing] = useState<number | 'new' | null>(null)
   const [search, setSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState<StaffRole | ''>('')
+  const [showDeleted, setShowDeleted] = useState(false)
+  const [deleting, setDeleting] = useState<Staff | null>(null)
   const [resetOpen, setResetOpen] = useState(false)
 
   // The route guard only renders this page for a signed-in DEVELOPER.
@@ -27,6 +29,7 @@ export function RolesPage() {
   const q = search.trim().toLowerCase()
   const rows = (staff.data ?? []).filter(
     (s) =>
+      showDeleted === (s.deletedAt !== null) &&
       (!roleFilter || s.role === roleFilter) &&
       (!q || s.name.toLowerCase().includes(q) || s.username.includes(q) || (s.email ?? '').includes(q)),
   )
@@ -44,25 +47,37 @@ export function RolesPage() {
           <RoleForm key={editing} staff={selected} isSelf={selected?.id === me.id} onDone={() => setEditing(null)} />
         )}
       </Dialog>
+      <StaffDeleteDialog staff={deleting} onClose={() => setDeleting(null)} />
       <Toolbar
         search={search}
         onSearch={setSearch}
         searchLabel="Search users"
         searchPlaceholder="Name, login ID or email"
-        activeFilters={roleFilter ? 1 : 0}
-        onClearFilters={() => setRoleFilter('')}
+        activeFilters={(roleFilter ? 1 : 0) + (showDeleted ? 1 : 0)}
+        onClearFilters={() => {
+          setRoleFilter('')
+          setShowDeleted(false)
+        }}
         filters={
-          <Field label="Role">
-            <Select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value as StaffRole | '')}>
-              <option value="">All roles</option>
-              {STAFF_ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
-            </Select>
-          </Field>
+          <>
+            <Field label="Show">
+              <Select value={showDeleted ? 'deleted' : ''} onChange={(e) => setShowDeleted(e.target.value === 'deleted')}>
+                <option value="">Current users</option>
+                <option value="deleted">Deleted users</option>
+              </Select>
+            </Field>
+            <Field label="Role">
+              <Select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value as StaffRole | '')}>
+                <option value="">All roles</option>
+                {STAFF_ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+              </Select>
+            </Field>
+          </>
         }
       />
       <Card flush>
         {staff.data && rows.length === 0 ? (
-          <EmptyState heading={staff.data.length === 0 ? 'No users yet' : 'No users match'} />
+          <EmptyState heading={staff.data.length === 0 ? 'No users yet' : showDeleted ? 'No deleted users match' : 'No users match'} />
         ) : (
           <ResponsiveTable
             label="Users"
@@ -73,10 +88,10 @@ export function RolesPage() {
             onRetry={() => staff.refetch()}
             columns={[
               { id: 'name', header: 'Name', cell: (s) => <span className="font-medium">{s.name}{s.id === me.id && <span className="font-normal text-ink/60"> (you)</span>}</span> },
-              { id: 'login', header: 'Login ID', cell: (s) => s.username },
+              { id: 'login', header: 'Login ID', cell: (s) => (s.deletedAt ? <span className="text-ink/50">Freed</span> : s.username) },
               { id: 'role', header: 'Role', cell: (s) => <Badge tone={ROLE_TONES[s.role]}>{roleLabel(s.role)}</Badge> },
               { id: 'shops', header: 'Shops', cell: (s) => s.locations.map((l) => l.name).join(', ') || <span className="text-ink/50">None</span> },
-              { id: 'status', header: 'Status', cell: (s) => (s.active ? <Badge tone="success">Active</Badge> : <Badge tone="critical">Inactive</Badge>) },
+              { id: 'status', header: 'Status', cell: (s) => (s.deletedAt ? <Badge tone="critical">Deleted</Badge> : s.active ? <Badge tone="success">Active</Badge> : <Badge tone="critical">Inactive</Badge>) },
               {
                 id: 'login-at',
                 header: 'Last login',
@@ -99,23 +114,58 @@ export function RolesPage() {
               primary: (s) => <>{s.name}{s.id === me.id && <span className="font-normal text-ink/60"> (you)</span>}</>,
               secondary: (s) =>
                 [
-                  s.username,
+                  s.deletedAt ? `Deleted ${dateTime.format(new Date(s.deletedAt))}` : s.username,
                   s.locations.map((l) => l.name).join(', ') || 'No shops',
                   s.lastLoginAt ? `Last login ${dateTime.format(new Date(s.lastLoginAt))} ${appLabel(s.lastLoginApp)}`.trim() : 'Never logged in',
                 ].join(' · '),
               trailing: (s) => (
                 <>
                   <Badge tone={ROLE_TONES[s.role]}>{roleLabel(s.role)}</Badge>
-                  {!s.active && <Badge tone="critical">Inactive</Badge>}
+                  {!s.active && <Badge tone="critical">{s.deletedAt ? 'Deleted' : 'Inactive'}</Badge>}
                 </>
               ),
             }}
-            rowActionsLabel="Edit"
-            rowActions={(s) => <Button variant="plain" onClick={() => setEditing(s.id)} aria-label={`Edit ${s.name}`}>Edit</Button>}
+            rowActionsLabel="Actions"
+            rowActions={(s) =>
+              s.deletedAt ? null : (
+                <>
+                  <Button variant="plain" onClick={() => setEditing(s.id)} aria-label={`Edit ${s.name}`}>Edit</Button>
+                  {s.id !== me.id && (
+                    <Button variant="plain" onClick={() => setDeleting(s)} aria-label={`Delete ${s.name}`}>Delete</Button>
+                  )}
+                </>
+              )
+            }
           />
         )}
       </Card>
     </Page>
+  )
+}
+
+/** Type-the-name confirmation. The API decides between removing the account and closing it (see deleteStaff). */
+function StaffDeleteDialog({ staff, onClose }: { staff: Staff | null; onClose: () => void }) {
+  const queryClient = useQueryClient()
+  if (staff === null) return null
+  return (
+    <DeleteDialog
+      open
+      onClose={onClose}
+      title={`Delete ${staff.name}`}
+      confirmText={staff.name}
+      consequences={
+        <>
+          <p>{staff.name} is signed out everywhere and can never log in again. Their shops, PIN and notification devices are removed, and their login ID and email can be given to someone else.</p>
+          <p>If they ever logged in or appear on bills, reports, attendance or other records, their name stays on those records and they move to Deleted users. An account with no history is removed completely.</p>
+        </>
+      }
+      actionLabel="Delete user"
+      onConfirm={async (v) => {
+        await deleteStaff(staff.id, { confirm: v.confirm, reason: v.reason, password: v.password })
+        await queryClient.invalidateQueries({ queryKey: staffQueryKey })
+        onClose()
+      }}
+    />
   )
 }
 

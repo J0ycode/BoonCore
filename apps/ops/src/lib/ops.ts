@@ -20,6 +20,8 @@ export type Staff = {
   email: string | null
   role: StaffRole
   active: boolean
+  /** Set once the account is deleted: login is closed for good and the name stays on old records. */
+  deletedAt: string | null
   createdAt: string
   lastLoginAt: string | null
   /** App the last login came from: shop, admin, store, pos, ops or other. */
@@ -41,6 +43,10 @@ export const createStaff = async (input: StaffChanges & { currentPassword: strin
   (await request<{ staff: Staff }>('POST', '/ops/staff', input)).staff
 export const updateStaff = async (id: number, input: StaffChanges & { currentPassword?: string }) =>
   (await request<{ staff: Staff }>('PATCH', `/ops/staff/${id}`, input)).staff
+
+/** "removed": the account had no history and is gone. "closed": kept as a deleted account so old records keep the name. */
+export const deleteStaff = async (id: number, input: { confirm: string; reason: string; password: string }) =>
+  (await request<{ result: 'removed' | 'closed' }>('DELETE', `/ops/staff/${id}`, input)).result
 
 export type Channel = 'ONLINE' | 'POS'
 export const channelLabel = (c: Channel) => (c === 'POS' ? 'Shop (POS)' : 'Website')

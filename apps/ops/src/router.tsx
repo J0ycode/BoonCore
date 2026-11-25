@@ -30,6 +30,7 @@ export const router = createBrowserRouter([
       { path: 'settings/daily-email', element: <P.DailyEmailPage /> },
       { path: 'settings/backups', element: <P.BackupsPage /> },
       { path: 'settings/uptime', element: <P.UptimePage /> },
+      { path: 'settings/widgets', element: <P.WidgetKeysPage /> },
       {
         // Roles, settings & security and the developer dashboard are DEVELOPER only (the API enforces the same).
         element: <RequireAccess allowed={isDeveloper} />,

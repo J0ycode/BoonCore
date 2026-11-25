@@ -180,7 +180,13 @@ type Banner = Awaited<ReturnType<typeof publicHome>>["banners"][number];
 
 /** Preloads for the first hero slide, mirroring BannerCarousel's <picture>: a phone image below 768px when one is set. */
 function heroPreloads(banner: Banner | undefined): PreloadImage[] {
-  if (!banner) return [];
+  // No CMS banners: the shop shows its built-in hero, whose first photo ships in apps/shop/public/banners.
+  if (!banner) {
+    return [
+      { href: "/banners/baby-800.webp", media: "(max-width: 767px)" },
+      { href: "/banners/baby-1280.webp", srcset: "/banners/baby-1280.webp 1280w, /banners/baby-1920.webp 1920w", media: "(min-width: 768px)" },
+    ];
+  }
   const desktop = { href: banner.imageUrl, srcset: srcsetOf(banner.imageInfo?.variants) ?? undefined };
   if (!banner.mobileImageUrl) return [desktop];
   return [

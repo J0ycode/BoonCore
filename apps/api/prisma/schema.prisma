@@ -220,6 +220,8 @@ model User {
   canSendOtp            Boolean             @default(false)
   /// Inactive staff cannot log in; deactivating also bumps tokenVersion.
   active                Boolean             @default(true)
+  /// Set when the account is deleted but has history: login ID and email are freed and it can never be reactivated.
+  deletedAt             DateTime?
   createdAt             DateTime            @default(now())
   lastLoginAt           DateTime?
   /// App the last login came from (shop, admin, store, pos, ops or other). A reporting label from request headers.
@@ -259,6 +261,7 @@ model User {
   refundTasksDone       RefundTask[]        @relation("RefundTaskDoneBy")
   stockImports          StockImport[]
   savedLabelBatches     SavedLabelBatch[]
+  widgetTokensCreated   WidgetToken[]
   /// argon2 hash of the 4-6 digit attendance kiosk PIN. Set by a DEVELOPER on the Roles page; never returned.
   attendancePinHash     String?
 }
@@ -1927,4 +1930,105 @@ model SavedLabelBatch {
   expiresAt     DateTime
 
   @@index([expiresAt])
+}
+
+/// Marketing workspace (admin "Marketing"): campaigns, their plans, scripts, captions and images. Staff-only, never public.
+enum MarketingCampaignStatus {
+  PLANNING
+  ACTIVE
+  DONE
+}
+
+enum MarketingItemType {
+  PLAN
+  VIDEO_SCRIPT
+  POST
+  WHATSAPP
+  GOOGLE_POST
+  IDEA
+}
+
+enum MarketingChannel {
+  INSTAGRAM
+  FACEBOOK
+  WHATSAPP
+  GOOGLE
+  WEBSITE
+  IN_STORE
+  ALL
+}
+
+enum MarketingItemStatus {
+  DRAFT
+  READY
+  POSTED
+}
+
+model MarketingCampaign {
+  id        Int                     @id @default(autoincrement())
+  name      String
+  startDate DateTime                @db.Date
+  endDate   DateTime                @db.Date
+  goal      String?
+  /// Markdown.
+  notes     String?
+  status    MarketingCampaignStatus @default(PLANNING)
+  createdAt DateTime                @default(now())
+  updatedAt DateTime                @updatedAt
+  items     MarketingItem[]
+
+  @@index([startDate])
+}
+
+model MarketingItem {
+  id           Int                 @id @default(autoincrement())
+  campaignId   Int?
+  campaign     MarketingCampaign?  @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  type         MarketingItemType
+  title        String
+  /// Where it goes; a post for Instagram and Facebook lists both.
+  channels     MarketingChannel[]
+  /// IST calendar day it is planned for.
+  scheduledFor DateTime?           @db.Date
+  /// Markdown, English.
+  body         String              @default("")
+  /// Markdown, Malayalam.
+  bodyMl       String?
+  hashtags     String?
+  status       MarketingItemStatus @default(DRAFT)
+  postedAt     DateTime?
+  /// MarketingAsset ids, in display order.
+  assetIds     Int[]               @default([])
+  createdById  Int?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  @@index([campaignId, scheduledFor])
+  @@index([scheduledFor])
+}
+
+/// An image in the marketing library, stored by the same upload pipeline as banners and products.
+model MarketingAsset {
+  id          Int      @id @default(autoincrement())
+  url         String   @unique
+  /// Original file name, used for the download.
+  fileName    String
+  width       Int
+  height      Int
+  createdById Int?
+  createdAt   DateTime @default(now())
+}
+
+/// A home-screen widget key (Scriptable on iPhone, KWGT on Android). It reads today's sales totals only.
+/// Only the sha256 of the random key is stored; the key itself is shown once when it is created.
+model WidgetToken {
+  id          Int       @id @default(autoincrement())
+  name        String
+  tokenHash   String    @unique
+  createdById Int?
+  createdBy   User?     @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+  /// Updated at most once a minute by the widget endpoint.
+  lastUsedAt  DateTime?
+  revokedAt   DateTime?
 }
