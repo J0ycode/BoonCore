@@ -20,8 +20,16 @@ export function newWidgetToken() {
 /** The active key matching `token`, or null. lastUsedAt is refreshed (throttled) on success. */
 export async function findWidgetToken(token: string) {
   const tokenHash = hashWidgetToken(token);
-  const row = await prisma.widgetToken.findUnique({ where: { tokenHash } });
+  const row = await prisma.widgetToken.findUnique({
+    where: { tokenHash },
+    include: { createdBy: { select: { role: true, active: true, deletedAt: true } } },
+  });
   if (!row || row.revokedAt) return null;
+  // A key only works while its creator is still an active, undeleted OWNER or DEVELOPER.
+  const creator = row.createdBy;
+  if (!creator || !creator.active || creator.deletedAt || (creator.role !== "OWNER" && creator.role !== "DEVELOPER")) {
+    return null;
+  }
   if (!timingSafeEqual(Buffer.from(row.tokenHash, "hex"), Buffer.from(tokenHash, "hex"))) return null;
   const now = new Date();
   if (!row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() >= LAST_USED_EVERY_MS) {

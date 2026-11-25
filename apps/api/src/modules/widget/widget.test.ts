@@ -70,6 +70,27 @@ describe("widget today-sales", () => {
     expect(log).not.toBeNull();
   });
 
+  it("rejects a key once its creator is deactivated, demoted or deleted", async () => {
+    const passwordHash = await argon2.hash(password);
+    const changes = [{ active: false }, { role: "STAFF" as const }, { deletedAt: new Date() }];
+    for (const [i, data] of changes.entries()) {
+      const username = `widget-creator-${i}`;
+      await prisma.user.create({ data: { username, name: `Widget creator ${i}`, role: "OWNER", passwordHash } });
+      const agent = await login(username);
+      const res = await agent.post("/api/admin/ops/widget-keys").send({ name: `widget-creator-${i}` }).expect(201);
+      const token = res.body.token as string;
+      await request(app).get(URL).set("Authorization", `Bearer ${token}`).expect(200);
+      await prisma.user.update({ where: { username }, data });
+      await request(app).get(URL).set("Authorization", `Bearer ${token}`).expect(401);
+    }
+  });
+
+  it("rejects a key whose creator is gone", async () => {
+    const { id, token } = await createKey("widget-orphan");
+    await prisma.widgetToken.update({ where: { id }, data: { createdById: null } });
+    await request(app).get(URL).set("Authorization", `Bearer ${token}`).expect(401);
+  });
+
   it("returns only the totals shape, by header or ?key=", async () => {
     const { id, token } = await createKey("widget-valid");
     const res = await request(app).get(URL).set("Authorization", `Bearer ${token}`).expect(200);

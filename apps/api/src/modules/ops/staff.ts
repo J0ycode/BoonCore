@@ -294,6 +294,8 @@ export async function deleteStaff(actor: Actor, id: number): Promise<"removed" |
 
     const hasHistory =
       target.lastLoginAt !== null || Object.values(target._count).some((n) => n > 0) || (await posHistory(tx, id));
+    // Widget keys this user created stop working with them (the FK is SET NULL on hard delete, so revoke first).
+    await tx.widgetToken.updateMany({ where: { createdById: id, revokedAt: null }, data: { revokedAt: new Date() } });
     if (!hasHistory) {
       await tx.user.delete({ where: { id } });
       return "removed";

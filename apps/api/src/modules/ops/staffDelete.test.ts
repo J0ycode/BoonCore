@@ -7,6 +7,7 @@ import { prisma } from "../../lib/prisma.js";
 import { cleanupTestCustomers, testPhone } from "../../test/helpers.js";
 import { loginIpLimiter } from "../admin/routes.js";
 import { reauthLimiter } from "../credentials/reauth.js";
+import { newWidgetToken } from "../widget/service.js";
 
 const app = createApp();
 const GROUP = 12;
@@ -18,6 +19,7 @@ async function cleanup() {
   await cleanupTestCustomers(GROUP);
   const ids = (await prisma.user.findMany({ where: { name: { startsWith: NAME } }, select: { id: true } })).map((u) => u.id);
   await prisma.auditLog.deleteMany({ where: { actorId: { in: ids } } });
+  await prisma.widgetToken.deleteMany({ where: { name: { startsWith: NAME } } });
   await prisma.user.deleteMany({ where: { id: { in: ids } } });
   await prisma.location.deleteMany({ where: { code: "SDEL-A" } });
 }
@@ -55,6 +57,23 @@ beforeAll(async () => {
 afterAll(cleanup);
 
 describe("deleting staff", () => {
+  it("revokes the widget keys the deleted user created, on both delete paths", async () => {
+    const widget = (token: string) => request(app).get("/api/widget/today-sales").set("Authorization", `Bearer ${token}`);
+    for (const [key, lastLoginAt, result] of [
+      ["wfresh", null, "removed"],
+      ["wused", new Date(), "closed"],
+    ] as const) {
+      const id = await make(key, "OWNER", lastLoginAt);
+      const { token, tokenHash } = newWidgetToken();
+      await prisma.widgetToken.create({ data: { name: `${NAME}${key}`, tokenHash, createdById: id } });
+      await widget(token).expect(200);
+      await del(owner, id, `SDEL ${key.toUpperCase()} `).expect(200, { result });
+      await widget(token).expect(401);
+      const row = await prisma.widgetToken.findUnique({ where: { tokenHash } });
+      expect(row?.revokedAt).not.toBeNull();
+    }
+  });
+
   it("removes an account with no history", async () => {
     const id = await make("fresh", "STAFF");
     await del(owner, id, "SDEL FRESH ").expect(200, { result: "removed" });
