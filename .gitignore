@@ -9,3 +9,12 @@ apps/api/uploads/
 # Owner product lists: never commit
 /bb products.xlsx
 /boonstock.xlsx
+
+# Android widget signing: keystores and their passwords never go in the repo
+*.jks
+*.keystore
+keystore.properties
+widgets/android/.gradle/
+widgets/android/build/
+widgets/android/app/build/
+widgets/android/local.properties

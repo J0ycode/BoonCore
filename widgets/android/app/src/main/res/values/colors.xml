@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Same tokens as widgets/scriptable/boonbaby-sales.js (brand colours from apps/shop/src/index.css). -->
+<resources>
+    <color name="bb_bg_top">#FFF8F1</color>
+    <color name="bb_bg_bottom">#FFFFFF</color>
+    <color name="bb_text">#16152B</color>
+    <color name="bb_muted">#6E6C80</color>
+    <color name="bb_faint">#B9B7C6</color>
+    <color name="bb_error">#B42318</color>
+    <color name="bb_line">#E4E2EC</color>
+    <color name="bb_sky">#00AEEF</color>
+    <color name="bb_berry">#E6197E</color>
+    <color name="bb_tangerine">#F26522</color>
+    <color name="bb_green">#8CC63F</color>
+    <color name="bb_icon_bg">#FFF8F1</color>
+</resources>

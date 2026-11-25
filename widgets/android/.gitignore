@@ -1,0 +1,9 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+# Signing: the keystore and its passwords never go in the repo.
+keystore.properties
+*.jks
+*.keystore

@@ -33,7 +33,7 @@ What changed in the branded version:
 
 1. Open ops > Settings & security > Widget keys. Only the owner and developer see this page.
 2. Type a name such as "Owner's iPhone" and tap "Create widget key".
-3. Copy the key (iPhone) or the widget URL (Android). They are shown only once.
+3. Copy the key (Android app or iPhone) or the widget URL (KWGT). They are shown only once.
 
 ## 2a. iPhone (Scriptable)
 
@@ -52,15 +52,27 @@ Other settings at the top of the script:
 - `THEME`: `"auto"` follows the phone's light/dark mode; `"light"` or `"dark"` forces one look.
 - `SHOW_WEBSITE`: `false` hides the website row. The total still includes website sales.
 
-## 2b. Android (KWGT)
+## 2b. Android: Boon Baby Sales app (recommended)
 
-Follow `kwgt/README.md`. It uses the widget URL from step 1.
+Easier than KWGT, and the key never goes in a link. Details and build steps: `android/README.md`.
+
+1. On the phone, open ops > Settings & security > Widget keys > "Download the Android app" and open the
+   downloaded file. If Android asks, allow installing apps from this source (browser or Files app).
+2. Open Boon Baby Sales, paste the key from step 1 (or tap "Open in Android app" when the key is shown),
+   tap Test, then Save. Pick Auto, Light or Dark, and whether to show the website row.
+3. Long-press the home screen > Widgets > Boon Baby Sales. Resize it to about 4x4 for the large view with
+   sales, returns and the comparison with yesterday.
+4. It refreshes every 15 minutes; tap the refresh icon to update now. Tap the widget to open ops.
+
+## 2c. Android (KWGT, older setup)
+
+Still works. Follow `kwgt/README.md`. It uses the widget URL from step 1.
 
 ## Security
 
 - A key can only read the day's totals. It cannot sign in to ops or change anything.
 - Lost or sold a phone? Revoke its key in ops > Widget keys. It stops working at once.
-- The Android URL contains the key. Treat it like a password: do not share it or screenshot it.
+- The KWGT URL contains the key. Treat it like a password: do not share it or screenshot it.
 - The iPhone script sends the key in the `Authorization` header, never in the link. Our server deletes
   `?key=` from its access logs, but Cloudflare (in front of the server) can still see the full link.
 - Each key is limited to 60 requests a minute. "Last used" on the Widget keys page shows if a key is

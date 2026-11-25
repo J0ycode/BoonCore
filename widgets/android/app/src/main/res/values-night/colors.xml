@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bb_bg_top">#252447</color>
+    <color name="bb_bg_bottom">#16152B</color>
+    <color name="bb_text">#FFFFFF</color>
+    <color name="bb_muted">#A9A8C2</color>
+    <color name="bb_faint">#5C5B7A</color>
+    <color name="bb_error">#F97066</color>
+    <color name="bb_line">#3A395C</color>
+</resources>

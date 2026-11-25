@@ -4,6 +4,11 @@ What changed in each release, in plain words. Shown on the ops Releases page.
 deploy/push.sh refuses to deploy a version that has no section here.
 Each section starts with "## V<version> — <date>" and holds "### New", "### Improved" or "### Fixed" groups of "- " bullets.
 
+## V1.3 — 2026-11-25
+
+### New
+- Boon Baby Sales app for Android: a home-screen widget with today's sales per shop, no other apps needed. Download it from ops → Settings → Widgets, then tap "Open in Android app" to fill in the key.
+
 ## V1.2 — 2026-11-25
 
 ### Improved

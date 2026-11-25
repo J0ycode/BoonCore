@@ -63,7 +63,7 @@ export function appPwa(o: AppPwaOptions) {
       ...(!shop && { importScripts: ['/sw-push.js'] }),
       ...(shop
         ? { navigateFallback: null }
-        : { navigateFallback: '/index.html', navigateFallbackDenylist: [/^\/api\//, /^\/uploads\//] }),
+        : { navigateFallback: '/index.html', navigateFallbackDenylist: [/^\/api\//, /^\/uploads\//, /^\/downloads\//] }),
       runtimeCaching: [
         ...(shop
           ? [

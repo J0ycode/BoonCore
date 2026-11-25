@@ -132,6 +132,10 @@ www.{$SHOP_DOMAIN} {
 	header X-Frame-Options DENY
 	header Content-Security-Policy "frame-ancestors 'none'"
 	root * /srv/ops
+	# The Android widget app (widgets/android). Phones only offer to install it with the APK MIME type.
+	@apk path /downloads/*.apk
+	header @apk Content-Type "application/vnd.android.package-archive"
+	header @apk Cache-Control "no-cache"
 	import pwa
 	import spa
 }

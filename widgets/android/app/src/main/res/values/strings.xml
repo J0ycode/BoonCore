@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Boon Baby Sales</string>
+    <string name="widget_label">Boon Baby sales</string>
+    <string name="widget_description">Today\'s sales per shop, the website and the total.</string>
+    <string name="setup_intro">Shows today\'s sales per shop on your home screen. Create a widget key in ops (Settings &amp; security &gt; Widget keys) and paste it here.</string>
+    <string name="key_label">Widget key</string>
+    <string name="key_hint">bbw_…</string>
+    <string name="theme_label">Look</string>
+    <string name="theme_auto">Auto</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="show_website">Show website row</string>
+    <string name="show_website_help">The total always includes website sales.</string>
+    <string name="test">Test</string>
+    <string name="save">Save</string>
+    <string name="add_widget">Add widget to home screen</string>
+    <string name="add_widget_manual">Long-press your home screen, tap Widgets, find Boon Baby Sales and drag it onto the screen.</string>
+    <string name="footnote">The key can only read the day\'s sales totals. It is stored encrypted on this phone. Lost the phone? Revoke the key in ops.</string>
+    <string name="refresh">Refresh</string>
+</resources>
