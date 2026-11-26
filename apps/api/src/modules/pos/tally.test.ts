@@ -42,6 +42,7 @@ async function cleanup() {
     await prisma.posDayClose.deleteMany({ where: { locationId: shop.id } });
     await prisma.posDayOpen.deleteMany({ where: { locationId: shop.id } });
     await prisma.posCashEntry.deleteMany({ where: { locationId: shop.id } });
+    await prisma.posReturn.deleteMany({ where: { locationId: shop.id } });
     await prisma.order.deleteMany({ where: { id: { in: orders.map((o) => o.orderId) } } });
   }
   await prisma.stockMovement.deleteMany({ where: { variant: { product: { slug: SLUG } } } });
@@ -192,5 +193,34 @@ describe("pos day tally", () => {
     expect((await agent.post(`/api/admin/pos/cash/${entry.id}/void`).send({ reason: "too late" })).status).toBe(409);
     const past = await agent.get("/api/admin/pos/day").query({ locationId: shopId, day: shift(-1) }).expect(200);
     expect(past.body.closed.finalizedAt).not.toBeNull();
+  });
+});
+
+describe("pos day summary", () => {
+  it("nets sold bills minus refunds and counts sale bills only, leaving out a cancelled bill", async () => {
+    const day = shift(-3);
+    const [kept, returned, voided] = [await sell(), await sell(), await sell()];
+    for (const orderNo of [kept, returned, voided]) await moveSaleTo(orderNo, day);
+    await prisma.order.update({ where: { orderNo: voided }, data: { status: "CANCELLED", cancelledReason: "test void" } });
+    const order = await prisma.order.findUniqueOrThrow({ where: { orderNo: returned } });
+    const cashier = await prisma.user.findUniqueOrThrow({ where: { username } });
+    await prisma.posReturn.create({
+      data: {
+        number: `${SHOP_CODE}-R1`,
+        orderId: order.id,
+        locationId: shopId,
+        refundMethod: "CASH",
+        refundAmount: 4_000,
+        cashierId: cashier.id,
+        cashierName: cashier.name,
+        createdAt: noonOf(day),
+      },
+    });
+
+    const res = await agent.get("/api/admin/pos/day").query({ locationId: shopId, day }).expect(200);
+    expect(res.body.report).toMatchObject({ billCount: 2, netAfterReturns: 16_000, returnCount: 1, refunds: 4_000 });
+
+    const empty = await agent.get("/api/admin/pos/day").query({ locationId: shopId, day: shift(-4) }).expect(200);
+    expect(empty.body.report).toMatchObject({ billCount: 0, netAfterReturns: 0 });
   });
 });

@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { CASH_TYPE_LABELS } from '../../lib/cash.ts'
 import { useShop } from '../../components/Layout.tsx'
-import { Banner, Button, Card, ErrorState, LoadingState, Page, StickyActionBar } from '@boon/ui'
+import { Banner, Button, Card, ErrorState, LoadingState, Page, StatCard, StickyActionBar } from '@boon/ui'
 import { formatPaise, parseRupees } from '../../lib/format.ts'
 import { floatSourceText, OpeningFloat } from './OpeningFloat.tsx'
 import { errorMessage, fieldClass } from '../../lib/forms.ts'
@@ -22,6 +22,16 @@ import {
 } from '../../lib/pos.ts'
 
 type Totals = DayReport['report']
+
+/** Net sales after returns and the number of sale bills; stacks on narrow screens. */
+function DaySummary({ totals }: { totals: Totals }) {
+  return (
+    <section aria-label="Day summary" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <StatCard label="Net sales" value={formatPaise(totals.netAfterReturns)} hint="After returns and refunds" />
+      <StatCard label="Bills" value={totals.billCount.toLocaleString('en-IN')} hint="Sale bills, not return slips" />
+    </section>
+  )
+}
 
 /** Float, cash sales, refunds, cash in, expenses and withdrawals: the lines that add up to expected cash. */
 const expectedLines = (t: Totals): [string, string][] => [
@@ -352,6 +362,7 @@ export function DayClosePage() {
                 />
               </Card>
             )}
+            <DaySummary totals={data.report} />
             {isToday ? (
               <Card title="Count the drawer and save the tally">
                 <div className="mb-3 space-y-1 text-sm">

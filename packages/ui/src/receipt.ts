@@ -164,3 +164,13 @@ export function returnRows(r: ReceiptData['returns'][number], heading: string): 
 /** The heading of a return on the printed bill: its number, how it was settled, and whether anything came back damaged. */
 export const returnHeading = (r: ReceiptData['returns'][number]) =>
   `Return ${r.number} · ${r.exchangeAmount > 0 ? 'Exchange' : r.damaged ? DAMAGED_REFUND_LABEL : receiptMethodLabel(r.refundMethod)}${r.items.some((i) => i.condition === 'DAMAGED') ? ' · damaged' : ''}`
+
+/** Up to two uppercase letters from the first name, skipping spaces and punctuation ("k. anitha" gives "K"). */
+const firstNameLetters = (name: string | null) => {
+  const first = (name ?? '').split(/\s+/).find((word) => /\p{L}/u.test(word)) ?? ''
+  return (first.match(/\p{L}/gu) ?? []).slice(0, 2).join('').toUpperCase()
+}
+
+/** Initials for the "Billed:" line on the printed bill: biller then assistant, e.g. "ANRA", never full names. */
+export const billedInitials = (cashierName: string | null, assistedByName: string | null) =>
+  `${firstNameLetters(cashierName)}${firstNameLetters(assistedByName)}`

@@ -1,5 +1,5 @@
 import argon2 from "argon2";
-import { Prisma, type PaymentMethod, type StaffRole } from "../../generated/prisma/client.js";
+import { Prisma, type OrderStatus, type PaymentMethod, type StaffRole } from "../../generated/prisma/client.js";
 import { hasFullAccess } from "../../lib/access.js";
 import { istDateStart, istDayStart } from "../../lib/istTime.js";
 import { prisma } from "../../lib/prisma.js";
@@ -951,10 +951,13 @@ async function buildReport(tx: Tx, locationId: number, day: string) {
 export const countDenominations = (d: Denominations) =>
   (500 * d["500"] + 200 * d["200"] + 100 * d["100"] + 50 * d["50"] + 20 * d["20"] + 10 * d["10"]) * 100 + d.coins;
 
+/** Bills that count as sold (the same set the ops reports use); cancelled and expired bills are left out. */
+const SOLD_STATUSES: OrderStatus[] = ["PAID", "PACKED", "SHIPPED", "DELIVERED"];
+
 export async function dayReport(locationId: number, day = istYmd()) {
   const shop = await requireShop(prisma, locationId);
   if (day < istYmd()) await ensurePastDaysFinal(new Date(), locationId);
-  const [report, closeRow, opened, extra, cash] = await Promise.all([
+  const [report, closeRow, opened, extra, cash, sold] = await Promise.all([
     buildReport(prisma, locationId, day),
     prisma.posDayClose.findUnique({
       where: { locationId_day: { locationId, day } },
@@ -966,6 +969,11 @@ export async function dayReport(locationId: number, day = istYmd()) {
       _sum: { roundOff: true, exchangeCredit: true },
     }),
     dayCash(prisma, locationId, day),
+    prisma.order.aggregate({
+      where: { channel: "POS", posSale: { locationId }, createdAt: dayRange(day), status: { in: SOLD_STATUSES } },
+      _count: true,
+      _sum: { total: true },
+    }),
   ]);
   const openingFloat = opened?.openingFloat ?? 0;
   const { saves, ...closed } = closeRow ?? { saves: [] };
@@ -979,6 +987,10 @@ export async function dayReport(locationId: number, day = istYmd()) {
       openingFloat,
       ...cash.totals,
       expectedCash: expectedCashFor(openingFloat, report.cashInDrawer, cash.totals),
+      /** Sale bills of the day, cancelled ones left out; return slips are not bills. */
+      billCount: sold._count,
+      /** Sold bill totals minus every refund of the day (the exchanged part included: those goods came back). */
+      netAfterReturns: (sold._sum.total ?? 0) - report.refunds,
     },
     cashEntries: cash.entries,
     opened,

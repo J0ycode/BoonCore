@@ -94,6 +94,10 @@ export type DayTotals = {
   upiSales: number
   returnCount: number
   refunds: number
+  /** Sale bills of the day, cancelled ones left out; return slips are not counted. */
+  billCount: number
+  /** Sold bill totals minus the day's refunds. */
+  netAfterReturns: number
   cashRefunds: number
   cardRefunds: number
   upiRefunds: number

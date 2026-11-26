@@ -49,6 +49,7 @@ export { Page, PageLayout } from './Page.tsx'
 export { PageHeader, Section } from './PageHeader.tsx'
 export { BillReceipt } from './Receipt.tsx'
 export {
+  billedInitials,
   DAMAGED_REFUND_LABEL,
   exchangeRows,
   exchangeSplit,
