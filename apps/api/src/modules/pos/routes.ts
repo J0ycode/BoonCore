@@ -8,6 +8,7 @@ import * as cash from "./cash.js";
 import {
   customerQuery,
   dayQuery,
+  editSaleBody,
   exchangeBody,
   favouritesBody,
   locationQuery,
@@ -149,6 +150,23 @@ posRouter.get("/sales/:orderNo/receipt", async (req, res) => {
   res.json(await pos.getReceipt(orderNo));
 });
 
+posRouter.get("/sales/:orderNo/edit", async (req, res) => {
+  const { orderNo } = orderNoParam.parse(req.params);
+  await assertSaleAllowed(req.staff!, orderNo);
+  res.json(await pos.saleForEdit(orderNo));
+});
+
+/** Any POS staff of the shop, within 60 minutes of billing (server time). The bill keeps its number. */
+posRouter.put("/sales/:orderNo", async (req, res) => {
+  const { orderNo } = orderNoParam.parse(req.params);
+  const body = editSaleBody.parse(req.body);
+  await assertSaleAllowed(req.staff!, orderNo);
+  const { editId, ...sale } = await pos.editSale(orderNo, body, req.staff!, req.ip ?? null);
+  await audit(req, { action: "pos.sale_edited", targetType: "Order", targetId: orderNo, fields: ["items", "payments", "customer", "discount", "staff"] });
+  notifyInBackground(() => notifyPosSale(orderNo, editId));
+  res.json(sale);
+});
+
 posRouter.post("/sales/:orderNo/returns", async (req, res) => {
   const { orderNo } = orderNoParam.parse(req.params);
   await assertSaleAllowed(req.staff!, orderNo);
@@ -218,6 +236,18 @@ posRouter.post("/cash", async (req, res) => {
   if (entry.type === "WITHDRAWAL") notifyInBackground(() => notifyPosWithdrawal(entry.id));
   res.locals.activityDetail = phrase;
   res.status(201).json({ entry });
+});
+
+/** Amount, category and note, within 60 minutes of the entry (server time). */
+posRouter.put("/cash/:id", async (req, res) => {
+  const { id } = cash.cashIdParam.parse(req.params);
+  const body = cash.cashEditBody.parse(req.body);
+  await assertLocationAllowed(req.staff!, await cash.cashEntryLocationId(id));
+  const { entry, phrase, editId, notifyWithdrawal } = await cash.editCashEntry(id, body, req.staff!);
+  await audit(req, { action: "pos.cash_edited", targetType: "PosCashEntry", targetId: id, fields: ["amount", "category", "note"] });
+  if (notifyWithdrawal) notifyInBackground(() => notifyPosWithdrawal(id, editId));
+  res.locals.activityDetail = phrase;
+  res.json({ entry });
 });
 
 posRouter.post("/cash/:id/void", async (req, res) => {

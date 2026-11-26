@@ -19,6 +19,8 @@ export type Staff = {
   username: string
   email: string | null
   role: StaffRole
+  /** Two-digit code printed on POS bills ("Billed: 0307"); null for an account without one. */
+  staffCode: string | null
   active: boolean
   /** Set once the account is deleted: login is closed for good and the name stays on old records. */
   deletedAt: string | null

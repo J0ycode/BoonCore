@@ -4,6 +4,19 @@ What changed in each release, in plain words. Shown on the ops Releases page.
 deploy/push.sh refuses to deploy a version that has no section here.
 Each section starts with "## V<version> — <date>" and holds "### New", "### Improved" or "### Fixed" groups of "- " bullets.
 
+## V1.4 — 2026-11-26
+
+### New
+- POS bills can be edited for 1 hour after billing: add or remove products, change quantities, payment, customer, discount and staff. Stock and Boon Credits update, and the reprinted bill shows "Edited".
+- Expense, cash in and cash out entries can be edited for 1 hour by the staff member who added them.
+- "Chitty" option in cash expenses.
+- Each staff member has a 2-digit staff number, shown in ops and in the POS staff pickers.
+- Day close shows net sales after returns and the number of bills, below the float.
+
+### Improved
+- Bills show staff numbers instead of names, e.g. "Billed: 0307" (billed by 03, assisted by 07).
+- Every edit is recorded with who made it, when, and what changed.
+
 ## V1.3 — 2026-11-25
 
 ### New

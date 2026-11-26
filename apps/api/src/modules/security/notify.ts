@@ -92,7 +92,8 @@ export function notifyStaffLogin(user: { id: number; name: string; role: StaffRo
 const METHOD_LABEL: Record<string, string> = { CASH: "cash", CARD: "card", UPI: "UPI" };
 
 /** A completed POS bill. Reads the stored sale, so it reports exactly what was saved. No customer details. */
-export async function notifyPosSale(orderNo: string) {
+/** `editId`: the PosEdit row of a bill or cash entry edit; the edit is announced as its own notification. */
+export async function notifyPosSale(orderNo: string, editId?: number) {
   const order = await prisma.order.findUnique({
     where: { orderNo },
     select: {
@@ -108,17 +109,17 @@ export async function notifyPosSale(orderNo: string) {
   return createNotification({
     category: "SALE",
     kind: "pos-sale",
-    key: `sale-${orderNo}`,
-    summary: `${orderNo} at ${order.posSale.location.name}: ${rupees(order.total)}${paidBy}, by ${order.posSale.cashierName}`,
+    key: editId ? `sale-${orderNo}-edit-${editId}` : `sale-${orderNo}`,
+    summary: `${editId ? "Edited: " : ""}${orderNo} at ${order.posSale.location.name}: ${rupees(order.total)}${paidBy}, by ${order.posSale.cashierName}`,
     app: "pos",
     actorUserId: order.posSale.cashierId,
-    dedupeKey: `pos-sale-${order.id}`,
+    dedupeKey: editId ? `pos-sale-${order.id}-edit-${editId}` : `pos-sale-${order.id}`,
     path: "/dashboard?category=pos",
   });
 }
 
 /** A POS cash withdrawal (no approver is asked at the till, so the owners hear about each one). Reads the stored entry. */
-export async function notifyPosWithdrawal(entryId: number) {
+export async function notifyPosWithdrawal(entryId: number, editId?: number) {
   const e = await prisma.posCashEntry.findUnique({
     where: { id: entryId },
     select: { type: true, category: true, amount: true, note: true, createdById: true, createdByName: true, createdAt: true, location: { select: { name: true } } },
@@ -128,11 +129,11 @@ export async function notifyPosWithdrawal(entryId: number) {
   return createNotification({
     category: "SALE",
     kind: "pos-withdrawal",
-    key: `withdrawal-${entryId}`,
-    summary: `Cash withdrawal at ${e.location.name}: ${rupees(e.amount)} (${reason}), by ${e.createdByName} at ${istTime(e.createdAt)}`,
+    key: editId ? `withdrawal-${entryId}-edit-${editId}` : `withdrawal-${entryId}`,
+    summary: `${editId ? "Edited: " : ""}Cash withdrawal at ${e.location.name}: ${rupees(e.amount)} (${reason}), by ${e.createdByName} at ${istTime(e.createdAt)}`,
     app: "pos",
     actorUserId: e.createdById,
-    dedupeKey: `pos-withdrawal-${entryId}`,
+    dedupeKey: editId ? `pos-withdrawal-${entryId}-edit-${editId}` : `pos-withdrawal-${entryId}`,
     path: "/dashboard?category=pos",
   });
 }

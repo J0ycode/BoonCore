@@ -37,6 +37,7 @@ export function CustomerBox({
   credits,
   discounted,
   onCredits,
+  extraBalance = 0,
 }: {
   phone: string
   name: string
@@ -47,9 +48,11 @@ export function CustomerBox({
   credits: number
   discounted: boolean
   onCredits: (credits: number) => void
+  /** Bill edits: credits the bill being edited used, less what it earned, which the edit frees again. */
+  extraBalance?: number
 }) {
   const { valid, customer, found } = useCustomer(phone)
-  const balance = found?.credits?.balance ?? 0
+  const balance = Math.max(0, (found?.credits?.balance ?? 0) + extraBalance)
   const usable = maxCredits(balance, bill)
 
   return (

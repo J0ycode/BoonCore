@@ -8,7 +8,7 @@ import { prisma } from "../../lib/prisma.js";
 const addedWhere: Prisma.StockMovementWhereInput = { OR: [{ reason: "RECEIVE" }, { reason: "ADJUST", delta: { gt: 0 } }] };
 
 /** Sales and their reversals; the negated sum of these deltas is the net units sold. */
-const SALE_REASONS = ["POS_SALE", "POS_SALE_DELETED", "POS_RETURN", "ONLINE_ORDER", "ONLINE_RELEASE", "ORDER_CANCEL", "ORDER_DELETED"] as const;
+const SALE_REASONS = ["POS_SALE", "POS_SALE_DELETED", "POS_SALE_EDIT", "POS_RETURN", "ONLINE_ORDER", "ONLINE_RELEASE", "ORDER_CANCEL", "ORDER_DELETED"] as const;
 
 /** Total units added per product, for the products list. */
 export async function stockAddedByProduct(productIds: number[]): Promise<Map<number, number>> {

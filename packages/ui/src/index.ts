@@ -50,11 +50,13 @@ export { PageHeader, Section } from './PageHeader.tsx'
 export { BillReceipt } from './Receipt.tsx'
 export {
   billedInitials,
+  billedLabel,
   DAMAGED_REFUND_LABEL,
   exchangeRows,
   exchangeSplit,
   formatWhatsapp,
   itemSaving,
+  receiptClock,
   receiptIst,
   receiptMethodLabel,
   receiptPaise,

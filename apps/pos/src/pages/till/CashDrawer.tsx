@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Badge, Banner, Button, Dialog, ErrorState, LoadingState } from '@boon/ui'
+import { Badge, Banner, Button, Dialog, ErrorState, LoadingState, useNow } from '@boon/ui'
 import type { StaffUser } from '../../lib/api.ts'
-import { CASH_CATEGORIES, CASH_TYPE_LABELS, canVoid, NOTE_MAX, validateCashForm } from '../../lib/cash.ts'
+import { CASH_CATEGORIES, CASH_TYPE_LABELS, canEditEntry, canVoid, NOTE_MAX, validateCashForm } from '../../lib/cash.ts'
 import { formatPaise } from '../../lib/format.ts'
 import { errorMessage, fieldClass } from '../../lib/forms.ts'
-import { addCashEntry, fetchDay, formatIstTime, voidCashEntry, type CashEntry, type CashType, type Shop } from '../../lib/pos.ts'
+import { addCashEntry, editCashEntry, editMinutesLeft, fetchDay, formatIstTime, voidCashEntry, type CashEntry, type CashType, type Shop } from '../../lib/pos.ts'
 import { floatSourceText } from '../day/OpeningFloat.tsx'
 
 const ACTIONS: { type: CashType; label: string }[] = [
@@ -14,16 +14,18 @@ const ACTIONS: { type: CashType; label: string }[] = [
   { type: 'WITHDRAWAL', label: 'Withdraw cash' },
 ]
 
-function EntryForm({ type, shopId, onDone, onCancel }: { type: CashType; shopId: number; onDone: () => void; onCancel: () => void }) {
-  const [category, setCategory] = useState<string>(CASH_CATEGORIES[type][0].value)
-  const [amountText, setAmountText] = useState('')
-  const [note, setNote] = useState('')
+/** Adds an entry of `type`, or edits `entry` (its type stays) within the 60-minute edit window. */
+function EntryForm({ type, shopId, entry, onDone, onCancel }: { type: CashType; shopId: number; entry?: CashEntry; onDone: () => void; onCancel: () => void }) {
+  const [category, setCategory] = useState<string>(entry?.category ?? CASH_CATEGORIES[type][0].value)
+  const [amountText, setAmountText] = useState(entry ? String(entry.amount / 100) : '')
+  const [note, setNote] = useState(entry?.note ?? '')
   const [tried, setTried] = useState(false)
   const check = validateCashForm({ type, category, amountText, note })
   const errors = tried && !check.ok ? check.errors : {}
   const save = useMutation({
     mutationFn: () => {
       if (!check.ok) throw new Error('Check the form')
+      if (entry) return editCashEntry(entry.id, { category, amount: check.amount, note: check.note })
       return addCashEntry({ locationId: shopId, type, category, amount: check.amount, note: check.note })
     },
     onSuccess: onDone,
@@ -46,7 +48,7 @@ function EntryForm({ type, shopId, onDone, onCancel }: { type: CashType; shopId:
           <div className="flex flex-wrap gap-1.5">
             {CASH_CATEGORIES[type].map((c) => (
               <label key={c.value} className="cursor-pointer">
-                <input type="radio" name="cash-category" value={c.value} checked={category === c.value} onChange={() => setCategory(c.value)} className="peer sr-only" />
+                <input type="radio" name={entry ? `cash-category-${entry.id}` : 'cash-category'} value={c.value} checked={category === c.value} onChange={() => setCategory(c.value)} className="peer sr-only" />
                 <span className="inline-flex min-h-11 items-center rounded-full border border-line-strong px-3 peer-checked:border-night peer-checked:bg-night peer-checked:text-on-night peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-night">
                   {c.label}
                 </span>
@@ -96,12 +98,12 @@ function EntryForm({ type, shopId, onDone, onCancel }: { type: CashType; shopId:
             )}
           </div>
         </div>
-        {type === 'WITHDRAWAL' && <p className="text-ink/70">The owners are notified of every withdrawal.</p>}
+        {type === 'WITHDRAWAL' && !entry && <p className="text-ink/70">The owners are notified of every withdrawal.</p>}
         {formError && <Banner>{errorMessage(formError)}</Banner>}
         <div className="flex justify-end gap-2">
           <Button onClick={onCancel}>Cancel</Button>
           <Button type="submit" variant="primary" loading={save.isPending} loadingLabel="Saving…">
-            Save {CASH_TYPE_LABELS[type].toLowerCase()}
+            {entry ? 'Save changes' : `Save ${CASH_TYPE_LABELS[type].toLowerCase()}`}
           </Button>
         </div>
       </form>
@@ -109,10 +111,12 @@ function EntryForm({ type, shopId, onDone, onCancel }: { type: CashType; shopId:
   )
 }
 
-function EntryRow({ entry, user, onVoided }: { entry: CashEntry; user: StaffUser; onVoided: () => void }) {
+function EntryRow({ entry, user, shopId, loadedAt, now, onChanged }: { entry: CashEntry; user: StaffUser; shopId: number; loadedAt: number; now: number; onChanged: () => void }) {
   const [voiding, setVoiding] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const minutesLeft = editMinutesLeft(entry.editMsLeft, loadedAt, now)
   const [reason, setReason] = useState('')
-  const doVoid = useMutation({ mutationFn: () => voidCashEntry(entry.id, reason.trim()), onSuccess: onVoided })
+  const doVoid = useMutation({ mutationFn: () => voidCashEntry(entry.id, reason.trim()), onSuccess: onChanged })
   const out = entry.type !== 'PAY_IN'
   return (
     <li className={`space-y-1 border-b border-line py-2 last:border-0 ${entry.voidedAt ? 'opacity-60' : ''}`}>
@@ -124,7 +128,12 @@ function EntryRow({ entry, user, onVoided }: { entry: CashEntry; user: StaffUser
           {out ? '−' : '+'}
           {formatPaise(entry.amount)}
         </span>
-        {!voiding && canVoid(entry, user) && (
+        {!voiding && !editing && minutesLeft > 0 && canEditEntry(entry, user) && (
+          <Button size="sm" onClick={() => setEditing(true)}>
+            Edit ({minutesLeft} min left)
+          </Button>
+        )}
+        {!voiding && !editing && canVoid(entry, user) && (
           <Button size="sm" onClick={() => setVoiding(true)}>
             Void
           </Button>
@@ -135,6 +144,23 @@ function EntryRow({ entry, user, onVoided }: { entry: CashEntry; user: StaffUser
         {entry.approverName && `, approved by ${entry.approverName}`}
         {entry.note && ` · ${entry.note}`}
       </p>
+      {entry.editedAt && (
+        <p className="text-xs text-ink/70">
+          Edited by {entry.editedByName} at {formatIstTime(entry.editedAt)}
+        </p>
+      )}
+      {editing && (
+        <EntryForm
+          type={entry.type}
+          shopId={shopId}
+          entry={entry}
+          onCancel={() => setEditing(false)}
+          onDone={() => {
+            setEditing(false)
+            onChanged()
+          }}
+        />
+      )}
       {entry.voidedAt && (
         <p className="text-xs font-medium text-critical">
           Voided by {entry.voidedByName} at {formatIstTime(entry.voidedAt)}: {entry.voidReason}
@@ -171,6 +197,7 @@ export function CashDrawerDialog({ open, onClose, shop, user, day }: { open: boo
   const key = ['pos', 'day', shop.id, day]
   const report = useQuery({ queryKey: key, queryFn: () => fetchDay(shop.id, day), enabled: open, staleTime: 0 })
   const [form, setForm] = useState<CashType | null>(null)
+  const now = useNow()
   const refresh = () => queryClient.invalidateQueries({ queryKey: key })
   const close = () => {
     setForm(null)
@@ -235,7 +262,7 @@ export function CashDrawerDialog({ open, onClose, shop, user, day }: { open: boo
             ) : (
               <ul className="max-h-72 overflow-y-auto">
                 {[...data.cashEntries].reverse().map((e) => (
-                  <EntryRow key={e.id} entry={e} user={user} onVoided={refresh} />
+                  <EntryRow key={e.id} entry={e} user={user} shopId={shop.id} loadedAt={report.dataUpdatedAt} now={now} onChanged={refresh} />
                 ))}
               </ul>
             )}

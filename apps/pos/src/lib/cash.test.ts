@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canVoid, cashTotals, expectedCash, validateCashForm } from './cash.ts'
+import { canEditEntry, canVoid, cashTotals, expectedCash, validateCashForm } from './cash.ts'
 import type { CashEntry } from './pos.ts'
 
 const entry = (over: Partial<CashEntry>): CashEntry => ({
@@ -17,6 +17,9 @@ const entry = (over: Partial<CashEntry>): CashEntry => ({
   voidedAt: null,
   voidedByName: null,
   voidReason: null,
+  editedAt: null,
+  editedByName: null,
+  editMsLeft: 0,
   ...over,
 })
 
@@ -64,5 +67,14 @@ describe('canVoid', () => {
     expect(canVoid(e, { id: 8, role: 'STAFF' }, at)).toBe(false)
     expect(canVoid(e, { id: 1, role: 'OWNER' }, at + 5 * 3600_000)).toBe(true)
     expect(canVoid(entry({ voidedAt: '2026-11-15T05:01:00.000Z' }), { id: 1, role: 'OWNER' }, at)).toBe(false)
+  })
+})
+
+describe('canEditEntry', () => {
+  it('lets limited roles edit only their own entries, and owners any', () => {
+    expect(canEditEntry(entry({}), { id: 7, role: 'STAFF' })).toBe(true)
+    expect(canEditEntry(entry({}), { id: 8, role: 'STORE_STAFF' })).toBe(false)
+    expect(canEditEntry(entry({}), { id: 8, role: 'OWNER' })).toBe(true)
+    expect(canEditEntry(entry({ voidedAt: '2026-11-15T05:10:00.000Z' }), { id: 7, role: 'STAFF' })).toBe(false)
   })
 })

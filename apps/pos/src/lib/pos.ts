@@ -80,6 +80,10 @@ export type SaleRow = {
   refunded: number
   cashierName: string | null
   assistedByName: string | null
+  editedAt: string | null
+  editedByName: string | null
+  /** Ms of the 60-minute edit window left when loaded; 0 when the bill cannot be edited. */
+  editMsLeft: number
 }
 
 export type DayTotals = {
@@ -157,6 +161,10 @@ export type CashEntry = {
   voidedAt: string | null
   voidedByName: string | null
   voidReason: string | null
+  editedAt: string | null
+  editedByName: string | null
+  /** Ms of the 60-minute edit window left when loaded; 0 when the entry cannot be edited. */
+  editMsLeft: number
 }
 export type CashInput = { locationId: number; type: CashType; category: string; amount: number; note?: string }
 /** The last closed day's counted cash, offered as the next day's float. */
@@ -211,10 +219,38 @@ export const searchProducts = (locationId: number, q: string) =>
 export const findCustomer = async (phone: string) =>
   (await request<{ customer: Customer | null }>('GET', `/pos/customers?${qs({ phone })}`)).customer
 
-export type StaffOption = { id: number; name: string; role: string }
+/** staffCode: the two-digit number printed on bills ("Billed: 0307"); null for accounts without one. */
+export type StaffOption = { id: number; name: string; role: string; staffCode: string | null }
 export const fetchStaffOptions = async () => (await request<{ items: StaffOption[] }>('GET', '/pos/staff-options')).items
 
 export const createSale = (input: SaleInput) => request<SaleResult>('POST', '/pos/sales', input)
+
+/** A bill as the edit screen loads it (GET /pos/sales/:orderNo/edit). discount is the bill discount in paise. */
+export type SaleForEdit = {
+  orderNo: string
+  createdAt: string
+  editMsLeft: number
+  blockedReason: string | null
+  lines: (ProductHit & { qty: number; unitPrice: number })[]
+  discount: number
+  customer: { name: string; phone: string } | null
+  creditsRedeemed: number
+  creditsEarned: number
+  payments: { method: PaymentMethod; amount: number; reference: string | null }[]
+  cashTendered: number
+  cashierId: number
+  cashierName: string
+  assistedById: number | null
+}
+/** The edited bill as a whole, at its own shop; cashierId changes who billed it. */
+export type EditSaleInput = Omit<SaleInput, 'locationId'> & { cashierId?: number }
+export const fetchSaleForEdit = (orderNo: string) => request<SaleForEdit>('GET', `/pos/sales/${encodeURIComponent(orderNo)}/edit`)
+export const editSale = (orderNo: string, input: EditSaleInput) =>
+  request<SaleResult>('PUT', `/pos/sales/${encodeURIComponent(orderNo)}`, input)
+
+/** Whole minutes of an edit window left at `now`, given the ms left when the data loaded at `loadedAt`. */
+export const editMinutesLeft = (msLeft: number, loadedAt: number, now = Date.now()) =>
+  Math.max(0, Math.ceil((loadedAt + msLeft - now) / 60_000))
 
 export type SalesFilter = { day?: string; q?: string; method?: PaymentMethod; returned?: boolean }
 export const fetchSales = async (locationId: number, { day, q, method, returned }: SalesFilter = {}) =>
@@ -238,6 +274,9 @@ export const fetchOpeningSuggestion = (locationId: number, day: string) =>
   request<{ day: string; suggestion: FloatSuggestion | null; opened: DayOpen | null }>('GET', `/pos/day/opening-suggestion?${qs({ locationId, day })}`)
 
 export const addCashEntry = (input: CashInput) => request<{ entry: CashEntry }>('POST', '/pos/cash', input)
+
+export type CashEditInput = { category: string; amount: number; note?: string }
+export const editCashEntry = (id: number, input: CashEditInput) => request<{ entry: CashEntry }>('PUT', `/pos/cash/${id}`, input)
 
 export const voidCashEntry = (id: number, reason: string) => request<{ entry: CashEntry }>('POST', `/pos/cash/${id}/void`, { reason })
 

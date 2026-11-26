@@ -101,6 +101,9 @@ export const salesQuery = z.object({
   returned: z.enum(["1"]).optional(),
 });
 
+/** A bill edit within its 60-minute window: the bill as a whole, at its own shop, plus who billed it. */
+export const editSaleBody = saleBody.omit({ locationId: true }).extend({ cashierId: positiveId.optional() });
+
 /** A return plus a new bill in one go; the returned value pays for the new bill first. */
 export const exchangeBody = returnBody.and(z.object({ sale: saleBody }));
 
@@ -164,6 +167,7 @@ export type SaleBody = z.infer<typeof saleBody>;
 export type ReturnBody = z.infer<typeof returnBody>;
 export type SalesQuery = z.infer<typeof salesQuery>;
 export type ExchangeBody = z.infer<typeof exchangeBody>;
+export type EditSaleBody = z.infer<typeof editSaleBody>;
 export type SettingsBody = z.infer<typeof settingsBody>;
 export type Denominations = z.infer<typeof denominations>;
 export type Approval = z.infer<typeof approval>;

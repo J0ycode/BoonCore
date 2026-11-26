@@ -41,6 +41,7 @@ export function AssistedBy({ value, onChange }: { value: number | null; onChange
         <option value="">No one / cashier only</option>
         {staff.data?.map((s) => (
           <option key={s.id} value={s.id}>
+            {s.staffCode && `${s.staffCode} · `}
             {s.name} ({roleLabel(s.role)})
           </option>
         ))}

@@ -20,7 +20,7 @@ interface Staff {
 }
 
 export const CASH_CATEGORIES = {
-  EXPENSE: ["TEA_SNACKS", "CLEANING", "TRANSPORT", "SUPPLIES", "REPAIRS", "SALARY_ADVANCE", "OTHER"],
+  EXPENSE: ["TEA_SNACKS", "CLEANING", "TRANSPORT", "SUPPLIES", "REPAIRS", "SALARY_ADVANCE", "CHITTY", "OTHER"],
   WITHDRAWAL: ["OWNER_WITHDRAWAL", "BANK_DEPOSIT", "OTHER"],
   PAY_IN: ["CHANGE_TOP_UP", "OTHER"],
 } as const satisfies Record<PosCashType, readonly string[]>;
@@ -32,6 +32,7 @@ export const CATEGORY_LABELS: Record<string, string> = {
   SUPPLIES: "Supplies",
   REPAIRS: "Repairs",
   SALARY_ADVANCE: "Salary advance",
+  CHITTY: "Chitty",
   OWNER_WITHDRAWAL: "Owner withdrawal",
   BANK_DEPOSIT: "Bank deposit",
   CHANGE_TOP_UP: "Change top-up",
@@ -42,6 +43,15 @@ export const TYPE_LABELS: Record<PosCashType, string> = { EXPENSE: "expense", WI
 
 /** STAFF may void their own entry for this long; OWNER/DEVELOPER any time before the day closes at midnight. */
 export const STAFF_VOID_WINDOW_MS = 15 * 60_000;
+
+/** Any POS staff may edit a bill or cash entry for this long after it was made, by server time. */
+export const EDIT_WINDOW_MS = 60 * 60_000;
+
+/** Milliseconds of the edit window left at `now`; 0 once it has run out or the IST day has ended. */
+export function editMsLeft(createdAt: Date, now = new Date()) {
+  if (todayYmd(createdAt) !== todayYmd(now)) return 0;
+  return Math.max(0, createdAt.getTime() + EDIT_WINDOW_MS - now.getTime());
+}
 
 const cashType = z.enum(["EXPENSE", "WITHDRAWAL", "PAY_IN"]);
 const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
@@ -66,6 +76,19 @@ export const cashEntryBody = z
     }
     if (b.category === "OTHER" && !b.note) ctx.addIssue({ code: "custom", path: ["note"], message: "Add a note for Other" });
   });
+
+/** An edit within the 60-minute window: the type stays, so the category must suit it. */
+export const cashEditBody = z.object({
+  category: z.string().trim().toUpperCase().max(40),
+  amount: z.number().int().min(1, "Amount must be positive").max(100_000_000),
+  note: z
+    .string()
+    .trim()
+    .max(300)
+    .transform((s) => s || null)
+    .nullish(),
+});
+export type CashEditBody = z.infer<typeof cashEditBody>;
 
 export const voidBody = z.object({ reason: z.string().trim().min(3, "Give a reason").max(300) });
 export const cashIdParam = z.object({ id: queryId });
@@ -113,6 +136,10 @@ export const toEntry = (e: EntryRow) => ({
   voidedAt: e.voidedAt,
   voidedByName: e.voidedByName,
   voidReason: e.voidReason,
+  editedAt: e.editedAt,
+  editedByName: e.editedByName,
+  /** Ms of the edit window left now; 0 for a voided entry. */
+  editMsLeft: e.voidedAt ? 0 : editMsLeft(e.createdAt),
 });
 
 /** A day's entries (oldest first) and their non-voided totals. */
@@ -182,6 +209,56 @@ export async function voidCashEntry(id: number, reason: string, staff: Staff, no
     const shop = await tx.location.findUniqueOrThrow({ where: { id: row.locationId }, select: { name: true } });
     const updated = await tx.posCashEntry.findUniqueOrThrow({ where: { id } });
     return { entry: toEntry(updated), phrase: `a ${entryPhrase(row, shop.name)}` };
+  });
+}
+
+const cashSnapshot = (e: EntryRow) => ({ type: e.type, category: e.category, amount: e.amount, note: e.note });
+
+/** Changes amount, category and note within the edit window. The day's totals follow, as they sum the entries live. */
+export async function editCashEntry(id: number, body: CashEditBody, staff: Staff, now = new Date()) {
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "PosCashEntry" WHERE "id" = ${id} FOR UPDATE`;
+    const row = await tx.posCashEntry.findUnique({ where: { id } });
+    if (!row) throw new HttpError(404, "Entry not found");
+    if (row.voidedAt) throw new HttpError(409, "A voided entry cannot be edited");
+    // The void rule: STAFF and STORE_STAFF change only their own entries.
+    if (!hasFullAccess(staff.role) && row.createdById !== staff.id) throw new HttpError(403, "You can only edit entries you recorded");
+    if (editMsLeft(row.createdAt, now) === 0) throw new HttpError(409, "Entries can be edited only within 60 minutes of being recorded");
+    if (!(CASH_CATEGORIES[row.type] as readonly string[]).includes(body.category)) {
+      throw new HttpError(400, "Pick a category for this kind of entry");
+    }
+    if (body.category === "OTHER" && !body.note) throw new HttpError(400, "Add a note for Other");
+    const updated = await tx.posCashEntry.update({
+      where: { id },
+      data: {
+        category: body.category,
+        amount: body.amount,
+        note: body.note ?? null,
+        editedAt: now,
+        editedByName: staff.name,
+        // An approval covered the old amount only.
+        ...(body.amount > row.amount && { approverId: null, approverName: null }),
+      },
+    });
+    const edit = await tx.posEdit.create({
+      data: {
+        kind: "CASH",
+        locationId: row.locationId,
+        cashEntryId: id,
+        editedById: staff.id,
+        editedByName: staff.name,
+        before: cashSnapshot(row),
+        after: cashSnapshot(updated),
+      },
+    });
+    const shop = await tx.location.findUniqueOrThrow({ where: { id: row.locationId }, select: { name: true } });
+    return {
+      entry: toEntry(updated),
+      phrase: `a ${entryPhrase(updated, shop.name)}`,
+      editId: edit.id,
+      /** The owners hear about every withdrawal, so a changed withdrawal amount is announced again. */
+      notifyWithdrawal: updated.type === "WITHDRAWAL" && updated.amount !== row.amount,
+    };
   });
 }
 

@@ -11,7 +11,15 @@ export type ReceiptData = {
   shop: { id: number; name: string; code: string; address: string | null; phone: string | null; billPrefix: string | null }
   cashierName: string
   assistedByName: string | null
+  /** Staff codes for the "Billed:" line ("03"); null or left out by older APIs: name initials are shown instead. */
+  cashierCode?: string | null
+  assistedByCode?: string | null
   approverName: string | null
+  /** Last edit within the 60-minute window and who made it; null when never edited. Older APIs leave them out. */
+  editedAt?: string | null
+  editedByName?: string | null
+  /** Ms of the edit window left when the bill was loaded; 0 when it cannot be edited. */
+  editMsLeft?: number
   customer: { name: string; phone: string } | null
   items: { id: number; productName: string; variantLabel: string; sku: string; price: number; mrp: number; qty: number; lineDiscount: number; returnedQty: number }[]
   subtotal: number
@@ -62,6 +70,10 @@ export const receiptPaise = (paise: number) => inr.format(paise / 100).replace(/
 const istDateTime = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })
 /** An instant as an IST date and time, e.g. "23 Nov 2026, 4:05 pm". */
 export const receiptIst = (iso: string) => istDateTime.format(new Date(iso))
+
+const istClock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false })
+/** An instant as a 24-hour IST time, e.g. "14:32", for the receipt's "Edited" marker. */
+export const receiptClock = (iso: string) => istClock.format(new Date(iso))
 
 const METHOD_LABELS: Record<ReceiptPaymentMethod, string> = { CASH: 'Cash', CARD: 'Card', UPI: 'UPI' }
 export const receiptMethodLabel = (m: ReceiptPaymentMethod | null) => (m ? METHOD_LABELS[m] : '—')
@@ -174,3 +186,13 @@ const firstNameLetters = (name: string | null) => {
 /** Initials for the "Billed:" line on the printed bill: biller then assistant, e.g. "ANRA", never full names. */
 export const billedInitials = (cashierName: string | null, assistedByName: string | null) =>
   `${firstNameLetters(cashierName)}${firstNameLetters(assistedByName)}`
+
+/**
+ * The "Billed:" line: the biller's staff code then the assistant's, e.g. "0307", or "03" when nobody assisted. A
+ * person without a code (bills and accounts from before codes) shows their name initials instead.
+ */
+export function billedLabel(d: Pick<ReceiptData, 'cashierName' | 'assistedByName' | 'cashierCode' | 'assistedByCode'>) {
+  const cashier = d.cashierCode || firstNameLetters(d.cashierName)
+  const assisted = d.assistedByName || d.assistedByCode ? d.assistedByCode || firstNameLetters(d.assistedByName) : ''
+  return `${cashier}${assisted}`
+}

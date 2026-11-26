@@ -9,13 +9,15 @@ export type RoleFormValues = {
   role: StaffRole
   active: boolean
   locationIds: number[]
+  /** Two-digit bill code, "01" to "99". Empty on a new user: the next free code is taken. */
+  staffCode: string
   password: string
   /** New attendance PIN; empty keeps the current one. Editing only. */
   attendancePin: string
   clearAttendancePin: boolean
 }
 
-export type RoleFormField = 'name' | 'username' | 'email' | 'password' | 'attendancePin'
+export type RoleFormField = 'name' | 'username' | 'email' | 'staffCode' | 'password' | 'attendancePin'
 
 /** Body for POST/PATCH /ops/staff. `currentPassword` is added by the caller when `sensitive` is true. */
 export type StaffChanges = {
@@ -25,6 +27,7 @@ export type StaffChanges = {
   role?: StaffRole
   active?: boolean
   locationIds?: number[]
+  staffCode?: string
   password?: string
   /** 4-6 digits to set, null to clear. */
   attendancePin?: string | null
@@ -45,6 +48,8 @@ export type RoleFormResult = {
 const LOGIN_ID = /^[a-z0-9._@-]{3,64}$/
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const PIN = /^\d{4,6}$/
+/** Same rule as the API: two digits, 01 to 99. */
+const STAFF_CODE = /^(0[1-9]|[1-9]\d)$/
 /** Roles that mark attendance and so can have a kiosk PIN. */
 export const hasPinRole = (role: StaffRole) => role === 'STAFF' || role === 'STORE_STAFF'
 
@@ -55,6 +60,7 @@ export const emptyRoleForm = (): RoleFormValues => ({
   role: 'STAFF',
   active: true,
   locationIds: [],
+  staffCode: '',
   password: '',
   attendancePin: '',
   clearAttendancePin: false,
@@ -67,6 +73,7 @@ export const roleFormFrom = (s: Staff): RoleFormValues => ({
   role: s.role,
   active: s.active,
   locationIds: s.locations.map((l) => l.id),
+  staffCode: s.staffCode ?? '',
   password: '',
   attendancePin: '',
   clearAttendancePin: false,
@@ -83,12 +90,15 @@ export function diffRoleForm(original: Staff | undefined, values: RoleFormValues
   const username = values.username.trim().toLowerCase()
   const email = values.email.trim().toLowerCase()
   const locationIds = [...new Set(values.locationIds)]
+  const staffCode = values.staffCode.trim()
 
   const problems: RoleFormResult['problems'] = {}
   if (!name) problems.name = 'Enter a name'
   else if (name.length > 80) problems.name = 'Name must be at most 80 characters'
   if (!LOGIN_ID.test(username)) problems.username = 'Login ID must be 3-64 letters, digits or . _ - @'
   if (email && (!EMAIL.test(email) || email.length > 200)) problems.email = 'Enter a valid email or leave it empty'
+  if (staffCode && !STAFF_CODE.test(staffCode)) problems.staffCode = 'Staff code is 2 digits, 01 to 99'
+  else if (!staffCode && original?.staffCode) problems.staffCode = 'Enter a 2-digit staff code'
   if (!original && !values.password) problems.password = 'Set a password for the new user'
   else if (values.password && values.password.length < 6) problems.password = 'Password must be at least 6 characters'
   else if (values.password.length > 200) problems.password = 'Password must be at most 200 characters'
@@ -99,7 +109,7 @@ export function diffRoleForm(original: Staff | undefined, values: RoleFormValues
 
   if (!original) {
     return {
-      changes: { name, username, email, role: values.role, active: values.active, locationIds, password: values.password },
+      changes: { name, username, email, role: values.role, active: values.active, locationIds, ...(staffCode && { staffCode }), password: values.password },
       sensitive: true,
       problems,
     }
@@ -112,6 +122,7 @@ export function diffRoleForm(original: Staff | undefined, values: RoleFormValues
   if (values.role !== original.role) changes.role = values.role
   if (values.active !== original.active) changes.active = values.active
   if (!sameIds(locationIds, original.locations.map((l) => l.id))) changes.locationIds = locationIds
+  if (staffCode && staffCode !== (original.staffCode ?? '')) changes.staffCode = staffCode
   if (values.password) changes.password = values.password
   if (values.attendancePin) changes.attendancePin = values.attendancePin
   else if (values.clearAttendancePin && original.hasAttendancePin) changes.attendancePin = null

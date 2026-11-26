@@ -88,6 +88,7 @@ export function RolesPage() {
             onRetry={() => staff.refetch()}
             columns={[
               { id: 'name', header: 'Name', cell: (s) => <span className="font-medium">{s.name}{s.id === me.id && <span className="font-normal text-ink/60"> (you)</span>}</span> },
+              { id: 'code', header: 'Code', cell: (s) => s.staffCode ?? <span className="text-ink/50">—</span> },
               { id: 'login', header: 'Login ID', cell: (s) => (s.deletedAt ? <span className="text-ink/50">Freed</span> : s.username) },
               { id: 'role', header: 'Role', cell: (s) => <Badge tone={ROLE_TONES[s.role]}>{roleLabel(s.role)}</Badge> },
               { id: 'shops', header: 'Shops', cell: (s) => s.locations.map((l) => l.name).join(', ') || <span className="text-ink/50">None</span> },
@@ -200,7 +201,9 @@ function RoleForm({ staff, isSelf, onDone }: { staff?: Staff; isSelf: boolean; o
   })
 
   const saveError = save.error instanceof ApiError ? save.error : null
-  const loginIdTaken = saveError?.status === 409
+  // A taken staff code is a 409 too; it shows under its own field.
+  const codeTaken = saveError?.status === 409 && saveError.message.startsWith('Staff code')
+  const loginIdTaken = saveError?.status === 409 && !codeTaken
   const nothingChanged = !!staff && Object.keys(result.changes).length === 0
 
   const onSubmit = (e: FormEvent) => {
@@ -224,7 +227,7 @@ function RoleForm({ staff, isSelf, onDone }: { staff?: Staff; isSelf: boolean; o
 
   return (
     <form onSubmit={onSubmit} noValidate className="grid gap-4">
-      {save.isError && !loginIdTaken && <Banner>{errorMessage(save.error)}</Banner>}
+      {save.isError && !loginIdTaken && !codeTaken && <Banner>{errorMessage(save.error)}</Banner>}
       {notice && <Banner tone="success">{notice}</Banner>}
       {signOut.isError && <Banner>{errorMessage(signOut.error)}</Banner>}
       <FieldGroup>
@@ -237,6 +240,13 @@ function RoleForm({ staff, isSelf, onDone }: { staff?: Staff; isSelf: boolean; o
           error={problems.username ?? (loginIdTaken ? saveError.message : undefined)}
         >
           <Input autoCapitalize="none" spellCheck={false} value={values.username} onChange={(e) => set('username', e.target.value)} />
+        </Field>
+        <Field
+          label="Staff code"
+          help={staff ? 'Printed on POS bills, e.g. "Billed: 0307". Two digits, 01 to 99.' : 'Printed on POS bills. Leave empty to take the next free code.'}
+          error={problems.staffCode ?? (codeTaken ? saveError.message : undefined)}
+        >
+          <Input inputMode="numeric" maxLength={2} value={values.staffCode} onChange={(e) => set('staffCode', e.target.value)} className="w-24" />
         </Field>
         <Field label="Email (optional)" error={problems.email}>
           <Input type="email" value={values.email} onChange={(e) => set('email', e.target.value)} />

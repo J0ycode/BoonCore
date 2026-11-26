@@ -25,6 +25,7 @@ const staffSelect = {
   username: true,
   email: true,
   role: true,
+  staffCode: true,
   active: true,
   deletedAt: true,
   createdAt: true,
@@ -83,15 +84,42 @@ function rethrowDuplicate(err: unknown): never {
   throw err;
 }
 
+/**
+ * Staff codes are unique across every account, deleted ones included, so a deleted account's code is never handed out
+ * again. Locks the User table's code rows so two concurrent creations cannot pick the same code.
+ */
+async function takenCodes(tx: Tx) {
+  const rows = await tx.$queryRaw<{ id: number; name: string; staffCode: string }[]>`
+    SELECT "id", "name", "staffCode" FROM "User" WHERE "staffCode" IS NOT NULL FOR UPDATE`;
+  return new Map(rows.map((r) => [r.staffCode, r]));
+}
+
+/** The lowest code from "01" to "99" no account holds. */
+export async function nextStaffCode(tx: Tx) {
+  const taken = await takenCodes(tx);
+  for (let n = 1; n <= 99; n++) {
+    const code = String(n).padStart(2, "0");
+    if (!taken.has(code)) return code;
+  }
+  throw new HttpError(409, "All staff codes from 01 to 99 are in use");
+}
+
+/** Throws a clear 409 when `code` belongs to another account. */
+async function assertCodeFree(tx: Tx, code: string, userId: number | null) {
+  const holder = (await takenCodes(tx)).get(code);
+  if (holder && holder.id !== userId) throw new HttpError(409, `Staff code ${code} is already used by ${holder.name}`);
+}
+
 export async function createStaff(actor: Actor, input: Omit<z.infer<typeof staffCreateBody>, "currentPassword">) {
   assertMayManage(actor, input.role);
-  const { locationIds, password, ...data } = input;
+  const { locationIds, password, staffCode, ...data } = input;
   const passwordHash = await argon2.hash(password);
   try {
     const user = await prisma.$transaction(async (tx) => {
       await assertLocations(tx, locationIds);
+      if (staffCode) await assertCodeFree(tx, staffCode, null);
       return tx.user.create({
-        data: { ...data, passwordHash, locations: { create: [...new Set(locationIds)].map((locationId) => ({ locationId })) } },
+        data: { ...data, staffCode: staffCode ?? (await nextStaffCode(tx)), passwordHash, locations: { create: [...new Set(locationIds)].map((locationId) => ({ locationId })) } },
         select: { id: true },
       });
     });
@@ -123,6 +151,7 @@ export async function updateStaff(
       username: true,
       email: true,
       role: true,
+      staffCode: true,
       active: true,
       attendancePinHash: true,
       deletedAt: true,
@@ -171,6 +200,7 @@ export async function updateStaff(
       if (target.role === "DEVELOPER" && target.active && (role !== "DEVELOPER" || !active)) {
         await assertDeveloperRemains(tx, id);
       }
+      if (data.staffCode) await assertCodeFree(tx, data.staffCode, id);
       if (shops && shopsChanged) {
         await assertLocations(tx, shops);
         await tx.staffLocation.deleteMany({ where: { userId: id } });

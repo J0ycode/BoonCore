@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { useLocation, useParams } from 'react-router'
 import { Receipt } from '../../components/Receipt.tsx'
-import { Banner, Button, ButtonLink, ErrorState, LoadingState, Page } from '@boon/ui'
+import { Banner, Button, ButtonLink, ErrorState, LoadingState, Page, useNow } from '@boon/ui'
 import { formatPaise } from '../../lib/format.ts'
-import { fetchReceipt } from '../../lib/pos.ts'
+import { editMinutesLeft, fetchReceipt, formatIstTime } from '../../lib/pos.ts'
 
 export function ReceiptPage() {
   const { orderNo = '' } = useParams()
@@ -11,6 +11,12 @@ export function ReceiptPage() {
   const receipt = useQuery({ queryKey: ['pos', 'receipt', orderNo], queryFn: () => fetchReceipt(orderNo) })
 
   const canReturn = receipt.data?.items.some((i) => i.qty > i.returnedQty) ?? false
+  const now = useNow()
+  const editLeft = receipt.data ? editMinutesLeft(receipt.data.editMsLeft ?? 0, receipt.dataUpdatedAt, now) : 0
+  const actions = [
+    ...(editLeft > 0 ? [{ label: `Edit (${editLeft} min left)`, icon: 'clock' as const, to: `/sales/${encodeURIComponent(orderNo)}/edit` }] : []),
+    ...(receipt.data && canReturn ? [{ label: 'Return / exchange', icon: 'back' as const, to: `/sales/${encodeURIComponent(orderNo)}/return` }] : []),
+  ]
   return (
     <Page
       title={`Bill ${orderNo}`}
@@ -23,7 +29,7 @@ export function ReceiptPage() {
           </ButtonLink>
         ) : undefined
       }
-      actions={receipt.data && canReturn ? [{ label: 'Return / exchange', icon: 'back', to: `/sales/${encodeURIComponent(orderNo)}/return` }] : []}
+      actions={actions}
       secondaryActions={
         receipt.data && (
           <Button size="lg" onClick={() => window.print()} autoFocus={fresh} className="max-sm:flex-1">
@@ -43,6 +49,11 @@ export function ReceiptPage() {
             <div className="print:hidden">
               <Banner tone="success" title={`Give change: ${formatPaise(receipt.data.changeGiven)}`} />
             </div>
+          )}
+          {receipt.data.editedAt && (
+            <p className="text-sm text-ink/70 print:hidden">
+              Edited by {receipt.data.editedByName} at {formatIstTime(receipt.data.editedAt)}
+            </p>
           )}
           <Receipt data={receipt.data} />
         </>

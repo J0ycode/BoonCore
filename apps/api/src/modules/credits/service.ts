@@ -121,6 +121,38 @@ export async function reduceEarned(tx: Tx, orderId: number, target: number, now 
   await tx.order.update({ where: { id: orderId }, data: { creditsEarned: net - delta } });
 }
 
+/**
+ * Sets what an edited POS bill earns to `target`, up or down, on its own lot. A bill moved to another customer first
+ * loses what it earned for the old one; the lot then moves to the new customer. Returns the credits now earned.
+ */
+export async function resetEarned(tx: Tx, orderId: number, target: number, now = new Date()) {
+  const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { customerId: true, creditLot: { select: { id: true, customerId: true } } } });
+  const lot = order.creditLot;
+  if (!lot) return target > 0 ? earnCredits(tx, orderId, now) : 0;
+  if (lot.customerId !== order.customerId) {
+    await reduceEarned(tx, orderId, 0, now);
+    if (target === 0) return 0;
+    await lockedBalance(tx, order.customerId, now);
+    await tx.creditLot.update({ where: { id: lot.id }, data: { customerId: order.customerId } });
+  }
+  await lockedBalance(tx, order.customerId, now);
+  const fresh = await tx.creditLot.findUniqueOrThrow({ where: { id: lot.id } });
+  const net = fresh.earned - fresh.reversed;
+  if (target < net) {
+    await reduceEarned(tx, orderId, target, now);
+  } else if (target > net) {
+    const add = target - net;
+    await tx.creditLot.update({
+      where: { id: lot.id },
+      data: { earned: { increment: add }, remaining: { increment: fresh.expiresAt > now ? add : 0 } },
+    });
+    await tx.creditEntry.create({ data: { customerId: order.customerId, type: "EARN", credits: add, orderId, lotId: lot.id } });
+    await payOwed(tx, order.customerId, lot.id, now);
+  }
+  await tx.order.update({ where: { id: orderId }, data: { creditsEarned: target } });
+  return target;
+}
+
 /** Gives back what an order redeemed, to the lots it came from. Idempotent: a second call finds nothing still owed. */
 export async function restoreRedeemed(tx: Tx, orderId: number) {
   const moves = await tx.creditEntry.findMany({

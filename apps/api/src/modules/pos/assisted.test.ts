@@ -81,7 +81,7 @@ describe("pos assisted by", () => {
   it("lists active staff for the till, without TEST, sandbox or inactive logins", async () => {
     const res = await agent.get("/api/admin/pos/staff-options").expect(200);
     const listed = res.body.items.map((u: { id: number }) => u.id);
-    expect(res.body.items).toContainEqual({ id: ids.helper, name: "Asst Helper", role: "STORE_STAFF" });
+    expect(res.body.items).toContainEqual({ id: ids.helper, name: "Asst Helper", role: "STORE_STAFF", staffCode: null });
     expect(listed).toContain(ids.cashier);
     expect(listed).not.toContain(ids.tester);
     expect(listed).not.toContain(ids.sandbox);

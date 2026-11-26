@@ -214,6 +214,8 @@ model User {
   email                 String?             @unique
   passwordHash          String
   role                  StaffRole           @default(STAFF)
+  /// Two-digit number code ("01".."99") printed on POS bills ("Billed: 0307"). Unique; a deleted account keeps its code.
+  staffCode             String?             @unique
   /// Embedded in the staff session JWT; bump to revoke all sessions.
   tokenVersion          Int                 @default(0)
   /// Non-owner staff may view and send customer OTPs only with this flag. DEVELOPER and OWNER always may.
@@ -403,6 +405,7 @@ model Order {
   refundTasks     RefundTask[]
   creditLot       CreditLot?
   creditEntries   CreditEntry[]
+  posEdits        PosEdit[]
 
   @@index([customerId, createdAt])
   @@index([status, reservedUntil])
@@ -588,6 +591,8 @@ enum StockMovementReason {
   ORDER_CANCEL
   ORDER_DELETED
   POS_SALE_DELETED
+  /// A POS bill edited within its edit window: lines taken off (positive) go back to the shop.
+  POS_SALE_EDIT
 }
 
 /// Append-only ledger. delta is signed. refType/refId point at the source document, e.g. ("ORDER", order.id) or ("TRANSFER", transfer.id).
@@ -1014,6 +1019,9 @@ model PosSale {
   location       Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
   cashierId      Int
   cashierName    String
+  /// Staff codes at billing time (User.staffCode), so editing a code later never changes old bills.
+  cashierCode    String?
+  assistedByCode String?
   /// Cash handed over by the customer and the change returned, in paise. Zero when no cash was taken.
   cashTendered   Int      @default(0)
   changeGiven    Int      @default(0)
@@ -1028,6 +1036,9 @@ model PosSale {
   /// the name is kept even if the account is later removed.
   assistedById   Int?
   assistedByName String?
+  /// Last edit within the 60-minute edit window (see PosEdit for the history). Null when never edited.
+  editedAt       DateTime?
+  editedByName   String?
   createdAt      DateTime @default(now())
 
   @@index([locationId, createdAt])
@@ -1204,9 +1215,40 @@ model PosCashEntry {
   voidedById    Int?
   voidedByName  String?
   voidReason    String?
+  /// Last edit within the 60-minute edit window (see PosEdit for the history). Null when never edited.
+  editedAt      DateTime?
+  editedByName  String?
+  edits         PosEdit[]
 
   @@index([locationId, day])
   @@index([day])
+}
+
+enum PosEditKind {
+  SALE
+  CASH
+}
+
+/// Every edit of a POS bill or cash entry: who, when, and the values before and after (JSON snapshots).
+/// orderId/cashEntryId go null if the bill or entry is deleted later; orderNo keeps the bill readable.
+model PosEdit {
+  id           Int           @id @default(autoincrement())
+  kind         PosEditKind
+  locationId   Int
+  orderId      Int?
+  order        Order?        @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  orderNo      String?
+  cashEntryId  Int?
+  cashEntry    PosCashEntry? @relation(fields: [cashEntryId], references: [id], onDelete: SetNull)
+  editedById   Int
+  editedByName String
+  before       Json
+  after        Json
+  createdAt    DateTime      @default(now())
+
+  @@index([orderId])
+  @@index([cashEntryId])
+  @@index([locationId, createdAt])
 }
 
 /// Quick-item buttons on a shop's till, chosen by OWNER/DEVELOPER.

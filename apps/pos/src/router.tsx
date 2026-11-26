@@ -19,6 +19,7 @@ export const router = createBrowserRouter([
       { index: true, element: <TillPage /> },
       { path: 'sales', element: <P.SalesPage /> },
       { path: 'sales/:orderNo/return', element: <ReturnRedirect /> },
+      { path: 'sales/:orderNo/edit', element: <P.EditBillPage /> },
       { path: 'receipt/:orderNo', element: <P.ReceiptPage /> },
       { path: 'day', element: <P.DayClosePage /> },
       { path: 'customers', element: <P.CustomersPage /> },

@@ -9,6 +9,7 @@ const owner: Staff = {
   email: null,
   deletedAt: null,
   role: 'OWNER',
+  staffCode: '03',
   active: true,
   createdAt: '2026-01-01T00:00:00Z',
   lastLoginAt: null,
@@ -81,5 +82,26 @@ describe('diffRoleForm attendance PIN', () => {
     expect(diffRoleForm(owner, { ...roleFormFrom(owner), attendancePin: '1234' }).problems.attendancePin).toBe(
       'Only staff and store staff have an attendance PIN',
     )
+  })
+})
+
+describe('diffRoleForm staff code', () => {
+  const values = roleFormFrom(owner)
+
+  it('sends a changed code and is not sensitive', () => {
+    expect(diffRoleForm(owner, { ...values, staffCode: '07' })).toEqual({ changes: { staffCode: '07' }, sensitive: false, problems: {} })
+  })
+
+  it('rejects codes outside 01-99 and a cleared code', () => {
+    for (const code of ['00', '7', '100', 'ab']) {
+      expect(diffRoleForm(owner, { ...values, staffCode: code }).problems.staffCode).toBe('Staff code is 2 digits, 01 to 99')
+    }
+    expect(diffRoleForm(owner, { ...values, staffCode: '' }).problems.staffCode).toBe('Enter a 2-digit staff code')
+  })
+
+  it('leaves the code out of a new user when empty, so the next free one is taken', () => {
+    const base = { ...emptyRoleForm(), name: 'Rahul', username: 'rahul', password: 'secret1' }
+    expect(diffRoleForm(undefined, base).changes.staffCode).toBeUndefined()
+    expect(diffRoleForm(undefined, { ...base, staffCode: '12' }).changes.staffCode).toBe('12')
   })
 })

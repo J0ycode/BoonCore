@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { billedInitials, itemSaving, receiptIst, receiptMethodLabel, receiptPaise, receiptTotalRows, returnHeading, returnRows, formatWhatsapp, type ReceiptData } from './receipt.ts'
+import { billedLabel, itemSaving, receiptClock, receiptIst, receiptMethodLabel, receiptPaise, receiptTotalRows, returnHeading, returnRows, formatWhatsapp, type ReceiptData } from './receipt.ts'
 
 /** The public shop website, printed in the footer. Returns terms live on the CMS page, never on the receipt. */
 const SITE = 'boonbaby.in'
@@ -33,8 +33,9 @@ export function BillReceipt({ data, printable = true, whatsapp }: { data: Receip
         <Row label="Bill" value={data.orderNo} />
         <Row label="Date" value={receiptIst(data.createdAt)} />
         <div>
-          <dt className="inline">Billed:</dt> <dd className="inline">{billedInitials(data.cashierName, data.assistedByName)}</dd>
+          <dt className="inline">Billed:</dt> <dd className="inline">{billedLabel(data)}</dd>
         </div>
+        {data.editedAt && <p>Edited {receiptClock(data.editedAt)}</p>}
         {data.approverName && <Row label="Approved by" value={data.approverName} />}
         {data.customer && <Row label="Customer" value={`${data.customer.name} ${data.customer.phone.slice(-10)}`} />}
       </dl>

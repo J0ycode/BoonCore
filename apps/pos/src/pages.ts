@@ -9,6 +9,7 @@ export const pages = {
   CustomersPage: lazyPage(() => import('./pages/customers/CustomersPage.tsx'), 'CustomersPage'),
   CustomerDetailPage: lazyPage(() => import('./pages/customers/CustomerDetailPage.tsx'), 'CustomerDetailPage'),
   DayClosePage: lazyPage(() => import('./pages/day/DayClosePage.tsx'), 'DayClosePage'),
+  EditBillPage: lazyPage(() => import('./pages/sales/EditBillPage.tsx'), 'EditBillPage'),
   ReceiptPage: lazyPage(() => import('./pages/sales/ReceiptPage.tsx'), 'ReceiptPage'),
   SalesPage: lazyPage(() => import('./pages/sales/SalesPage.tsx'), 'SalesPage'),
 }

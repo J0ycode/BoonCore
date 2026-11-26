@@ -19,10 +19,11 @@ import {
   needsOwnerApproval,
   NO_RETURN,
   discountLeft,
+  discountToText,
+  parseDiscount,
   returnBreakdown,
   settle,
   shortfallMessage,
-  type BillDiscount,
   type BillLine,
   type ReturnPick,
 } from '../../lib/bill.ts'
@@ -72,20 +73,6 @@ import { SummaryPanel } from './SummaryPanel.tsx'
 
 type DialogKind = null | 'help' | 'held' | 'line' | 'approval' | 'counter' | 'reprint' | 'confirmNew' | 'cash'
 type Done = { orderNo: string; receipt: ReceiptData | null; change: number; refund: number; refundMethod: PaymentMethod | null }
-
-const discountToText = (d: BillDiscount | undefined) => (!d ? '' : d.type === 'FLAT' ? String(d.value / 100) : String(d.value))
-
-function parseDiscount(type: 'FLAT' | 'PERCENT', text: string): { value: BillDiscount; error: string | null } {
-  const t = text.trim()
-  if (t === '') return { value: null, error: null }
-  if (type === 'FLAT') {
-    const paise = parseRupees(t)
-    return paise === null ? { value: null, error: 'Enter the discount in rupees, e.g. 50' } : { value: paise ? { type, value: paise } : null, error: null }
-  }
-  const n = Number(t)
-  if (!Number.isInteger(n) || n < 0 || n > 100) return { value: null, error: 'Enter a whole percent from 0 to 100' }
-  return { value: n ? { type, value: n } : null, error: null }
-}
 
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
 

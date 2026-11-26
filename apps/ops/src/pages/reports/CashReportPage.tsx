@@ -14,13 +14,26 @@ const isType = (v: string | null): v is CashType => CASH_TYPES.some((t) => t.val
 type CashEntry = Awaited<ReturnType<typeof fetchCashReport>>['entries'][number]
 
 function EntryStatus({ entry: e }: { entry: CashEntry }) {
-  if (!e.voidedAt) return <Badge tone="success">Counted</Badge>
+  const edited = e.editedAt && (
+    <span className="block text-xs text-ink/60">
+      Edited by {e.editedByName}, {formatDateTime(e.editedAt)}
+    </span>
+  )
+  if (!e.voidedAt) {
+    return (
+      <>
+        <Badge tone="success">Counted</Badge>
+        {edited}
+      </>
+    )
+  }
   return (
     <>
       <Badge tone="critical">Voided</Badge>
       <span className="block text-xs text-ink/60">
         {e.voidedByName}, {formatDateTime(e.voidedAt)}: {e.voidReason}
       </span>
+      {edited}
     </>
   )
 }

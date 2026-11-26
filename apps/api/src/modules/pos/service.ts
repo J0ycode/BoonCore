@@ -9,9 +9,9 @@ import { nextNumber } from "../../lib/sequence.js";
 import { applyStockChange } from "../../lib/stock.js";
 import { HttpError } from "../../middleware/error.js";
 import { CREDIT_VALUE, creditsEarnedFor, maxRedeemable } from "../credits/calc.js";
-import { creditSummary, earnCredits, lockedBalance, redeemCredits, reduceEarned } from "../credits/service.js";
-import { dayCash, expectedCashFor, openingSuggestion } from "./cash.js";
-import type { Approval, Denominations, ExchangeBody, OpenBody, ReturnBody, SaleBody, SalesQuery, SettingsBody } from "./schema.js";
+import { creditSummary, earnCredits, lockedBalance, redeemCredits, reduceEarned, resetEarned, restoreRedeemed } from "../credits/service.js";
+import { dayCash, editMsLeft, expectedCashFor, openingSuggestion } from "./cash.js";
+import type { Approval, Denominations, EditSaleBody, ExchangeBody, OpenBody, ReturnBody, SaleBody, SalesQuery, SettingsBody } from "./schema.js";
 
 type Tx = Prisma.TransactionClient;
 interface Staff {
@@ -123,13 +123,18 @@ const assistableStaff = { active: true, role: { not: "TEST" }, NOT: { username: 
 
 /** The till's "Assisted by" choices: every active staff account. */
 export async function staffOptions() {
-  return prisma.user.findMany({ where: assistableStaff, orderBy: { name: "asc" }, select: { id: true, name: true, role: true } });
+  return prisma.user.findMany({ where: assistableStaff, orderBy: { name: "asc" }, select: { id: true, name: true, role: true, staffCode: true } });
+}
+
+/** A staff member's bill code now (null when the account has none), for the sale's snapshot. */
+async function staffCodeOf(tx: Tx, id: number) {
+  return (await tx.user.findUnique({ where: { id }, select: { staffCode: true } }))?.staffCode ?? null;
 }
 
 /** Resolves the picked helper inside the sale's transaction, so the name snapshot matches the account at billing time. */
 async function resolveAssistant(tx: Tx, id: number | null | undefined) {
   if (!id) return null;
-  const user = await tx.user.findFirst({ where: { id, ...assistableStaff }, select: { id: true, name: true } });
+  const user = await tx.user.findFirst({ where: { id, ...assistableStaff }, select: { id: true, name: true, staffCode: true } });
   if (!user) throw new HttpError(400, "Assisted by must be an active staff member");
   return user;
 }
@@ -295,14 +300,11 @@ export async function findCustomer(phone: string, billsSince?: Date) {
  * Prices and records one bill inside `tx`. `creditAvailable` is returned goods' value from an exchange; it pays for the
  * bill first and the payments must cover the rest exactly. Caps for STAFF are enforced here, never on the client.
  */
-async function saleInTx(
-  tx: Tx,
-  body: SaleBody,
-  staff: Staff,
-  approver: Approver | null,
-  ip: string | null,
-  creditAvailable = 0,
-) {
+/**
+ * Checks and prices a bill without writing it: lines, discount and its approval, Boon Credits, round-off and payments.
+ * Shared by new bills and bill edits so both follow the same rules. Upserts the customer row only.
+ */
+async function priceSale(tx: Tx, body: SaleBody, staff: Staff, approver: Approver | null, creditAvailable: number) {
   const shop = await requireShop(tx, body.locationId);
   if (!shop.billPrefix) {
     throw new HttpError(400, `${shop.name} has no bill number prefix yet. Ask the owner to set it on the Locations page.`);
@@ -397,9 +399,23 @@ async function saleInTx(
         update: {},
       });
 
-  const orderNo = posBillNo(shop.billPrefix, await nextNumber(tx, posBillKey(shop.id)));
-  const now = new Date();
   const approvedBy = needsApproval ? approver : null;
+  return { shop, billPrefix: shop.billPrefix, assistant, items, subtotal, discount, credits, creditDiscount, roundOff, total, credit, cash, cashTendered, customer, approvedBy };
+}
+
+async function saleInTx(
+  tx: Tx,
+  body: SaleBody,
+  staff: Staff,
+  approver: Approver | null,
+  ip: string | null,
+  creditAvailable = 0,
+) {
+  const { shop, billPrefix, assistant, items, subtotal, discount, credits, creditDiscount, roundOff, total, credit, cash, cashTendered, customer, approvedBy } =
+    await priceSale(tx, body, staff, approver, creditAvailable);
+  const orderNo = posBillNo(billPrefix, await nextNumber(tx, posBillKey(shop.id)));
+  const now = new Date();
+  const cashierCode = await staffCodeOf(tx, staff.id);
   const order = await tx.order.create({
     data: {
       orderNo,
@@ -436,6 +452,7 @@ async function saleInTx(
           locationId: shop.id,
           cashierId: staff.id,
           cashierName: staff.name,
+          cashierCode,
           cashTendered,
           changeGiven: cashTendered - cash,
           roundOff,
@@ -444,6 +461,7 @@ async function saleInTx(
           approverName: approvedBy?.name ?? null,
           assistedById: assistant?.id ?? null,
           assistedByName: assistant?.name ?? null,
+          assistedByCode: assistant?.staffCode ?? null,
         },
       },
     },
@@ -511,6 +529,222 @@ export async function createSale(body: SaleBody, staff: Staff, ip: string | null
   };
 }
 
+// ---- Bill edits ----
+
+type EditableSale = { status: OrderStatus; createdAt: Date; returnCount: number; exchangeCredit: number };
+
+/** Why a bill cannot be edited at `now`, or null when it can. */
+export function saleEditBlock(s: EditableSale, now = new Date()) {
+  if (s.status !== "DELIVERED") return "Cancelled bills cannot be edited";
+  if (s.returnCount > 0) return "This bill has a return or exchange against it and can no longer be edited";
+  if (s.exchangeCredit > 0) return "Exchange bills cannot be edited";
+  if (editMsLeft(s.createdAt, now) === 0) return "Bills can be edited only within 60 minutes of billing";
+  return null;
+}
+
+/** Ms of the edit window left for a bill now; 0 when it cannot be edited at all. */
+const saleEditMsLeft = (s: EditableSale, now = new Date()) => (saleEditBlock(s, now) ? 0 : editMsLeft(s.createdAt, now));
+
+/** The billing staff picked on an edit: an active, real staff account. */
+async function resolveCashier(tx: Tx, id: number) {
+  const user = await tx.user.findFirst({ where: { id, ...assistableStaff }, select: { id: true, name: true, staffCode: true } });
+  if (!user) throw new HttpError(400, "Billed by must be an active staff member");
+  return user;
+}
+
+const editInclude = {
+  customer: { select: { name: true, phone: true } },
+  items: { orderBy: { id: "asc" } },
+  payments: { orderBy: { id: "asc" } },
+  posSale: true,
+  _count: { select: { posReturns: true } },
+} satisfies Prisma.OrderInclude;
+type EditOrder = Prisma.OrderGetPayload<{ include: typeof editInclude }>;
+
+/** What the PosEdit row keeps of a bill, before and after. */
+const saleSnapshot = (o: EditOrder) => ({
+  customer: o.customer.phone === WALK_IN_PHONE ? null : { phone: o.customer.phone, name: o.customer.name },
+  items: o.items.map((i) => ({ variantId: i.variantId, sku: i.sku, productName: i.productName, variantLabel: i.variantLabel, price: i.price, qty: i.qty })),
+  payments: o.payments.map((p) => ({ method: p.method, amount: p.amount, reference: p.reference })),
+  subtotal: o.subtotal,
+  discount: o.discount,
+  total: o.total,
+  creditsRedeemed: o.creditsRedeemed,
+  creditsEarned: o.creditsEarned,
+  roundOff: o.posSale?.roundOff ?? 0,
+  cashTendered: o.posSale?.cashTendered ?? 0,
+  cashierName: o.posSale?.cashierName ?? null,
+  assistedByName: o.posSale?.assistedByName ?? null,
+  approverName: o.posSale?.approverName ?? null,
+});
+
+/**
+ * Rewrites a POS bill within its edit window: lines, payments, customer, discount and staff. Priced by the same rules as
+ * a new bill. Stock moves by the difference per product at the bill's shop, the credits it used go back before the new
+ * amount is taken, what it earns is reset to the new total, and the before/after values go into PosEdit. Same number.
+ */
+export async function editSale(orderNo: string, body: EditSaleBody, staff: Staff, ip: string | null = null, now = new Date()) {
+  const approver = body.approval ? await verifyApprover(body.approval) : null;
+  return prisma.$transaction(async (tx) => {
+    const found = await tx.order.findUnique({ where: { orderNo }, select: { id: true, channel: true } });
+    if (!found || found.channel !== "POS") throw new HttpError(404, "Sale not found");
+    // Lock the order row so an edit and a return (or two edits) cannot interleave.
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${found.id} FOR UPDATE`;
+    const order = await tx.order.findUniqueOrThrow({ where: { id: found.id }, include: editInclude });
+    const sale = order.posSale;
+    if (!sale) throw new HttpError(404, "Sale not found");
+    const blocked = saleEditBlock(
+      { status: order.status, createdAt: order.createdAt, returnCount: order._count.posReturns, exchangeCredit: sale.exchangeCredit },
+      now,
+    );
+    if (blocked) throw new HttpError(409, blocked);
+    if (order.items.some((i) => i.variantId === null)) throw new HttpError(409, "A product on this bill was deleted, so the bill can no longer be edited");
+
+    // Credits this bill used go back first, so the edited bill can use them again. What it earned goes too, so it can
+    // never spend its own credits; the new amount is earned again below.
+    await restoreRedeemed(tx, order.id);
+    await resetEarned(tx, order.id, 0, now);
+    const { cashierId, ...saleFields } = body;
+    const priced = await priceSale(tx, { ...saleFields, locationId: sale.locationId }, staff, approver, 0);
+    const cashier =
+      cashierId && cashierId !== sale.cashierId
+        ? await resolveCashier(tx, cashierId)
+        : { id: sale.cashierId, name: sale.cashierName, staffCode: sale.cashierCode ?? (await staffCodeOf(tx, sale.cashierId)) };
+
+    await tx.orderItem.deleteMany({ where: { orderId: order.id } });
+    await tx.payment.deleteMany({ where: { orderId: order.id } });
+    await tx.order.update({
+      where: { id: order.id },
+      data: {
+        customerId: priced.customer.id,
+        shipName: body.customer?.name ?? priced.customer.name,
+        shipPhone: priced.customer.phone ?? body.customer?.phone ?? WALK_IN_PHONE,
+        subtotal: priced.subtotal,
+        discount: priced.discount,
+        total: priced.total,
+        creditsRedeemed: priced.credits,
+        creditDiscount: priced.creditDiscount,
+        items: { create: priced.items },
+        payments: {
+          create: body.payments.map((p, i) => ({
+            provider: "POS" as const,
+            providerOrderId: `${orderNo}-${i + 1}`,
+            status: "SUCCESS" as const,
+            amount: p.amount,
+            method: p.method,
+            reference: p.reference ?? null,
+          })),
+        },
+        posSale: {
+          update: {
+            cashierId: cashier.id,
+            cashierName: cashier.name,
+            cashierCode: cashier.staffCode,
+            cashTendered: priced.cashTendered,
+            changeGiven: priced.cashTendered - priced.cash,
+            roundOff: priced.roundOff,
+            approverId: priced.approvedBy?.id ?? null,
+            approverName: priced.approvedBy?.name ?? null,
+            assistedById: priced.assistant?.id ?? null,
+            assistedByName: priced.assistant?.name ?? null,
+            assistedByCode: priced.assistant?.staffCode ?? null,
+            editedAt: now,
+            editedByName: staff.name,
+          },
+        },
+      },
+    });
+
+    if (priced.approvedBy) {
+      await tx.auditLog.create({
+        data: { actorId: priced.approvedBy.id, action: "pos.discount_approved", targetType: "Order", targetId: orderNo, fields: ["billDiscount"], ip },
+      });
+    }
+
+    // Walk-in bills neither spend nor earn credits.
+    const walkIn = !body.customer || priced.customer.phone === WALK_IN_PHONE;
+    if (!walkIn) await redeemCredits(tx, { customerId: priced.customer.id, orderId: order.id, credits: priced.credits }, now);
+    const creditsEarned = await resetEarned(tx, order.id, walkIn ? 0 : creditsEarnedFor(priced.total), now);
+
+    // Stock: only the difference per product moves. More units sell as on a new bill (may go below zero); fewer go back.
+    const qtyBy = (lines: { variantId: number | null; qty: number }[]) => {
+      const m = new Map<number, number>();
+      for (const l of lines) if (l.variantId !== null) m.set(l.variantId, (m.get(l.variantId) ?? 0) + l.qty);
+      return m;
+    };
+    const oldQty = qtyBy(order.items);
+    const newQty = qtyBy(priced.items);
+    for (const variantId of new Set([...oldQty.keys(), ...newQty.keys()])) {
+      const sold = (newQty.get(variantId) ?? 0) - (oldQty.get(variantId) ?? 0);
+      if (sold === 0) continue;
+      await applyStockChange(tx, {
+        variantId,
+        locationId: sale.locationId,
+        delta: -sold,
+        reason: sold > 0 ? "POS_SALE" : "POS_SALE_EDIT",
+        refType: "ORDER",
+        refId: order.id,
+        userId: staff.id,
+        allowNegative: true,
+      });
+    }
+
+    const after = await tx.order.findUniqueOrThrow({ where: { id: order.id }, include: editInclude });
+    const edit = await tx.posEdit.create({
+      data: {
+        kind: "SALE",
+        locationId: sale.locationId,
+        orderId: order.id,
+        orderNo,
+        editedById: staff.id,
+        editedByName: staff.name,
+        before: saleSnapshot(order),
+        after: saleSnapshot(after),
+      },
+    });
+    return {
+      orderNo,
+      total: priced.total,
+      roundOff: priced.roundOff,
+      changeGiven: priced.cashTendered - priced.cash,
+      approverName: priced.approvedBy?.name ?? null,
+      creditsRedeemed: priced.credits,
+      creditsEarned,
+      editId: edit.id,
+    };
+  });
+}
+
+/** A bill as the edit screen loads it: the lines as product hits with their qty and charged price, and the rest. */
+export async function saleForEdit(orderNo: string) {
+  const order = await prisma.order.findUnique({ where: { orderNo }, include: editInclude });
+  if (!order || order.channel !== "POS" || !order.posSale) throw new HttpError(404, "Sale not found");
+  const sale = order.posSale;
+  const blocked = saleEditBlock({ status: order.status, createdAt: order.createdAt, returnCount: order._count.posReturns, exchangeCredit: sale.exchangeCredit });
+  const ids = order.items.flatMap((i) => (i.variantId === null ? [] : [i.variantId]));
+  const variants = await prisma.productVariant.findMany({ where: { id: { in: ids } }, include: hitInclude(sale.locationId) });
+  const byId = new Map(variants.map((v) => [v.id, v]));
+  return {
+    orderNo,
+    createdAt: order.createdAt,
+    editMsLeft: blocked ? 0 : editMsLeft(order.createdAt),
+    blockedReason: blocked,
+    lines: order.items.flatMap((i) => {
+      const v = i.variantId === null ? undefined : byId.get(i.variantId);
+      return v ? [{ ...toHit(v), qty: i.qty, unitPrice: i.price }] : [];
+    }),
+    discount: order.discount,
+    customer: order.customer.phone === WALK_IN_PHONE ? null : order.customer,
+    creditsRedeemed: order.creditsRedeemed,
+    creditsEarned: order.creditsEarned,
+    payments: order.payments.map((p) => ({ method: p.method, amount: p.amount, reference: p.reference })),
+    cashTendered: sale.cashTendered,
+    cashierId: sale.cashierId,
+    cashierName: sale.cashierName,
+    assistedById: sale.assistedById,
+  };
+}
+
 const receiptInclude = {
   customer: { select: { name: true, phone: true } },
   items: { orderBy: { id: "asc" }, include: { posReturnItems: { select: { qty: true } } } },
@@ -540,7 +774,9 @@ const isDamagedReturn = (r: Pick<ExchangeReturn, "items">) => r.items.length > 0
 /** Return value is the price of the returned units before discounts; refundAmount is what was paid for them. */
 const returnValueOf = (r: Pick<ExchangeReturn, "refundAmount" | "discountTakenBack" | "roundOff">) => r.refundAmount + r.discountTakenBack - r.roundOff;
 
-function toReceipt(order: ReceiptOrder, brand: string, exchange: ExchangeReturn | null, creditBalance: number | null) {
+type BillCodes = { cashierCode: string | null; assistedByCode: string | null };
+
+function toReceipt(order: ReceiptOrder, brand: string, exchange: ExchangeReturn | null, creditBalance: number | null, codes: BillCodes) {
   const sale = order.posSale!;
   const walkIn = order.customer.phone === WALK_IN_PHONE;
   return {
@@ -552,7 +788,13 @@ function toReceipt(order: ReceiptOrder, brand: string, exchange: ExchangeReturn 
     shop: sale.location,
     cashierName: sale.cashierName,
     assistedByName: sale.assistedByName,
+    /** Staff codes for the "Billed:" line: as stored at billing, else the account's code now; null falls back to initials. */
+    ...codes,
     approverName: sale.approverName,
+    /** Last edit (null when never edited) and the ms of the edit window left now; 0 when it cannot be edited. */
+    editedAt: sale.editedAt,
+    editedByName: sale.editedByName,
+    editMsLeft: saleEditMsLeft({ status: order.status, createdAt: order.createdAt, returnCount: order.posReturns.length, exchangeCredit: sale.exchangeCredit }),
     customer: walkIn ? null : order.customer,
     items: order.items.map((i) => ({
       id: i.id,
@@ -636,6 +878,17 @@ export function limitedSalesWindow(now = new Date()) {
   return { first, last: istYmd(now), start: istDateStart(first) };
 }
 
+/** Bills from before codes were stored fall back to the staff member's code now, looked up by id. */
+async function billCodes(sale: { cashierId: number; cashierCode: string | null; assistedById: number | null; assistedByCode: string | null }): Promise<BillCodes> {
+  const missing = [sale.cashierCode ? null : sale.cashierId, sale.assistedByCode || !sale.assistedById ? null : sale.assistedById].filter((id) => id !== null);
+  const users = missing.length ? await prisma.user.findMany({ where: { id: { in: missing } }, select: { id: true, staffCode: true } }) : [];
+  const now = (id: number | null) => users.find((u) => u.id === id)?.staffCode ?? null;
+  return {
+    cashierCode: sale.cashierCode ?? now(sale.cashierId),
+    assistedByCode: sale.assistedById ? (sale.assistedByCode ?? now(sale.assistedById)) : null,
+  };
+}
+
 export async function getReceipt(orderNo: string) {
   const order = await prisma.order.findUnique({ where: { orderNo }, include: receiptInclude });
   if (!order || order.channel !== "POS" || !order.posSale) throw new HttpError(404, "Sale not found");
@@ -653,7 +906,7 @@ export async function getReceipt(orderNo: string) {
       })
     : null;
   const creditBalance = order.customer.phone === WALK_IN_PHONE ? null : (await creditSummary(order.customerId)).balance;
-  return toReceipt(order, await brandName(), from, creditBalance);
+  return toReceipt(order, await brandName(), from, creditBalance, await billCodes(order.posSale));
 }
 
 export async function listSales({ locationId, day, q, method, returned }: SalesQuery) {
@@ -681,7 +934,7 @@ export async function listSales({ locationId, day, q, method, returned }: SalesQ
       customer: { select: { name: true, phone: true } },
       payments: { select: { method: true, amount: true } },
       posReturns: { select: { refundAmount: true } },
-      posSale: { select: { cashierName: true, assistedByName: true } },
+      posSale: { select: { cashierName: true, assistedByName: true, exchangeCredit: true, editedAt: true, editedByName: true } },
       _count: { select: { items: true } },
     },
   });
@@ -696,6 +949,9 @@ export async function listSales({ locationId, day, q, method, returned }: SalesQ
       customer: o.customer.phone === WALK_IN_PHONE ? null : o.customer,
       methods: [...new Set(o.payments.map((p) => p.method).filter((m) => m !== null))],
       refunded: o.posReturns.reduce((sum, r) => sum + r.refundAmount, 0),
+      editedAt: o.posSale?.editedAt ?? null,
+      editedByName: o.posSale?.editedByName ?? null,
+      editMsLeft: saleEditMsLeft({ status: o.status, createdAt: o.createdAt, returnCount: o.posReturns.length, exchangeCredit: o.posSale?.exchangeCredit ?? 0 }),
     })),
   };
 }

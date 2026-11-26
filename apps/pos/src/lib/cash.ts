@@ -10,6 +10,7 @@ export const CASH_CATEGORIES: Record<CashType, { value: string; label: string }[
     { value: 'SUPPLIES', label: 'Supplies' },
     { value: 'REPAIRS', label: 'Repairs' },
     { value: 'SALARY_ADVANCE', label: 'Salary advance' },
+    { value: 'CHITTY', label: 'Chitty' },
     { value: 'OTHER', label: 'Other' },
   ],
   WITHDRAWAL: [
@@ -70,3 +71,7 @@ export function validateCashForm({ type, category, amountText, note }: CashForm)
 export const canVoid = (entry: CashEntry, user: { id: number | string; role: string }, now = Date.now()) =>
   !entry.voidedAt &&
   ((user.role !== 'STAFF' && user.role !== 'STORE_STAFF') || (entry.createdById === Number(user.id) && now - Date.parse(entry.createdAt) <= STAFF_VOID_WINDOW_MS))
+
+/** Whether the signed-in user may edit this entry: STAFF and STORE_STAFF only their own. The API has the final say. */
+export const canEditEntry = (entry: CashEntry, user: { id: number | string; role: string }) =>
+  !entry.voidedAt && ((user.role !== 'STAFF' && user.role !== 'STORE_STAFF') || entry.createdById === Number(user.id))

@@ -17,6 +17,7 @@ export const CASH_CATEGORIES: Record<CashType, { value: string; label: string }[
     { value: 'SUPPLIES', label: 'Supplies' },
     { value: 'REPAIRS', label: 'Repairs' },
     { value: 'SALARY_ADVANCE', label: 'Salary advance' },
+    { value: 'CHITTY', label: 'Chitty' },
     { value: 'OTHER', label: 'Other' },
   ],
   WITHDRAWAL: [
@@ -69,6 +70,8 @@ export type CashReport = {
     voidedAt: string | null
     voidedByName: string | null
     voidReason: string | null
+    editedAt: string | null
+    editedByName: string | null
   }[]
   truncated: boolean
   shops: { id: number; name: string }[]

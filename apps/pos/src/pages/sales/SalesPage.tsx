@@ -3,10 +3,10 @@ import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useShop } from '../../components/Layout.tsx'
 import { SaleDeleteDialog, useCanDelete } from '../../components/SaleDeleteDialog.tsx'
-import { ButtonLink, Card, DeleteButton, EmptyState, Page, ResponsiveTable, Toolbar } from '@boon/ui'
+import { ButtonLink, Card, DeleteButton, EmptyState, Page, ResponsiveTable, Toolbar, useNow } from '@boon/ui'
 import { formatPaise } from '../../lib/format.ts'
 import { fieldClass } from '../../lib/forms.ts'
-import { fetchSales, formatIstTime, methodLabel, paymentMethods, salesWindowStart, todayIst, type PaymentMethod } from '../../lib/pos.ts'
+import { editMinutesLeft, fetchSales, formatIstTime, methodLabel, paymentMethods, salesWindowStart, todayIst, type PaymentMethod } from '../../lib/pos.ts'
 import { isShopStaff } from '../../lib/access.ts'
 import { fetchMe, meQueryKey } from '../../lib/api.ts'
 
@@ -32,6 +32,8 @@ export function SalesPage() {
   const queryClient = useQueryClient()
   const [deleting, setDeleting] = useState<string | null>(null)
   const [draft, setDraft] = useState(q)
+  const now = useNow()
+  const editLeft = (s: Sale) => editMinutesLeft(s.editMsLeft, sales.dataUpdatedAt, now)
 
   const setParam = (key: string, value: string) => {
     const next = new URLSearchParams(params)
@@ -113,7 +115,16 @@ export function SalesPage() {
             onRetry={() => sales.refetch()}
             rowHref={(s) => `/receipt/${encodeURIComponent(s.orderNo)}`}
             columns={[
-              { id: 'bill', header: 'Bill', cell: (s) => s.orderNo },
+              {
+                id: 'bill',
+                header: 'Bill',
+                cell: (s) => (
+                  <>
+                    {s.orderNo}
+                    {s.editedAt && <span className="block text-xs text-ink/60">Edited {formatIstTime(s.editedAt)}</span>}
+                  </>
+                ),
+              },
               { id: 'time', header: 'Time', cell: (s) => formatIstTime(s.createdAt) },
               { id: 'customer', header: 'Customer', cell: customerText },
               { id: 'method', header: 'Paid by', cell: (s) => s.methods.map(methodLabel).join(' + ') },
@@ -124,7 +135,7 @@ export function SalesPage() {
             card={{
               primary: (s) => s.orderNo,
               secondary: (s) =>
-                `${formatIstTime(s.createdAt)} · ${customerText(s)} · ${s.methods.map(methodLabel).join(' + ')} · Billed by ${s.cashierName ?? '—'} · Assisted by ${s.assistedByName ?? '—'}`,
+                `${formatIstTime(s.createdAt)}${s.editedAt ? ` (edited ${formatIstTime(s.editedAt)})` : ''} · ${customerText(s)} · ${s.methods.map(methodLabel).join(' + ')} · Billed by ${s.cashierName ?? '—'} · Assisted by ${s.assistedByName ?? '—'}`,
               trailing: total,
             }}
             rowActions={(s) => (
@@ -132,6 +143,11 @@ export function SalesPage() {
                 <ButtonLink to={`/receipt/${encodeURIComponent(s.orderNo)}`} className="min-h-11 px-4 max-sm:hidden">
                   View / reprint
                 </ButtonLink>
+                {editLeft(s) > 0 && (
+                  <ButtonLink to={`/sales/${encodeURIComponent(s.orderNo)}/edit`} className="min-h-11 px-4">
+                    Edit ({editLeft(s)} min left)
+                  </ButtonLink>
+                )}
                 <ButtonLink to={`/?return=${encodeURIComponent(s.orderNo)}`} className="min-h-11 px-4">
                   Return
                 </ButtonLink>

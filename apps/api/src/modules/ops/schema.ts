@@ -13,6 +13,8 @@ const optionalEmail = z
   .nullish()
   .transform((s) => (s ? s.trim().toLowerCase() : null));
 const locationIds = z.array(z.number().int().positive()).max(50);
+/** Two-digit staff number printed on POS bills, "01" to "99". */
+const staffCode = z.string().trim().regex(/^(0[1-9]|[1-9]\d)$/, "Staff code is 2 digits, 01 to 99");
 
 export const staffCreateBody = z.object({
   name: personName,
@@ -21,6 +23,8 @@ export const staffCreateBody = z.object({
   role: z.enum(STAFF_ROLES),
   active: z.boolean().default(true),
   locationIds: locationIds.default([]),
+  /** Leave out to take the next free code. */
+  staffCode: staffCode.optional(),
   password,
   /** The acting developer's own password: creating an account sets a login ID, role and password. */
   currentPassword,
@@ -34,6 +38,7 @@ export const staffUpdateBody = z
     role: z.enum(STAFF_ROLES),
     active: z.boolean(),
     locationIds,
+    staffCode,
     /** New password; leave out to keep the current one. */
     password,
     /** Attendance kiosk PIN (STAFF and STORE_STAFF only): 4-6 digits to set or change, null to clear, leave out to keep. */
