@@ -21,7 +21,7 @@ const OAUTH_COOKIE = "bb_oauth_state";
 const oauthCookie = { httpOnly: true, sameSite: "lax" as const, secure: isProduction, path: "/api/auth/google" };
 
 /** Records a website sign-in, which makes the customer a website customer in the admin (see customers/scope.ts). */
-const markWebsiteLogin = (id: number) => prisma.customer.update({ where: { id }, data: { websiteLoginAt: new Date() } });
+export const markWebsiteLogin = (id: number) => prisma.customer.update({ where: { id }, data: { websiteLoginAt: new Date() } });
 
 export const authRouter = Router();
 

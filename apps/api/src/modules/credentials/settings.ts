@@ -1,3 +1,4 @@
+import { cachedConfig, loginAvailable } from "../whatsapp/config.js";
 import nodemailer from "nodemailer";
 import { z } from "zod";
 import { commerce, paymentConfigProblem } from "../../lib/config.js";
@@ -157,6 +158,6 @@ export function publicSettings() {
   const { freeDeliveryThresholdPaise, deliveryFeePaise } = commerce();
   const whatsapp = setting("whatsapp.number")?.replace(/\D/g, "") || null;
   // Which extra sign-in options the shop shows: Google needs its keys, email codes need working SMTP.
-  const login = { google: googleConfigured(), email: emailLoginAvailable() };
+  const login = { google: googleConfigured(), email: emailLoginAvailable(), whatsapp: loginAvailable(cachedConfig()) };
   return { whatsappNumber: whatsapp, freeDeliveryThresholdPaise, deliveryFeePaise, social: socialProfiles(), login };
 }

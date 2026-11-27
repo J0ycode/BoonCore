@@ -52,6 +52,7 @@ import { storesRouter } from "./modules/stores/routes.js";
 import { stockImportsRouter } from "./modules/stock-imports/routes.js";
 import { storeProductsRouter } from "./modules/store-products/routes.js";
 import { widgetRouter } from "./modules/widget/routes.js";
+import { adminWhatsAppRouter, whatsappAuthRouter, whatsappWebhookRouter } from "./modules/whatsapp/routes.js";
 
 export function createApp() {
   const app = express();
@@ -70,6 +71,7 @@ export function createApp() {
   app.use(cors({ origin: process.env.SHOP_ORIGIN?.split(","), credentials: true }));
   // Mounted before the JSON parser: the webhook signature is verified over the raw body.
   app.use("/api/payments", paymentsRouter);
+  app.use("/api/whatsapp", whatsappWebhookRouter);
   // Web-vitals beacons may arrive as text/plain; the router parses its own 2 KB body.
   app.use("/api/rum", rumRouter);
   // Store "Import stock": up to 5,000 parsed sheet rows, more than the API-wide 1 MB. Mounted here so the larger
@@ -121,6 +123,7 @@ export function createApp() {
   app.use("/api/settings", publicSettingsRouter);
   app.use("/api/stores", storesRouter);
   app.use("/api", catalogRouter);
+  app.use("/api/auth/whatsapp", whatsappAuthRouter);
   app.use("/api/auth", authRouter);
   // Any successful admin write (products, stock, CMS, settings, POS) clears the public read cache.
   app.use("/api/admin", invalidateOnWrite);
@@ -138,6 +141,7 @@ export function createApp() {
   app.use("/api/admin/back-in-stock", requireStaff, requireRole(...access.full), adminBackInStockRouter);
   // Store "Online orders": pack and ship website orders. Store staff yes, shop STAFF no.
   app.use("/api/admin/fulfilment", requireStaff, requireRole(...access.catalog), fulfilmentRouter);
+  app.use("/api/admin/whatsapp", requireStaff, requireRole(...access.full), adminWhatsAppRouter);
   app.use("/api/admin/settings", requireStaff, requireRole(...access.full), adminSettingsRouter);
   app.use("/api/admin/cms", requireStaff, requireRole(...access.full), adminCmsRouter);
   app.use("/api/admin/coupons", requireStaff, requireRole(...access.full), adminCouponsRouter);

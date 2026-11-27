@@ -81,7 +81,11 @@ export async function verifyOtp(phone: string, otp: string, signedInCustomerId: 
   // Deleting makes the OTP single-use even under concurrent verifies: only the request that deletes the row signs in.
   const used = await prisma.otpRequest.deleteMany({ where: { id: req.id } });
   if (used.count === 0) throw new HttpError(400, "OTP expired or not requested. Please request a new one");
+  return customerForPhone(phone, req.name, signedInCustomerId);
+}
 
+/** The customer a proven phone signs in as (shared by the OTP and WhatsApp logins). */
+export async function customerForPhone(phone: string, name: string, signedInCustomerId: number | null = null) {
   // A signed-in account without a phone (made by Google or an email code) takes the proven phone, unless another
   // account already has it: then that phone's own account signs in, as before.
   if (signedInCustomerId) {
@@ -96,7 +100,7 @@ export async function verifyOtp(phone: string, otp: string, signedInCustomerId: 
 
   return prisma.customer.upsert({
     where: { phone },
-    create: { phone, name: req.name },
+    create: { phone, name },
     update: {},
     select: { ...customerSelect, tokenVersion: true },
   });

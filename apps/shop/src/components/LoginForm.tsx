@@ -3,7 +3,7 @@ import { useEffect, useId, useState, type FormEvent } from 'react'
 import { useLocation, useSearchParams } from 'react-router'
 import { ApiError, errorMessage } from '../lib/api.ts'
 import { usePublicSettings } from '../lib/settings.ts'
-import { googleLoginHref, requestEmailCode, requestOtp, verifyEmailCode, verifyOtp } from '../lib/shop.ts'
+import { googleLoginHref, pollWhatsAppLogin, requestEmailCode, requestOtp, startWhatsAppLogin, verifyEmailCode, verifyOtp, type WhatsAppChallenge } from '../lib/shop.ts'
 
 export const MOBILE_RE = /^[6-9]\d{9}$/
 const input =
@@ -149,6 +149,89 @@ function EmailCodeForm() {
   )
 }
 
+/** Locally drawn QR (rows of "0"/"1" from the API): no image service and nothing new for the CSP. */
+function QrCode({ rows, label }: { rows: string[]; label: string }) {
+  const size = rows.length + 8
+  const path = rows.flatMap((row, y) => [...row].map((cell, x) => (cell === '1' ? `M${x + 4} ${y + 4}h1v1h-1z` : ''))).join('')
+  return (
+    <svg role="img" aria-label={label} viewBox={`0 0 ${size} ${size}`} className="mx-auto size-44 rounded-lg bg-white" shapeRendering="crispEdges">
+      <path d={path} fill="#000" />
+    </svg>
+  )
+}
+
+const WA_MESSAGES: Record<string, string> = {
+  expired: 'This code expired. Please start again.',
+  mismatch: 'The code was sent from a different WhatsApp number. Please send it from the number you entered.',
+  used: 'This code was already used. Please start again.',
+}
+
+/** "Message us the code" login: the customer sends the code from their WhatsApp; this page polls until it arrives. */
+function WhatsAppVerify({ challenge, mobile, onBack }: { challenge: WhatsAppChallenge; mobile: string; onBack: () => void }) {
+  const qc = useQueryClient()
+  const [ended, setEnded] = useState<string | null>(null)
+  const [pollError, setPollError] = useState(false)
+
+  useEffect(() => {
+    const abort = new AbortController()
+    let timer: ReturnType<typeof setTimeout>
+    const tick = async () => {
+      try {
+        const status = await pollWhatsAppLogin(qc, challenge, abort.signal)
+        setPollError(false)
+        if (status === 'verified') return
+        if (status !== 'pending') return setEnded(status)
+      } catch (err) {
+        if (abort.signal.aborted) return
+        if (err instanceof ApiError && err.status === 404) return setEnded('expired')
+        setPollError(true)
+      }
+      timer = setTimeout(tick, 2500)
+    }
+    timer = setTimeout(tick, 2500)
+    return () => {
+      abort.abort()
+      clearTimeout(timer)
+    }
+  }, [qc, challenge])
+
+  return (
+    <div className="mt-6 grid gap-4">
+      <p className="text-sm">
+        Logging in as <strong>+91 {mobile}</strong>{' '}
+        <button type="button" className="font-medium text-berry-700 underline" onClick={onBack}>
+          Change
+        </button>
+      </p>
+      {ended ? (
+        <>
+          <p className="text-sm text-berry-700" role="alert">{WA_MESSAGES[ended] ?? WA_MESSAGES.expired}</p>
+          <button type="button" className={primary} onClick={onBack}>Start again</button>
+        </>
+      ) : (
+        <>
+          <p className="text-sm text-muted">
+            Tap the button, then press send in WhatsApp. Send it from the number above. This page logs you in by itself.
+          </p>
+          <a href={challenge.link} target="_blank" rel="noopener noreferrer" className={primary}>
+            Open WhatsApp and send code
+          </a>
+          <div className="hidden rounded-card border border-line p-4 text-center md:block">
+            <p className="mb-3 text-sm text-muted">On a computer? Scan with your phone camera.</p>
+            <QrCode rows={challenge.qr} label="QR code that opens WhatsApp with your login code" />
+          </div>
+          <p className="text-center text-sm">
+            Your code: <strong className="font-mono tracking-[0.3em]">{challenge.code}</strong>
+          </p>
+          <p aria-live="polite" className="text-center text-sm text-muted">
+            {pollError ? 'Connection problem, still trying…' : 'Waiting for your message…'}
+          </p>
+        </>
+      )}
+    </div>
+  )
+}
+
 /** Google and email-code sign-in, each shown only once configured on the server. */
 function OtherLoginOptions() {
   const { login } = usePublicSettings()
@@ -181,7 +264,9 @@ export function LoginForm() {
   const [name, setName] = useState('')
   const [mobile, setMobile] = useState('')
   const [otp, setOtp] = useState('')
-  const [step, setStep] = useState<'details' | 'otp'>('details')
+  const [step, setStep] = useState<'details' | 'otp' | 'whatsapp'>('details')
+  const [challenge, setChallenge] = useState<WhatsAppChallenge | null>(null)
+  const { login } = usePublicSettings()
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -204,6 +289,22 @@ export function LoginForm() {
       const wait = secondsFrom(err)
       if (wait > 0) cooldown.start(wait)
       setError(errorMessage(err, 'Could not send OTP. Please try again.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const startWhatsApp = async () => {
+    setError(null)
+    if (!name.trim()) return setError('Please enter your name.')
+    if (!MOBILE_RE.test(mobile)) return setError('Enter a valid 10-digit mobile number starting with 6-9.')
+    setBusy(true)
+    try {
+      setChallenge(await startWhatsAppLogin(name.trim(), phone))
+      setStep('whatsapp')
+      setStatus(null)
+    } catch (err) {
+      setError(errorMessage(err, 'Could not start WhatsApp verification. Please try again.'))
     } finally {
       setBusy(false)
     }
@@ -255,7 +356,14 @@ export function LoginForm() {
           <button type="submit" className={primary} disabled={busy || cooldown.left > 0}>
             {busy ? 'Sending…' : cooldown.left > 0 ? `Send OTP in ${cooldown.left}s` : 'Send OTP'}
           </button>
+          {login.whatsapp && (
+            <button type="button" className="btn-secondary btn-lg w-full" onClick={startWhatsApp} disabled={busy}>
+              Verify on WhatsApp
+            </button>
+          )}
         </form>
+      ) : step === 'whatsapp' && challenge ? (
+        <WhatsAppVerify challenge={challenge} mobile={mobile} onBack={() => { setStep('details'); setChallenge(null); setError(null) }} />
       ) : (
         <form onSubmit={verify} noValidate className="mt-6 grid gap-4">
           <p className="text-sm">

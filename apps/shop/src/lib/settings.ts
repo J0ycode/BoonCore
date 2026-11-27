@@ -22,7 +22,7 @@ export type PublicSettings = {
   deliveryFeePaise: number
   social: SocialProfiles
   /** Extra sign-in options, each true only once configured on the server (Google keys; SMTP for email codes). */
-  login: { google: boolean; email: boolean }
+  login: { google: boolean; email: boolean; whatsapp?: boolean }
 }
 
 /** The API's own defaults, shown only until the live values load. */

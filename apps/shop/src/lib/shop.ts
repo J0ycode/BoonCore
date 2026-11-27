@@ -25,6 +25,21 @@ export async function verifyOtp(qc: QueryClient, phone: string, otp: string) {
   return afterLogin(qc, customer)
 }
 
+export type WhatsAppChallenge = { id: string; secret: string; code: string; expiresAt: string; link: string; qr: string[] }
+export type WhatsAppStatus = 'pending' | 'verified' | 'expired' | 'mismatch' | 'used'
+
+export const startWhatsAppLogin = (name: string, phone: string) =>
+  request<WhatsAppChallenge>('POST', '/auth/whatsapp/challenge', { name, phone })
+
+/** One poll. The secret goes in a header (never the URL) so only this browser can claim the login. */
+export async function pollWhatsAppLogin(qc: QueryClient, c: WhatsAppChallenge, signal?: AbortSignal): Promise<WhatsAppStatus> {
+  const res = await request<{ status: WhatsAppStatus; customer?: Customer }>('GET', `/auth/whatsapp/challenge/${c.id}`, undefined, signal, {
+    'X-Challenge-Secret': c.secret,
+  })
+  if (res.status === 'verified' && res.customer) await afterLogin(qc, res.customer)
+  return res.status
+}
+
 export const requestEmailCode = (email: string) =>
   request<{ ok: true; cooldownSeconds: number }>('POST', '/auth/email/request', { email })
 

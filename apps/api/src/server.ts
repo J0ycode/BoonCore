@@ -1,6 +1,7 @@
 import { createApp } from "./app.js";
 import { assertConfig, assertPaymentConfig } from "./lib/config.js";
 import { assertServiceSettings } from "./lib/serviceSettings.js";
+import { getConfig as loadWhatsAppConfig } from "./modules/whatsapp/config.js";
 import { getOtpSender } from "./modules/auth/otpSender.js";
 import { startActivityJobs } from "./modules/activity/log.js";
 import { startBackInStockJob } from "./modules/back-in-stock/service.js";
@@ -17,6 +18,8 @@ assertConfig();
 getOtpSender();
 // Loads ops-saved service settings first: payment and mail config read the effective values.
 await assertServiceSettings();
+// Warm the WhatsApp config so the first public settings response already knows whether WhatsApp login is on.
+await loadWhatsAppConfig();
 assertPaymentConfig();
 assertShopTemplate();
 startExpiryJob();

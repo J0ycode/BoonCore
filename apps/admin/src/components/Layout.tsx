@@ -23,6 +23,8 @@ const nav: (ShellNavItem & { area: Area })[] = [
   // Campaign plans, scripts, captions and images; owner and developer.
   { to: '/marketing', label: 'Marketing', area: 'marketing', icon: 'calendar' },
   { to: '/settings', label: 'Settings', area: 'settings', icon: 'settings' },
+  // Cloud API login settings, status and log; owner and developer.
+  { to: '/whatsapp', label: 'WhatsApp', area: 'settings', icon: 'otp' },
 ]
 
 const contentNav: ShellNavItem[] = [

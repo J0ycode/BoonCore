@@ -2074,3 +2074,47 @@ model WidgetToken {
   lastUsedAt  DateTime?
   revokedAt   DateTime?
 }
+
+/// WhatsApp Cloud API login settings (single row, id 1). Secrets are AES-256-GCM sealed with WHATSAPP_SECRET_KEY.
+model WhatsAppConfig {
+  id              Int       @id @default(1)
+  enabled         Boolean   @default(false)
+  phoneNumberId   String?
+  wabaId          String?
+  verifyToken     String?
+  /// Sealed { ciphertext, iv, authTag } JSON.
+  accessToken     Json?
+  appSecret       Json?
+  replyEnabled    Boolean   @default(true)
+  replyText       String?
+  lastWebhookAt   DateTime?
+  ignoredMessages Int       @default(0)
+  updatedAt       DateTime  @updatedAt
+}
+
+/// A "message us the code" login attempt. Code and poll secret are stored as SHA-256 hashes. Pruned after 30 days.
+model WhatsAppLoginChallenge {
+  id         String    @id
+  phone      String
+  name       String
+  codeHash   String
+  secretHash String
+  /// PENDING, VERIFIED, EXPIRED or MISMATCH.
+  status     String    @default("PENDING")
+  ip         String?
+  createdAt  DateTime  @default(now())
+  expiresAt  DateTime
+  verifiedAt DateTime?
+  consumedAt DateTime?
+
+  @@index([codeHash])
+  @@index([createdAt])
+}
+
+/// Processed webhook message ids, so a redelivered message is handled once. Pruned after 30 days.
+model WhatsAppMessage {
+  id        String   @id
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}

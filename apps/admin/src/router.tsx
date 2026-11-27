@@ -42,7 +42,7 @@ export const router = createBrowserRouter([
           { path: 'marketing/items/:id', element: <P.marketingItemEdit /> },
         ],
       },
-      { element: guard('settings'), children: [{ path: 'settings', element: <P.settings /> }] },
+      { element: guard('settings'), children: [{ path: 'settings', element: <P.settings /> }, { path: 'whatsapp', element: <P.whatsapp /> }] },
       { element: guard('otp'), children: [{ path: 'otp-requests', element: <P.otp /> }] },
       {
         element: guard('products'),
