@@ -5,6 +5,7 @@ import { Banner, Button, ButtonLink, ErrorState, LoadingState, Page, useNow } fr
 import { useHoldUpdates } from '@boon/ui/pwa'
 import { useShop } from '../../components/Layout.tsx'
 import { Receipt } from '../../components/Receipt.tsx'
+import { canEditBills } from '../../lib/access.ts'
 import { ApiError, fetchMe, meQueryKey, needsApproval } from '../../lib/api.ts'
 import { addHit, billTotals, CREDIT_VALUE, lineFromHit, MAX_QTY, maxCredits, maxPrice, needsOwnerApproval, parseDiscount, settle, type BillLine } from '../../lib/bill.ts'
 import { formatPaise } from '../../lib/format.ts'
@@ -54,14 +55,23 @@ const lineFor = (l: ProductHit & { qty: number; unitPrice: number }): BillLine =
 /** The bill's edit loaded: wait for it, then edit it in the till's cart. */
 export function EditBillPage() {
   const { orderNo = '' } = useParams()
-  const bill = useQuery({ queryKey: ['pos', 'sale-edit', orderNo], queryFn: () => fetchSaleForEdit(orderNo), retry: false, staleTime: Infinity, gcTime: 0 })
+  const me = useQuery({ queryKey: meQueryKey, queryFn: fetchMe })
+  const allowed = me.data ? canEditBills(me.data) : false
+  const bill = useQuery({ queryKey: ['pos', 'sale-edit', orderNo], queryFn: () => fetchSaleForEdit(orderNo), enabled: allowed, retry: false, staleTime: Infinity, gcTime: 0 })
   // An edit is a bill being taken: never reload for a new version until the cashier leaves this page.
   useHoldUpdates(true)
   const back = `/receipt/${encodeURIComponent(orderNo)}`
 
   return (
     <Page title={`Edit bill ${orderNo}`} backTo={back} backLabel="Back to bill">
-      {bill.isPending && <LoadingState />}
+      {me.data && !allowed ? (
+        <Banner title="Only owners and admins can edit bills">
+          <ButtonLink to={back}>Back to bill</ButtonLink>
+        </Banner>
+      ) : (
+        (me.isPending || (allowed && bill.isPending)) && <LoadingState />
+      )}
+      {me.isError && <ErrorState message={errorMessage(me.error)} onRetry={() => me.refetch()} />}
       {bill.isError && <ErrorState message={errorMessage(bill.error)} onRetry={() => bill.refetch()} />}
       {bill.data &&
         (bill.data.editMsLeft > 0 ? (

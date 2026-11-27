@@ -11,11 +11,13 @@ import { HttpError } from "../../middleware/error.js";
 import { markWebsiteLogin } from "../auth/routes.js";
 import { customerForPhone } from "../auth/service.js";
 import { getConfig, loginAvailable, saveConfig, touchWebhook, webhookReady, whatsappKey } from "./config.js";
-import { createChallenge, graphApi, handleWebhook, maskPhone, pruneOld, qrRows, sha256, statusOf, verifySignature, waLink } from "./service.js";
+import { isProduction } from "../../lib/config.js";
+import { CHALLENGE_TTL_MS, createChallenge, graphApi, handleWebhook, maskPhone, pruneOld, qrRows, sha256, statusOf, verifySignature, waLink } from "./service.js";
 
 export const challengeIpLimiter = new RateLimiter(20, 3600_000);
 export const challengePhoneLimiter = new RateLimiter(5, 3600_000);
 export const pollIpLimiter = new RateLimiter(900, 15 * 60_000);
+const NONCE_COOKIE = "bb_wa_nonce";
 
 /** Meta's webhook. Mounted before the JSON parser: the signature covers the exact raw bytes. */
 export const whatsappWebhookRouter = Router();
@@ -59,8 +61,10 @@ whatsappAuthRouter.post("/challenge", limitByIp(challengeIpLimiter), async (req,
   const config = await requireLogin();
   const { name, phone } = z.object({ name: personName, phone: indianPhone }).parse(req.body);
   challengePhoneLimiter.consume(phone);
-  const c = await createChallenge(name, phone, req.ip ?? "unknown");
+  const { challenge: c, nonce } = await createChallenge(name, phone, req.ip ?? "unknown", req.get("user-agent"));
   const link = waLink(config.businessNumber!, c.code);
+  // Binds the poll to this browser: a secret copied elsewhere is not enough to collect the session.
+  res.cookie(NONCE_COOKIE, nonce, { httpOnly: true, secure: isProduction, sameSite: "strict", path: "/api/auth/whatsapp", maxAge: CHALLENGE_TTL_MS + 60_000 });
   res.status(201).set("Cache-Control", "no-store").json({ ...c, link, qr: qrRows(link) });
 });
 
@@ -69,9 +73,11 @@ whatsappAuthRouter.get("/challenge/:id", limitByIp(pollIpLimiter), async (req, r
   res.set("Cache-Control", "no-store");
   const secret = req.get("x-challenge-secret");
   if (!secret) throw new HttpError(401, "Missing challenge secret");
+  const nonce: unknown = req.cookies?.[NONCE_COOKIE];
+  if (typeof nonce !== "string" || !nonce) throw new HttpError(401, "Start the login again in this browser");
   const id = z.uuid().safeParse(req.params.id);
   const c = id.success ? await prisma.whatsAppLoginChallenge.findUnique({ where: { id: id.data } }) : null;
-  if (!c || sha256(secret) !== c.secretHash) throw new HttpError(404, "Challenge not found");
+  if (!c || sha256(secret) !== c.secretHash || !c.nonceHash || sha256(nonce) !== c.nonceHash) throw new HttpError(404, "Challenge not found");
   const status = statusOf(c);
   if (status !== "VERIFIED") return void res.json({ status: status.toLowerCase() });
   // Only the first poll after verification signs in: the session cannot be issued twice.

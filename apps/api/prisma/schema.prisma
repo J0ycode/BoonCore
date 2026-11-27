@@ -2099,9 +2099,13 @@ model WhatsAppLoginChallenge {
   name       String
   codeHash   String
   secretHash String
-  /// PENDING, VERIFIED, EXPIRED or MISMATCH.
+  /// PENDING, AWAITING_CONFIRM, VERIFIED, DENIED, FAILED, EXPIRED or MISMATCH.
   status     String    @default("PENDING")
   ip         String?
+  /// Short user-agent summary shown in the WhatsApp confirm prompt, e.g. "Chrome on Android".
+  device     String?
+  /// sha256 of the nonce in the originating browser's httpOnly cookie; the poll must present it.
+  nonceHash  String?
   createdAt  DateTime  @default(now())
   expiresAt  DateTime
   verifiedAt DateTime?

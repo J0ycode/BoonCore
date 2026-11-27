@@ -26,7 +26,7 @@ export async function verifyOtp(qc: QueryClient, phone: string, otp: string) {
 }
 
 export type WhatsAppChallenge = { id: string; secret: string; code: string; expiresAt: string; link: string; qr: string[] }
-export type WhatsAppStatus = 'pending' | 'verified' | 'expired' | 'mismatch' | 'used'
+export type WhatsAppStatus = 'pending' | 'awaiting_confirm' | 'verified' | 'denied' | 'failed' | 'expired' | 'mismatch' | 'used'
 
 export const startWhatsAppLogin = (name: string, phone: string) =>
   request<WhatsAppChallenge>('POST', '/auth/whatsapp/challenge', { name, phone })

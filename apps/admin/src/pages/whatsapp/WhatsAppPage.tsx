@@ -191,7 +191,15 @@ function StatusCard({ data }: { data: WhatsAppAdmin }) {
   )
 }
 
-const STATUS_LABEL = { pending: 'Pending', verified: 'Verified', expired: 'Expired', mismatch: 'Wrong number' } as const
+const STATUS_LABEL = {
+  pending: 'Pending',
+  awaiting_confirm: 'Awaiting confirm',
+  verified: 'Verified',
+  denied: 'Denied',
+  failed: 'Confirm send failed',
+  expired: 'Expired',
+  mismatch: 'Wrong number',
+} as const
 
 function LogCard({ data }: { data: WhatsAppAdmin }) {
   const { counts, log } = data

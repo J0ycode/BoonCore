@@ -3,6 +3,8 @@ import { useLocation, useParams } from 'react-router'
 import { Receipt } from '../../components/Receipt.tsx'
 import { Banner, Button, ButtonLink, ErrorState, LoadingState, Page, useNow } from '@boon/ui'
 import { formatPaise } from '../../lib/format.ts'
+import { canEditBills } from '../../lib/access.ts'
+import { fetchMe, meQueryKey } from '../../lib/api.ts'
 import { editMinutesLeft, fetchReceipt, formatIstTime } from '../../lib/pos.ts'
 
 export function ReceiptPage() {
@@ -12,7 +14,8 @@ export function ReceiptPage() {
 
   const canReturn = receipt.data?.items.some((i) => i.qty > i.returnedQty) ?? false
   const now = useNow()
-  const editLeft = receipt.data ? editMinutesLeft(receipt.data.editMsLeft ?? 0, receipt.dataUpdatedAt, now) : 0
+  const me = useQuery({ queryKey: meQueryKey, queryFn: fetchMe })
+  const editLeft = receipt.data && me.data && canEditBills(me.data) ? editMinutesLeft(receipt.data.editMsLeft ?? 0, receipt.dataUpdatedAt, now) : 0
   const actions = [
     ...(editLeft > 0 ? [{ label: `Edit (${editLeft} min left)`, icon: 'clock' as const, to: `/sales/${encodeURIComponent(orderNo)}/edit` }] : []),
     ...(receipt.data && canReturn ? [{ label: 'Return / exchange', icon: 'back' as const, to: `/sales/${encodeURIComponent(orderNo)}/return` }] : []),

@@ -164,6 +164,9 @@ const WA_MESSAGES: Record<string, string> = {
   expired: 'This code expired. Please start again.',
   mismatch: 'The code was sent from a different WhatsApp number. Please send it from the number you entered.',
   used: 'This code was already used. Please start again.',
+  denied: 'Login was declined on WhatsApp.',
+  failed: 'We could not send the confirmation on WhatsApp. Please log in with an OTP instead.',
+  browser: 'Please start the login again in this browser.',
 }
 
 /** "Message us the code" login: the customer sends the code from their WhatsApp; this page polls until it arrives. */
@@ -171,6 +174,7 @@ function WhatsAppVerify({ challenge, mobile, onBack }: { challenge: WhatsAppChal
   const qc = useQueryClient()
   const [ended, setEnded] = useState<string | null>(null)
   const [pollError, setPollError] = useState(false)
+  const [awaiting, setAwaiting] = useState(false)
 
   useEffect(() => {
     const abort = new AbortController()
@@ -180,10 +184,12 @@ function WhatsAppVerify({ challenge, mobile, onBack }: { challenge: WhatsAppChal
         const status = await pollWhatsAppLogin(qc, challenge, abort.signal)
         setPollError(false)
         if (status === 'verified') return
-        if (status !== 'pending') return setEnded(status)
+        if (status === 'awaiting_confirm') setAwaiting(true)
+        else if (status !== 'pending') return setEnded(status)
       } catch (err) {
         if (abort.signal.aborted) return
         if (err instanceof ApiError && err.status === 404) return setEnded('expired')
+        if (err instanceof ApiError && err.status === 401) return setEnded('browser')
         setPollError(true)
       }
       timer = setTimeout(tick, 2500)
@@ -206,12 +212,12 @@ function WhatsAppVerify({ challenge, mobile, onBack }: { challenge: WhatsAppChal
       {ended ? (
         <>
           <p className="text-sm text-berry-700" role="alert">{WA_MESSAGES[ended] ?? WA_MESSAGES.expired}</p>
-          <button type="button" className={primary} onClick={onBack}>Start again</button>
+          <button type="button" className={primary} onClick={onBack}>{ended === 'failed' ? 'Use OTP instead' : 'Start again'}</button>
         </>
       ) : (
         <>
           <p className="text-sm text-muted">
-            Tap the button, then press send in WhatsApp. Send it from the number above. This page logs you in by itself.
+            Tap the button, then press send in WhatsApp. Send it from the number above. Then tap &lsquo;Yes, log me in&rsquo; in WhatsApp. This page logs you in by itself.
           </p>
           <a href={challenge.link} target="_blank" rel="noopener noreferrer" className={primary}>
             Open WhatsApp and send code
@@ -224,7 +230,7 @@ function WhatsAppVerify({ challenge, mobile, onBack }: { challenge: WhatsAppChal
             Your code: <strong className="font-mono tracking-[0.3em]">{challenge.code}</strong>
           </p>
           <p aria-live="polite" className="text-center text-sm text-muted">
-            {pollError ? 'Connection problem, still trying…' : 'Waiting for your message…'}
+            {pollError ? 'Connection problem, still trying…' : awaiting ? "Now tap 'Yes, log me in' in WhatsApp." : 'Waiting for your message…'}
           </p>
         </>
       )}

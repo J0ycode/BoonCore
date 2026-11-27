@@ -9,5 +9,8 @@ export const canUsePos = (user: StaffUser) => ['DEVELOPER', 'OWNER', 'STAFF', 'S
  */
 export const isShopStaff = (user: Pick<StaffUser, 'role'>) => user.role === 'STAFF' || user.role === 'STORE_STAFF'
 
+/** Bill edits are for DEVELOPER and OWNER only (the API enforces it with a 403). */
+export const canEditBills = (user: Pick<StaffUser, 'role'>) => user.role === 'DEVELOPER' || user.role === 'OWNER'
+
 /** Only STAFF have their own month at the till; anyone on the till can use the shared attendance kiosk. */
 export const canMarkAttendance = (user: StaffUser) => user.role === 'STAFF'

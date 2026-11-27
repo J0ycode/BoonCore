@@ -40,6 +40,66 @@ export async function sendText(config: WhatsAppConfig, to: string, body: string)
   }
 }
 
+/** Reply-button message (inside the 24h window). Returns false on any failure; never throws. */
+export async function sendButtons(config: WhatsAppConfig, to: string, body: string, buttons: { id: string; title: string }[]) {
+  if (!config.accessToken || !config.phoneNumberId) return false;
+  try {
+    const res = await graphApi.request(`${config.phoneNumberId}/messages`, config.accessToken, {
+      method: "POST",
+      body: {
+        messaging_product: "whatsapp",
+        to,
+        type: "interactive",
+        interactive: { type: "button", body: { text: body }, action: { buttons: buttons.map((b) => ({ type: "reply", reply: b })) } },
+      },
+    });
+    if (!res.ok) console.warn(`[whatsapp] confirm send failed (${res.status})`);
+    return res.ok;
+  } catch (err) {
+    console.warn("[whatsapp] confirm send failed:", err instanceof Error ? err.message : err);
+    return false;
+  }
+}
+
+export const DENIED_REPLY_TEXT = "OK, login blocked. Your account is safe.";
+const YES = "wa_yes:";
+const NO = "wa_no:";
+
+/** "Chrome on Android" style summary; never the raw header. */
+export function deviceSummary(ua: string | undefined): string {
+  const u = ua ?? "";
+  const browser = /Edg\//.test(u)
+    ? "Edge"
+    : /SamsungBrowser/.test(u)
+      ? "Samsung Internet"
+      : /OPR\/|Opera/.test(u)
+        ? "Opera"
+        : /Firefox\/|FxiOS/.test(u)
+          ? "Firefox"
+          : /Chrome\/|CriOS/.test(u)
+            ? "Chrome"
+            : /Safari\//.test(u)
+              ? "Safari"
+              : "a browser";
+  const os = /Android/.test(u)
+    ? "Android"
+    : /iPhone|iPad|iPod/.test(u)
+      ? "iPhone"
+      : /Windows/.test(u)
+        ? "Windows"
+        : /Mac OS X|Macintosh/.test(u)
+          ? "Mac"
+          : /CrOS/.test(u)
+            ? "ChromeOS"
+            : /Linux/.test(u)
+              ? "Linux"
+              : "an unknown device";
+  return `${browser} on ${os}`;
+}
+
+const istTime = (d: Date) => new Date(d.getTime() + 5.5 * 3600_000).toISOString().slice(11, 16);
+export const confirmText = (device: string | null, at: Date) => `Log in to Boon Baby on ${device ?? "an unknown device"} at ${istTime(at)} IST?`;
+
 /** E.164; 10-digit Indian mobiles (with or without 0/91) get +91. */
 export function toE164(raw: string): string {
   const digits = raw.replace(/\D/g, "");
@@ -49,7 +109,8 @@ export function toE164(raw: string): string {
 
 export const maskPhone = (phone: string) => `${phone.slice(0, -10)}******${phone.slice(-4)}`;
 
-export const loginText = (code: string) => `Boon Baby login code: ${code}`;
+export const loginText = (code: string) =>
+  `Boon Baby login code: ${code} — I am logging in to boonbaby.in myself. Do not send this if someone else asked you to.`;
 export const waLink = (number: string, code: string) => `https://wa.me/${number}?text=${encodeURIComponent(loginText(code))}`;
 
 /** QR modules as rows of "0"/"1", so the shop draws an <svg> itself (no image service, no data: URL for the CSP). */
@@ -89,10 +150,11 @@ export async function pruneOld() {
   ]);
 }
 
-export async function createChallenge(name: string, phone: string, ip: string) {
+export async function createChallenge(name: string, phone: string, ip: string, userAgent: string | undefined) {
   await pruneOld();
   const code = Array.from({ length: 6 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join("");
   const secret = randomBytes(32).toString("base64url");
+  const nonce = randomBytes(32).toString("base64url");
   const row = await prisma.whatsAppLoginChallenge.create({
     data: {
       id: randomUUID(),
@@ -101,18 +163,28 @@ export async function createChallenge(name: string, phone: string, ip: string) {
       codeHash: sha256(code),
       secretHash: sha256(secret),
       ip,
+      device: deviceSummary(userAgent),
+      nonceHash: sha256(nonce),
       expiresAt: new Date(Date.now() + CHALLENGE_TTL_MS),
     },
   });
-  return { id: row.id, secret, code, expiresAt: row.expiresAt };
+  return { challenge: { id: row.id, secret, code, expiresAt: row.expiresAt }, nonce };
 }
 
-/** Public status: a pending challenge past its expiry reads as expired. */
-export const statusOf = (c: { status: string; expiresAt: Date }) =>
-  c.status === "PENDING" && c.expiresAt <= new Date() ? "EXPIRED" : c.status;
+const OPEN = ["PENDING", "AWAITING_CONFIRM"];
 
-type IncomingMessage = { id?: unknown; from?: unknown; type?: unknown; text?: { body?: unknown } };
-type Outcome = "verified" | "mismatch" | "expired" | "ignored" | "replayed";
+/** Public status: an open challenge past its expiry reads as expired. */
+export const statusOf = (c: { status: string; expiresAt: Date }) =>
+  OPEN.includes(c.status) && c.expiresAt <= new Date() ? "EXPIRED" : c.status;
+
+type IncomingMessage = {
+  id?: unknown;
+  from?: unknown;
+  type?: unknown;
+  text?: { body?: unknown };
+  interactive?: { type?: unknown; button_reply?: { id?: unknown } };
+};
+type Outcome = "awaiting" | "verified" | "denied" | "failed" | "mismatch" | "expired" | "ignored" | "replayed";
 
 /** Handles one incoming message. Idempotent on the message id. Replies are fire-and-forget. */
 export async function handleMessage(config: WhatsAppConfig, msg: IncomingMessage): Promise<Outcome> {
@@ -123,14 +195,16 @@ export async function handleMessage(config: WhatsAppConfig, msg: IncomingMessage
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return "replayed";
     throw err;
   }
-  const body = msg.type === "text" && typeof msg.text?.body === "string" ? msg.text.body : "";
-  const code = extractCode(body);
-  if (!code) return "ignored";
-
   const from = toE164(msg.from);
   const reply = (text: string) => {
     if (config.replyEnabled) void sendText(config, msg.from as string, text);
   };
+  const buttonId = msg.type === "interactive" && msg.interactive?.type === "button_reply" ? msg.interactive.button_reply?.id : undefined;
+  if (typeof buttonId === "string") return handleButton(config, msg.from, from, buttonId, reply);
+
+  const body = msg.type === "text" && typeof msg.text?.body === "string" ? msg.text.body : "";
+  const code = extractCode(body);
+  if (!code) return "ignored";
   const challenge = await prisma.whatsAppLoginChallenge.findFirst({ where: { codeHash: sha256(code) }, orderBy: { createdAt: "desc" } });
   if (!challenge || statusOf(challenge) !== "PENDING") {
     if (challenge?.status === "PENDING") await prisma.whatsAppLoginChallenge.updateMany({ where: { id: challenge.id, status: "PENDING" }, data: { status: "EXPIRED" } });
@@ -143,13 +217,43 @@ export async function handleMessage(config: WhatsAppConfig, msg: IncomingMessage
     reply(EXPIRED_REPLY_TEXT);
     return "mismatch";
   }
-  const done = await prisma.whatsAppLoginChallenge.updateMany({
+  // The code alone never signs in: the number's owner must also tap "Yes" on a prompt naming the device.
+  const claimed = await prisma.whatsAppLoginChallenge.updateMany({
     where: { id: challenge.id, status: "PENDING", expiresAt: { gt: new Date() } },
-    data: { status: "VERIFIED", verifiedAt: new Date() },
+    data: { status: "AWAITING_CONFIRM" },
+  });
+  if (claimed.count === 0) {
+    reply(EXPIRED_REPLY_TEXT);
+    return "expired";
+  }
+  const sent = await sendButtons(config, msg.from, confirmText(challenge.device, challenge.createdAt), [
+    { id: `${YES}${challenge.id}`, title: "Yes, log me in" },
+    { id: `${NO}${challenge.id}`, title: "No, it wasn't me" },
+  ]);
+  if (!sent) {
+    await prisma.whatsAppLoginChallenge.updateMany({ where: { id: challenge.id, status: "AWAITING_CONFIRM" }, data: { status: "FAILED" } });
+    return "failed";
+  }
+  return "awaiting";
+}
+
+/** A tap on the confirm prompt: bound to the challenge in the button id, the number it was made for, and its expiry. */
+async function handleButton(config: WhatsAppConfig, to: string, from: string, buttonId: string, reply: (text: string) => void): Promise<Outcome> {
+  const yes = buttonId.startsWith(YES);
+  if (!yes && !buttonId.startsWith(NO)) return "ignored";
+  const id = buttonId.slice(yes ? YES.length : NO.length);
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return "ignored";
+  const done = await prisma.whatsAppLoginChallenge.updateMany({
+    where: { id, phone: from, status: "AWAITING_CONFIRM", expiresAt: { gt: new Date() } },
+    data: yes ? { status: "VERIFIED", verifiedAt: new Date() } : { status: "DENIED" },
   });
   if (done.count === 0) {
     reply(EXPIRED_REPLY_TEXT);
     return "expired";
+  }
+  if (!yes) {
+    void sendText(config, to, DENIED_REPLY_TEXT);
+    return "denied";
   }
   reply(config.replyText);
   return "verified";

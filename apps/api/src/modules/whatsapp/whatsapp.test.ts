@@ -1,4 +1,4 @@
-import { createHmac, randomBytes } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import argon2 from "argon2";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -35,11 +35,37 @@ const post = (body: string, sig: string | null = sign(body)) => {
   const r = request(app).post("/api/whatsapp/webhook").set("Content-Type", "application/json");
   return (sig ? r.set("X-Hub-Signature-256", sig) : r).send(body);
 };
-const start = (phone: string) => request(app).post("/api/auth/whatsapp/challenge").send({ name: "Asha", phone });
-const poll = (id: string, secret?: string, agent = request(app)) => {
+/** The shopper's browser: keeps the nonce cookie set at challenge creation. Fresh per test. */
+let browser = request.agent(app);
+const UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36";
+const start = (phone: string) => browser.post("/api/auth/whatsapp/challenge").set("User-Agent", UA).send({ name: "Asha", phone });
+const poll = (id: string, secret?: string, agent: { get: (url: string) => request.Test } = browser) => {
   const r = agent.get(`/api/auth/whatsapp/challenge/${id}`);
   return secret ? r.set("X-Challenge-Secret", secret) : r;
 };
+const button = (from: string, buttonId: string, id = `wamid.${randomBytes(6).toString("hex")}`) =>
+  JSON.stringify({
+    object: "whatsapp_business_account",
+    entry: [
+      {
+        changes: [
+          {
+            field: "messages",
+            value: { metadata: { phone_number_id: PHONE_ID }, messages: [{ id, from, type: "interactive", interactive: { type: "button_reply", button_reply: { id: buttonId, title: "x" } } }] },
+          },
+        ],
+      },
+    ],
+  });
+type Sent = { type: string; text?: { body: string }; interactive?: { body: { text: string }; action: { buttons: { reply: { id: string; title: string } }[] } } };
+const sentBodies = () => graph.mock.calls.map((c) => c[2]!.body as Sent);
+/** Sends the code from `phone` and returns the confirm prompt's Yes/No button ids. */
+async function sendCode(phone: string, code: string) {
+  await post(payload(fromOf(phone), `Boon Baby login code: ${code}`)).expect(200);
+  const prompt = sentBodies().find((b) => b.type === "interactive")!;
+  const [yes, no] = prompt.interactive!.action.buttons.map((b) => b.reply.id);
+  return { prompt, yes: yes!, no: no! };
+}
 const fromOf = (phone: string) => phone.replace("+", "");
 
 async function enable() {
@@ -57,6 +83,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   for (const l of [challengeIpLimiter, challengePhoneLimiter, pollIpLimiter]) l.reset();
+  browser = request.agent(app);
   graph.mockReset();
   graph.mockResolvedValue({ ok: true, status: 200, json: {} });
   await cleanupTestCustomers(GROUP);
@@ -123,19 +150,57 @@ describe("webhook", () => {
     expect(c.link.startsWith("https://wa.me/")).toBe(true);
     expect(c.qr.length).toBeGreaterThan(20);
     expect(c.qr[0]).toMatch(/^[01]+$/);
-    expect(c.link.endsWith(`?text=${encodeURIComponent(`Boon Baby login code: ${c.code}`)}`)).toBe(true);
+    expect(decodeURIComponent(c.link)).toContain(`Boon Baby login code: ${c.code} — I am logging in to boonbaby.in myself.`);
     expect((await poll(c.id, c.secret)).body.status).toBe("pending");
 
-    const res = await post(payload(fromOf(phone), `Boon Baby login code: ${c.code}`));
-    expect(res.status).toBe(200);
-    const agent = request.agent(app);
-    const done = await poll(c.id, c.secret, agent as unknown as ReturnType<typeof request>);
+    const { prompt, yes } = await sendCode(phone, c.code);
+    // A code alone does not sign in.
+    expect((await poll(c.id, c.secret)).body.status).toBe("awaiting_confirm");
+    expect(prompt.interactive!.body.text).toMatch(/^Log in to Boon Baby on Chrome on Android at \d\d:\d\d IST\?$/);
+    expect(prompt.interactive!.action.buttons.map((b) => b.reply.title)).toEqual(["Yes, log me in", "No, it wasn't me"]);
+    await post(button(fromOf(phone), yes)).expect(200);
+    const done = await poll(c.id, c.secret);
     expect(done.body).toMatchObject({ status: "verified", customer: { phone, name: "Asha" } });
     expect(done.headers["set-cookie"]?.length).toBeGreaterThan(0);
     expect((await poll(c.id, c.secret)).body.status).toBe("used");
-    await vi.waitFor(() => expect(graph).toHaveBeenCalledWith(`${PHONE_ID}/messages`, expect.any(String), expect.objectContaining({ method: "POST" })));
-    const sent = graph.mock.calls[0]![2]!.body as { text: { body: string } };
-    expect(sent.text.body).toBe("You're logged in to Boon Baby ✅");
+    await vi.waitFor(() => expect(sentBodies().some((b) => b.text?.body === "You're logged in to Boon Baby ✅")).toBe(true));
+  });
+
+  it("a Yes from another number or for another challenge does not verify", async () => {
+    const phone = testPhone(GROUP, 8);
+    const c = (await start(phone)).body;
+    const { yes } = await sendCode(phone, c.code);
+    await post(button("919111111111", yes)).expect(200);
+    await post(button(fromOf(phone), `wa_yes:${randomUUID()}`)).expect(200);
+    expect((await poll(c.id, c.secret)).body.status).toBe("awaiting_confirm");
+  });
+
+  it("No denies the login and replies", async () => {
+    const phone = testPhone(GROUP, 9);
+    const c = (await start(phone)).body;
+    const { no, yes } = await sendCode(phone, c.code);
+    await post(button(fromOf(phone), no)).expect(200);
+    expect((await poll(c.id, c.secret)).body.status).toBe("denied");
+    await vi.waitFor(() => expect(sentBodies().some((b) => b.text?.body === "OK, login blocked. Your account is safe.")).toBe(true));
+    await post(button(fromOf(phone), yes)).expect(200);
+    expect((await poll(c.id, c.secret)).body.status).toBe("denied");
+  });
+
+  it("a Yes after expiry does not verify", async () => {
+    const phone = testPhone(GROUP, 10);
+    const c = (await start(phone)).body;
+    const { yes } = await sendCode(phone, c.code);
+    await prisma.whatsAppLoginChallenge.update({ where: { id: c.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    await post(button(fromOf(phone), yes)).expect(200);
+    expect((await poll(c.id, c.secret)).body.status).toBe("expired");
+  });
+
+  it("a failed confirm send does not verify", async () => {
+    const phone = testPhone(GROUP, 11);
+    const c = (await start(phone)).body;
+    graph.mockResolvedValueOnce({ ok: false, status: 400, json: { error: { message: "bad" } } });
+    await post(payload(fromOf(phone), c.code)).expect(200);
+    expect((await poll(c.id, c.secret)).body.status).toBe("failed");
   });
 
   it("a different sender does not verify the challenge", async () => {
@@ -154,8 +219,9 @@ describe("webhook", () => {
     expect((graph.mock.calls[0]![2]!.body as { text: { body: string } }).text.body).toBe("Code expired, please try again on the website");
 
     const used = (await start(phone)).body;
+    const { yes } = await sendCode(phone, used.code);
     await post(payload(fromOf(phone), used.code)).expect(200);
-    await post(payload(fromOf(phone), used.code)).expect(200);
+    await post(button(fromOf(phone), yes)).expect(200);
     expect((await poll(used.id, used.secret)).body.status).toBe("verified");
     expect((await poll(used.id, used.secret)).body.status).toBe("used");
   });
@@ -187,6 +253,9 @@ describe("challenge API", () => {
     expect((await poll(c.id)).status).toBe(401);
     expect((await poll(c.id, "wrong")).status).toBe(404);
     expect((await poll(c.id, c.secret)).status).toBe(200);
+    // Same secret from another browser (no nonce cookie) is rejected.
+    expect((await poll(c.id, c.secret, request(app))).status).toBe(401);
+    expect((await poll(c.id, c.secret, request(app)).set("Cookie", "bb_wa_nonce=forged")).status).toBe(404);
     const row = await prisma.whatsAppLoginChallenge.findUniqueOrThrow({ where: { id: c.id } });
     expect(row.codeHash).not.toContain(c.code);
     expect(row.secretHash).not.toBe(c.secret);

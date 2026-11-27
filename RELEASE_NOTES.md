@@ -4,6 +4,15 @@ What changed in each release, in plain words. Shown on the ops Releases page.
 deploy/push.sh refuses to deploy a version that has no section here.
 Each section starts with "## V<version> — <date>" and holds "### New", "### Improved" or "### Fixed" groups of "- " bullets.
 
+## V1.5 — 2026-11-27
+
+### New
+- Website login by WhatsApp: the customer sends a code to the shop's WhatsApp and taps "Yes, log me in". It is free and stays off until the number is set up in admin → WhatsApp.
+- Admin WhatsApp menu: settings, connection test, webhook details, login log and a setup guide.
+
+### Improved
+- Only owners can edit POS bills.
+
 ## V1.4 — 2026-11-26
 
 ### New

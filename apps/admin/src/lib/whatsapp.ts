@@ -1,7 +1,7 @@
 import { request } from './api.ts'
 
 export type SecretView = { isSet: boolean; masked: string | null; fromEnv: boolean }
-export type ChallengeStatus = 'pending' | 'verified' | 'expired' | 'mismatch'
+export type ChallengeStatus = 'pending' | 'awaiting_confirm' | 'verified' | 'denied' | 'failed' | 'expired' | 'mismatch'
 
 export type WhatsAppAdmin = {
   settings: {

@@ -7,7 +7,7 @@ import { ButtonLink, Card, DeleteButton, EmptyState, Page, ResponsiveTable, Tool
 import { formatPaise } from '../../lib/format.ts'
 import { fieldClass } from '../../lib/forms.ts'
 import { editMinutesLeft, fetchSales, formatIstTime, methodLabel, paymentMethods, salesWindowStart, todayIst, type PaymentMethod } from '../../lib/pos.ts'
-import { isShopStaff } from '../../lib/access.ts'
+import { canEditBills, isShopStaff } from '../../lib/access.ts'
 import { fetchMe, meQueryKey } from '../../lib/api.ts'
 
 type Sale = Awaited<ReturnType<typeof fetchSales>>[number]
@@ -33,6 +33,7 @@ export function SalesPage() {
   const [deleting, setDeleting] = useState<string | null>(null)
   const [draft, setDraft] = useState(q)
   const now = useNow()
+  const canEdit = me.data ? canEditBills(me.data) : false
   const editLeft = (s: Sale) => editMinutesLeft(s.editMsLeft, sales.dataUpdatedAt, now)
 
   const setParam = (key: string, value: string) => {
@@ -143,7 +144,7 @@ export function SalesPage() {
                 <ButtonLink to={`/receipt/${encodeURIComponent(s.orderNo)}`} className="min-h-11 px-4 max-sm:hidden">
                   View / reprint
                 </ButtonLink>
-                {editLeft(s) > 0 && (
+                {canEdit && editLeft(s) > 0 && (
                   <ButtonLink to={`/sales/${encodeURIComponent(s.orderNo)}/edit`} className="min-h-11 px-4">
                     Edit ({editLeft(s)} min left)
                   </ButtonLink>

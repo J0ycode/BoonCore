@@ -16,6 +16,7 @@ const SHOP_CODE = "POSEDIT-TEST-SHOP";
 const PHONE = "+919000000881";
 const users = {
   owner: { username: "posedit-owner", password: "posedit-owner-horse-battery", name: "Posedit Owner", role: "OWNER" as const },
+  developer: { username: "posedit-dev", password: "posedit-dev-horse-battery", name: "Posedit Dev", role: "DEVELOPER" as const },
   staff: { username: "posedit-staff", password: "posedit-staff-horse-battery", name: "Posedit Staff", role: "STAFF" as const },
 };
 const NEW_STAFF = "posedit-new-staff";
@@ -105,14 +106,14 @@ const sell = async (lines: Line[], cash: number, extra: Record<string, unknown> 
   const res = await as.staff.post("/api/admin/pos/sales").send({ locationId: shopId, lines, payments: [{ method: "CASH", amount: cash }], ...extra }).expect(201);
   return res.body.orderNo as string;
 };
-const edit = (orderNo: string, body: Record<string, unknown>, agent: Agent = as.staff) => agent.put(`/api/admin/pos/sales/${orderNo}`).send(body);
+const edit = (orderNo: string, body: Record<string, unknown>, agent: Agent = as.owner) => agent.put(`/api/admin/pos/sales/${orderNo}`).send(body);
 const level = async (variantId: number) =>
   (await prisma.inventoryLevel.findUniqueOrThrow({ where: { variantId_locationId: { variantId, locationId: shopId } } })).quantity;
 const ageBill = (orderNo: string, minutes: number) =>
   prisma.order.update({ where: { orderNo }, data: { createdAt: new Date(Date.now() - minutes * 60_000) } });
 
 describe("POS bill edits", () => {
-  it("staff edit lines, payment and staff within the window; stock moves by the difference and the number stays", async () => {
+  it("owners edit lines, payment and staff within the window; stock moves by the difference and the number stays", async () => {
     const before = { a: await level(v.a), b: await level(v.b), c: await level(v.c) };
     const orderNo = await sell([{ variantId: v.a, qty: 2 }, { variantId: v.b, qty: 1 }], 160_000);
     expect(await level(v.a)).toBe(before.a - 2);
@@ -121,7 +122,7 @@ describe("POS bill edits", () => {
     const row = listed.body.items.find((i: { orderNo: string }) => i.orderNo === orderNo);
     expect(row.editMsLeft).toBeGreaterThan(59 * 60_000);
 
-    const loaded = await as.staff.get(`/api/admin/pos/sales/${orderNo}/edit`).expect(200);
+    const loaded = await as.owner.get(`/api/admin/pos/sales/${orderNo}/edit`).expect(200);
     expect(loaded.body.lines.map((l: { sku: string; qty: number; unitPrice: number }) => [l.sku, l.qty, l.unitPrice])).toEqual([
       ["posedit-test-a", 2, 60_000],
       ["posedit-test-b", 1, 40_000],
@@ -146,7 +147,7 @@ describe("POS bill edits", () => {
     const receipt = await as.staff.get(`/api/admin/pos/sales/${orderNo}/receipt`).expect(200);
     expect(receipt.body.items.map((i: { sku: string; qty: number }) => [i.sku, i.qty])).toEqual([["posedit-test-a", 3], ["posedit-test-c", 1]]);
     expect(receipt.body.payments).toEqual([{ method: "UPI", amount: 210_000, reference: "UTR1" }]);
-    expect(receipt.body).toMatchObject({ total: 210_000, editedByName: users.staff.name });
+    expect(receipt.body).toMatchObject({ total: 210_000, editedByName: users.owner.name });
     expect(receipt.body.editedAt).toBeTruthy();
 
     // The day summary follows the edited bill.
@@ -154,7 +155,7 @@ describe("POS bill edits", () => {
     expect(day.body.report.upiSales).toBeGreaterThanOrEqual(210_000);
 
     const audit = await prisma.posEdit.findFirstOrThrow({ where: { orderNo } });
-    expect(audit).toMatchObject({ kind: "SALE", editedByName: users.staff.name, locationId: shopId });
+    expect(audit).toMatchObject({ kind: "SALE", editedByName: users.owner.name, locationId: shopId });
     expect((audit.before as { total: number }).total).toBe(160_000);
     expect((audit.after as { total: number }).total).toBe(210_000);
   });
@@ -223,19 +224,17 @@ describe("POS bill edits", () => {
 });
 
 describe("POS bill edits keep the new-bill controls", () => {
-  it("STAFF need owner approval for a discount over the cap, and the edit is announced", async () => {
+  it("only owners and admins (DEVELOPER) edit bills; STAFF get 403, and the edit is announced", async () => {
     const orderNo = await sell([{ variantId: v.a, qty: 2 }], 120_000);
-    // Rs 200 off Rs 1200 is over the 5% staff cap.
     const body = { lines: [{ variantId: v.a, qty: 2 }], discount: { type: "FLAT", value: 20_000 }, payments: [{ method: "CASH", amount: 100_000 }] };
-    const refused = await edit(orderNo, body).expect(403);
-    expect(refused.body.needsApproval).toBe(true);
-    const approval = { username: users.owner.username, password: users.owner.password };
-    const res = await edit(orderNo, { ...body, approval }).expect(200);
-    expect(res.body).toMatchObject({ approverName: users.owner.name, total: 100_000 });
+    const refused = await edit(orderNo, body, as.staff).expect(403);
+    expect(refused.body.error).toBe("Only owners and admins can edit bills");
+    await as.staff.get(`/api/admin/pos/sales/${orderNo}/edit`).expect(403);
+    await as.developer.get(`/api/admin/pos/sales/${orderNo}/edit`).expect(200);
+    const res = await edit(orderNo, body).expect(200);
+    expect(res.body).toMatchObject({ total: 100_000 });
     expect(res.body.editId).toBeUndefined();
-    // A later edit inside the cap drops the approver.
-    await edit(orderNo, { lines: [{ variantId: v.a, qty: 2 }], payments: [{ method: "CASH", amount: 120_000 }] }).expect(200);
-    expect((await prisma.posSale.findFirstOrThrow({ where: { order: { orderNo } } })).approverName).toBeNull();
+    await edit(orderNo, { lines: [{ variantId: v.a, qty: 2 }], payments: [{ method: "CASH", amount: 120_000 }] }, as.developer).expect(200);
     const edits = await prisma.posEdit.findMany({ where: { orderNo }, orderBy: { id: "asc" } });
     expect(edits).toHaveLength(2);
     await expect.poll(() => prisma.securityAlert.count({ where: { dedupeKey: { startsWith: "pos-sale-", endsWith: `-edit-${edits[1].id}` } } })).toBe(1);

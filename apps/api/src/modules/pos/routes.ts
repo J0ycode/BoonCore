@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import { access, allowedLocationIds, assertLocationAllowed, hasFullAccess } from "../../lib/access.js";
 import { audit } from "../../lib/audit.js";
 import { prisma } from "../../lib/prisma.js";
@@ -150,14 +150,20 @@ posRouter.get("/sales/:orderNo/receipt", async (req, res) => {
   res.json(await pos.getReceipt(orderNo));
 });
 
-posRouter.get("/sales/:orderNo/edit", async (req, res) => {
+/** Bill edits are for DEVELOPER and OWNER only (there is no separate ADMIN role). */
+const billEditors: RequestHandler = (req, _res, next) => {
+  if (!req.staff || !hasFullAccess(req.staff.role)) throw new HttpError(403, "Only owners and admins can edit bills");
+  next();
+};
+
+posRouter.get("/sales/:orderNo/edit", billEditors, async (req, res) => {
   const { orderNo } = orderNoParam.parse(req.params);
   await assertSaleAllowed(req.staff!, orderNo);
   res.json(await pos.saleForEdit(orderNo));
 });
 
-/** Any POS staff of the shop, within 60 minutes of billing (server time). The bill keeps its number. */
-posRouter.put("/sales/:orderNo", async (req, res) => {
+/** DEVELOPER/OWNER only, within 60 minutes of billing (server time). The bill keeps its number. */
+posRouter.put("/sales/:orderNo", billEditors, async (req, res) => {
   const { orderNo } = orderNoParam.parse(req.params);
   const body = editSaleBody.parse(req.body);
   await assertSaleAllowed(req.staff!, orderNo);
