@@ -4,6 +4,13 @@ What changed in each release, in plain words. Shown on the ops Releases page.
 deploy/push.sh refuses to deploy a version that has no section here.
 Each section starts with "## V<version> — <date>" and holds "### New", "### Improved" or "### Fixed" groups of "- " bullets.
 
+## V1.6 — 2026-11-28
+
+### New
+- Owners and developers can open the day close of any past day in the POS by picking a date. Past days are read-only.
+- Ops has a Day close page: pick a day and a shop to see its bills, takings, cash count and every tally save.
+- POS Refresh button next to the shop name reloads the latest data without touching the bill in progress.
+
 ## V1.5 — 2026-11-27
 
 ### New

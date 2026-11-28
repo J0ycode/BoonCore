@@ -324,6 +324,14 @@ describe("last 7 days of sales for shop staff", () => {
     expect((await agents.owner.get("/api/admin/pos/day").query({ locationId: shopA, day: old })).status).toBe(200);
   });
 
+  it("lets OWNER read any past day close, and refuses a future or malformed day", async () => {
+    const past = await agents.owner.get("/api/admin/pos/day").query({ locationId: shopA, day: ymdDaysAgo(40) }).expect(200);
+    expect(past.body).toHaveProperty("tallySaves");
+    expect((await agents.staff.get("/api/admin/pos/day").query({ locationId: shopA, day: ymdDaysAgo(40) })).status).toBe(403);
+    expect((await agents.owner.get("/api/admin/pos/day").query({ locationId: shopA, day: ymdDaysAgo(-1) })).status).toBe(400);
+    expect((await agents.owner.get("/api/admin/pos/day").query({ locationId: shopA, day: "2026-13-40" })).status).toBe(400);
+  });
+
   it("does not limit OWNER", async () => {
     const old = await listed("owner", ymdDaysAgo(8));
     expect(old.orderNos).toContain(bills.old);

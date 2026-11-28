@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import { Navigate, Outlet, useLocation, useOutletContext } from 'react-router'
 import { AppShell, EmptyState, ErrorState, FullPageState, Icon, LoadingState, badgesQuery, roleLabel, withPrefetch, type ShellNavItem } from '@boon/ui'
 import { fetchMe, logout, meQueryKey } from '../lib/api.ts'
@@ -94,6 +95,13 @@ export function Layout() {
   const shop = shops.data?.find((s) => s.id === shopId)
   const signOut = useSignOut()
   const badges = useQuery(badgesQuery('pos', shop?.id, !!me.data && !!shop))
+  const queryClient = useQueryClient()
+  const [refreshing, setRefreshing] = useState(false)
+  // Refetches server data only. The open bill lives in component state and localStorage, so it is never touched.
+  const refresh = () => {
+    setRefreshing(true)
+    queryClient.invalidateQueries().finally(() => setRefreshing(false))
+  }
 
   if (me.isPending) {
     return (
@@ -147,6 +155,15 @@ export function Layout() {
           {shop && (
           <div className="flex min-w-0 items-center gap-1 rounded-lg bg-mist py-1 pr-1 pl-3">
             <span className="hidden max-w-40 truncate text-sm font-semibold sm:inline">{shop.name}</span>
+            <button
+              type="button"
+              onClick={refresh}
+              disabled={refreshing}
+              aria-label="Refresh data"
+              className="min-h-11 rounded-md px-3 text-sm font-medium text-indigo hover:bg-surface disabled:opacity-60"
+            >
+              {refreshing ? 'Refreshing…' : 'Refresh'}
+            </button>
             <button
               type="button"
               onClick={() => setShopId(null)}

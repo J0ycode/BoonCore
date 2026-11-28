@@ -17,6 +17,7 @@ export const router = createBrowserRouter([
       { path: 'customers/:id', element: <P.CustomerDetailPage /> },
       { path: 'reports', element: <P.ReportsPage /> },
       { path: 'reports/cash', element: <P.CashReportPage /> },
+      { path: 'reports/day-close', element: <P.DayClosePage /> },
       { path: 'reports/staff', element: <P.StaffPerformancePage /> },
       { path: 'bills', element: <P.BillsPage /> },
       { path: 'bills/:orderNo', element: <P.BillDetailPage /> },

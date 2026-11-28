@@ -195,6 +195,7 @@ posRouter.get("/day", async (req, res) => {
   const { locationId, day } = dayQuery.parse(req.query);
   await assertLocationAllowed(req.staff!, locationId);
   assertDayAllowed(req.staff!, day);
+  if (day && day > pos.limitedSalesWindow().last) throw new HttpError(400, "Cannot show a future day");
   res.json(await pos.dayReport(locationId, day));
 });
 

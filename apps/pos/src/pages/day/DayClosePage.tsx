@@ -2,6 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { CASH_TYPE_LABELS } from '../../lib/cash.ts'
+import { canEditBills } from '../../lib/access.ts'
+import { fetchMe, meQueryKey } from '../../lib/api.ts'
 import { useShop } from '../../components/Layout.tsx'
 import { Banner, Button, Card, ErrorState, LoadingState, Page, StatCard, StickyActionBar } from '@boon/ui'
 import { formatPaise, parseRupees } from '../../lib/format.ts'
@@ -319,7 +321,10 @@ export function DayClosePage() {
   const shop = useShop()
   const queryClient = useQueryClient()
   const [params, setParams] = useSearchParams()
-  const day = params.get('day') || todayIst()
+  const me = useQuery({ queryKey: meQueryKey, queryFn: fetchMe })
+  // Past days are for owners and developers; everyone else sees today only.
+  const canPickDay = !!me.data && canEditBills(me.data)
+  const day = (canPickDay && params.get('day')) || todayIst()
   const isToday = day === todayIst()
   const key = ['pos', 'day', shop.id, day]
   const report = useQuery({ queryKey: key, queryFn: () => fetchDay(shop.id, day) })
@@ -333,7 +338,7 @@ export function DayClosePage() {
       subtitle={`${shop.name} · ${isToday ? 'Today' : day}`}
       actions={data ? [{ label: 'Print report', icon: 'download', onSelect: () => window.print() }] : []}
       secondaryActions={
-        <label className="text-sm">
+        canPickDay && <label className="text-sm">
           <span className="sr-only">Day</span>
           <input
             type="date"

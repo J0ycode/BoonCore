@@ -14,6 +14,7 @@ const nav: ShellNavItem[] = [
   { to: '/reports', label: 'Reports', icon: 'reports', end: true },
   { to: '/bills', label: 'Bills', icon: 'receipt' },
   { to: '/reports/cash', label: 'Cash & expenses', icon: 'till' },
+  { to: '/reports/day-close', label: 'Day close', icon: 'dayClose' },
   { to: '/reports/staff', label: 'Staff performance', icon: 'users' },
 ]
 
