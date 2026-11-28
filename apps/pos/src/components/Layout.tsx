@@ -153,7 +153,7 @@ export function Layout() {
         <>
           <ShiftCheckOut user={me.data} />
           {shop && (
-          <div className="flex min-w-0 items-center gap-1 rounded-lg bg-mist py-1 pr-1 pl-3">
+          <div className="flex min-w-0 items-center gap-1 rounded-lg bg-mist py-1 pl-1 pr-3">
             <button
               type="button"
               onClick={refresh}
