@@ -154,7 +154,6 @@ export function Layout() {
           <ShiftCheckOut user={me.data} />
           {shop && (
           <div className="flex min-w-0 items-center gap-1 rounded-lg bg-mist py-1 pr-1 pl-3">
-            <span className="hidden max-w-40 truncate text-sm font-semibold sm:inline">{shop.name}</span>
             <button
               type="button"
               onClick={refresh}
@@ -164,6 +163,7 @@ export function Layout() {
             >
               {refreshing ? 'Refreshing…' : 'Refresh'}
             </button>
+            <span className="hidden max-w-40 truncate text-sm font-semibold sm:inline">{shop.name}</span>
             <button
               type="button"
               onClick={() => setShopId(null)}
