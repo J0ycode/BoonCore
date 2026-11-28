@@ -75,6 +75,7 @@ tar czf - \
   echo $sha > releases/current
   for old in $prune; do docker image rm boonbaby-api:\$old boonbaby-web:\$old >/dev/null 2>&1 || true; done
   docker image prune -f >/dev/null
+  docker builder prune -af >/dev/null
   docker compose -f docker-compose.prod.yml ps" <"$work/releases.json"
 git tag "v$version" "$sha"
 echo "Released V$version (${sha:0:7})"
