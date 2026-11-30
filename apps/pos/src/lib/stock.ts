@@ -168,3 +168,53 @@ export const isLargeDifference = (system: number, counted: number) => {
   const diff = Math.abs(counted - system)
   return diff > 10 || (diff > 0 && (system <= 0 || diff / system > 0.5))
 }
+
+export type VerifyStatus = 'all' | 'verified' | 'unverified' | 'difference' | 'matching'
+export type VerifyStockLevel = 'all' | 'in' | 'zero' | 'negative' | 'low'
+export type VerifyDiff = 'all' | 'plus' | 'minus'
+export type VerifySort = 'name' | 'quantity' | 'verified' | 'difference'
+export type VerifyFilters = {
+  since: string
+  status: VerifyStatus
+  q: string
+  categoryId?: number
+  stock: VerifyStockLevel
+  diff: VerifyDiff
+  sort: VerifySort
+  page: number
+}
+export type VerifyItem = {
+  variantId: number
+  sku: string
+  barcode: string | null
+  label: string
+  productName: string
+  categoryName: string
+  quantity: number
+  lowStockThreshold: number
+  delta: number | null
+  verifiedAt: string | null
+  verifiedBy: string | null
+}
+export type VerifyItemsPage = Paged<VerifyItem> & {
+  since: string
+  summary: { total: number; verified: number; unverified: number; difference: number }
+}
+
+export const verifyItemsKey = (locationId: number) => ['pos', 'stock-verification-items', locationId] as const
+export function fetchVerifyItems(locationId: number, f: VerifyFilters) {
+  const p = new URLSearchParams({ locationId: String(locationId), since: f.since, status: f.status, stock: f.stock, diff: f.diff, sort: f.sort, page: String(f.page) })
+  if (f.q.trim()) p.set('q', f.q.trim())
+  if (f.categoryId) p.set('categoryId', String(f.categoryId))
+  return request<VerifyItemsPage>('GET', `/pos/stock-verifications/items?${p}`)
+}
+
+/** YYYY-MM-DD in IST for a date picker value. */
+export const istYmd = (at = new Date()) => new Date(at.getTime() + 330 * 60_000).toISOString().slice(0, 10)
+/** Quick picks for "Verified since": today, Monday of this week, 1st of this month (all IST). */
+export function sinceQuickPicks(at = new Date()) {
+  const today = istYmd(at)
+  const d = new Date(`${today}T00:00:00Z`)
+  const monday = new Date(d.getTime() - ((d.getUTCDay() + 6) % 7) * 86_400_000).toISOString().slice(0, 10)
+  return { today, week: monday, month: `${today.slice(0, 8)}01` }
+}

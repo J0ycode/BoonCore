@@ -107,6 +107,12 @@ posRouter.get("/stock-verifications", async (req, res) => {
   res.json(await verification.listVerifications(locationId));
 });
 
+posRouter.get("/stock-verifications/items", async (req, res) => {
+  const query = verification.verificationItemsQuery.parse(req.query);
+  await assertLocationAllowed(req.staff!, query.locationId);
+  res.json(await verification.listVerificationItems(query));
+});
+
 posRouter.post("/stock-verifications", async (req, res) => {
   const body = verification.verifyBody.parse(req.body);
   await assertLocationAllowed(req.staff!, body.locationId);

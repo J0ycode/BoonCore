@@ -25,12 +25,16 @@ export function ScanBar({
   onTermChange,
   onAdd,
   inputRef,
+  placeholder = 'Scan barcode or type SKU / name   (F2)',
+  actionLabel = 'Add',
 }: {
   shopId: number
   term: string
   onTermChange: (term: string) => void
   onAdd: (hit: ProductHit) => void
   inputRef: RefObject<HTMLInputElement | null>
+  placeholder?: string
+  actionLabel?: string
 }) {
   const queryClient = useQueryClient()
   const listId = useId()
@@ -109,13 +113,13 @@ export function ScanBar({
             autoComplete="off"
             autoFocus
             enterKeyHint="go"
-            placeholder="Scan barcode or type SKU / name   (F2)"
+            placeholder={placeholder}
             className="h-14 w-full rounded-xl border-2 border-line-strong bg-surface pr-10 pl-11 text-lg focus:border-indigo focus:outline-none"
           />
           {results.isFetching && <Spinner className="absolute top-1/2 right-3 size-5 -translate-y-1/2" />}
         </div>
         <button type="submit" className="h-14 shrink-0 rounded-xl bg-night px-4 font-semibold text-on-night hover:bg-night-hover sm:px-5">
-          Add
+          {actionLabel}
         </button>
         <CameraScanButton
           label="Camera"

@@ -4,8 +4,11 @@ import { Banner, Button, Card, Dialog, EmptyState, ErrorState, LoadingState, Pag
 import { useShop } from '../../components/Layout.tsx'
 import { errorMessage, fieldClass } from '../../lib/forms.ts'
 import type { ProductHit } from '../../lib/pos.ts'
-import { fetchVerifications, isLargeDifference, saveVerification, stockKey, verificationsKey } from '../../lib/stock.ts'
+import { fetchVerifications, isLargeDifference, saveVerification, stockKey, verificationsKey, verifyItemsKey, type VerifyItem } from '../../lib/stock.ts'
 import { ScanBar } from '../till/ScanBar.tsx'
+import { VerifyItemList } from './VerifyItemList.tsx'
+
+type Target = Pick<ProductHit, 'variantId' | 'productName' | 'label' | 'sku' | 'quantity'>
 
 const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0')
 const diffTone = (n: number) => (n > 0 ? 'text-success' : n < 0 ? 'text-critical' : 'text-ink/60')
@@ -17,7 +20,7 @@ export function VerifyPage() {
   const queryClient = useQueryClient()
   const scanRef = useRef<HTMLInputElement>(null)
   const [term, setTerm] = useState('')
-  const [hit, setHit] = useState<ProductHit | null>(null)
+  const [hit, setHit] = useState<Target | null>(null)
   const [counted, setCounted] = useState('')
   const [confirming, setConfirming] = useState(false)
   const [saved, setSaved] = useState<string | null>(null)
@@ -31,6 +34,7 @@ export function VerifyPage() {
       setCounted('')
       setConfirming(false)
       void queryClient.invalidateQueries({ queryKey: verificationsKey(shop.id) })
+      void queryClient.invalidateQueries({ queryKey: verifyItemsKey(shop.id) })
       void queryClient.invalidateQueries({ queryKey: stockKey(shop.id) })
       void queryClient.invalidateQueries({ queryKey: ['pos', 'search', shop.id] })
       scanRef.current?.focus()
@@ -42,7 +46,7 @@ export function VerifyPage() {
   const valid = count !== null && Number.isInteger(count) && count >= 0 && count <= 100_000
   const diff = hit && valid ? count - hit.quantity : null
 
-  const pick = (h: ProductHit) => {
+  const pick = (h: Target) => {
     setHit(h)
     setTerm('')
     setCounted('')
@@ -59,7 +63,7 @@ export function VerifyPage() {
 
   return (
     <Page title="Stock verification" subtitle={`Count each size on the shelf at ${shop.name} and save it.`} narrow>
-      <ScanBar shopId={shop.id} term={term} onTermChange={setTerm} onAdd={pick} inputRef={scanRef} />
+      <ScanBar shopId={shop.id} term={term} onTermChange={setTerm} onAdd={pick} inputRef={scanRef} placeholder="Scan barcode or type SKU / name" actionLabel="Verify" />
       {saved && <Banner tone="success">{saved}</Banner>}
 
       {hit && (
@@ -153,6 +157,14 @@ export function VerifyPage() {
           </ul>
         )}
       </Card>
+
+      <VerifyItemList
+        shopId={shop.id}
+        onPick={(it: VerifyItem) => {
+          pick({ variantId: it.variantId, productName: it.productName, label: it.label, sku: it.sku, quantity: it.quantity })
+          window.scrollTo({ top: 0, behavior: 'smooth' })
+        }}
+      />
     </Page>
   )
 }

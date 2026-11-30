@@ -107,3 +107,49 @@ describe("pos stock verification", () => {
     await agents.cashier.post("/api/admin/pos/stock-verifications").send({ locationId: shopId, variantId }).expect(400);
   });
 });
+
+describe("pos stock verification item list", () => {
+  const url = (extra = "") => `/api/admin/pos/stock-verifications/items?locationId=${shopId}&q=pos-verify${extra}`;
+
+  beforeAll(async () => {
+    const productId = (await prisma.productVariant.findUniqueOrThrow({ where: { id: variantId } })).productId;
+    const b = await prisma.productVariant.create({ data: { productId, sku: "pos-verify-b", label: "B", price: 30_000, mrp: 30_000, sortOrder: 1 } });
+    await prisma.inventoryLevel.create({ data: { variantId: b.id, locationId: shopId, quantity: 0 } });
+  });
+
+  it("marks sizes verified since today with the latest count", async () => {
+    const res = await agents.cashier.get(url()).expect(200);
+    expect(res.body.total).toBe(2);
+    expect(res.body.items.map((i: { sku: string }) => i.sku)).toEqual(["pos-verify-a", "pos-verify-b"]);
+    expect(res.body.items[0]).toMatchObject({ variantId, quantity: 9, delta: 0, verifiedBy: "Verify Cashier" });
+    expect(res.body.items[1]).toMatchObject({ verifiedAt: null, delta: null });
+    expect(res.body.summary.verified).toBeGreaterThanOrEqual(1);
+  });
+
+  it("filters by status, difference and stock level", async () => {
+    const skus = async (extra: string) => (await agents.cashier.get(url(extra)).expect(200)).body.items.map((i: { sku: string }) => i.sku);
+    expect(await skus("&status=verified")).toEqual(["pos-verify-a"]);
+    expect(await skus("&status=unverified")).toEqual(["pos-verify-b"]);
+    expect(await skus("&status=matching")).toEqual(["pos-verify-a"]);
+    expect(await skus("&status=difference")).toEqual([]);
+    expect(await skus("&stock=zero")).toEqual(["pos-verify-b"]);
+  });
+
+  it("counts nothing as verified when since is in the future", async () => {
+    const res = await agents.cashier.get(url("&since=2099-01-01&status=verified")).expect(200);
+    expect(res.body.total).toBe(0);
+    const old = await agents.cashier.get(url("&since=2000-01-01&status=verified")).expect(200);
+    expect(old.body.total).toBe(1);
+  });
+
+  it("paginates", async () => {
+    const res = await agents.cashier.get(url("&page=2")).expect(200);
+    expect(res.body).toMatchObject({ page: 2, pageSize: 50, items: [] });
+    await agents.cashier.get(url("&page=0")).expect(400);
+    await agents.cashier.get(url("&since=bad")).expect(400);
+  });
+
+  it("refuses staff without access to the shop", async () => {
+    await agents.outsider.get(url()).expect(403);
+  });
+});

@@ -4,6 +4,17 @@ What changed in each release, in plain words. Shown on the ops Releases page.
 deploy/push.sh refuses to deploy a version that has no section here.
 Each section starts with "## V<version> — <date>" and holds "### New", "### Improved" or "### Fixed" groups of "- " bullets.
 
+## V1.9 — 2026-12-01
+
+### New
+- The Stock verification page now lists every size at the shop, marked Verified or Not verified since a chosen day (Today, This week, This month or any date).
+- Verified sizes show when they were last counted, who counted, and the difference. A summary and progress bar show how much of the shop is done.
+- Search by name, SKU or barcode, and filter by status, category, stock level and difference. Sort by name, quantity, last verified or difference.
+- Tap any size in the list to count it. It turns Verified as soon as the count is saved.
+
+### Fixed
+- The scan bar on the Stock verification page says "Verify" instead of "Add", and no longer mentions F2.
+
 ## V1.8 — 2026-11-30
 
 ### New

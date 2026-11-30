@@ -1,5 +1,6 @@
+import { Prisma } from "../../generated/prisma/client.js";
 import { z } from "zod";
-import { istDayStart } from "../../lib/istTime.js";
+import { istDateStart, istDayStart } from "../../lib/istTime.js";
 import { prisma } from "../../lib/prisma.js";
 import { applyStockChange } from "../../lib/stock.js";
 import { HttpError } from "../../middleware/error.js";
@@ -66,4 +67,108 @@ export async function listVerifications(locationId: number) {
     select: movementSelect,
   });
   return { items };
+}
+
+export const verificationItemsQuery = z.object({
+  locationId: z.coerce.number().int().positive(),
+  since: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  status: z.enum(["all", "verified", "unverified", "difference", "matching"]).default("all"),
+  q: z.string().trim().max(100).default(""),
+  categoryId: z.coerce.number().int().positive().optional(),
+  stock: z.enum(["all", "in", "zero", "negative", "low"]).default("all"),
+  diff: z.enum(["all", "plus", "minus"]).default("all"),
+  sort: z.enum(["name", "quantity", "verified", "difference"]).default("name"),
+  page: z.coerce.number().int().min(1).max(10_000).default(1),
+});
+
+export const VERIFICATION_PAGE_SIZE = 50;
+
+type ItemRow = {
+  variantId: number;
+  sku: string;
+  barcode: string | null;
+  label: string;
+  productName: string;
+  categoryName: string;
+  quantity: number;
+  lowStockThreshold: number;
+  delta: number | null;
+  verifiedAt: Date | null;
+  verifiedBy: string | null;
+  total: number;
+};
+
+const orderBy: Record<z.infer<typeof verificationItemsQuery>["sort"], Prisma.Sql> = {
+  name: Prisma.sql`"productName", "sortOrder", "variantId"`,
+  quantity: Prisma.sql`quantity, "productName", "variantId"`,
+  verified: Prisma.sql`"verifiedAt" DESC NULLS LAST, "productName", "variantId"`,
+  difference: Prisma.sql`ABS(delta) DESC NULLS LAST, "productName", "variantId"`,
+};
+
+/**
+ * Every active size with its level at the shop, marked verified when it has a STOCK_VERIFICATION movement there since
+ * the given IST day (default today). One query for the page (latest count per size via DISTINCT ON), one for the totals.
+ */
+export async function listVerificationItems(input: z.infer<typeof verificationItemsQuery>) {
+  const { locationId, status, q, categoryId, stock, diff, sort, page } = input;
+  await requireShop(prisma, locationId);
+  const since = input.since ? istDateStart(input.since) : istDayStart();
+  if (Number.isNaN(since.getTime())) throw new HttpError(400, "Invalid date");
+
+  const base = Prisma.sql`
+    WITH last AS (
+      SELECT DISTINCT ON (sm."variantId") sm."variantId", sm.delta, sm."createdAt", u.name AS "userName"
+      FROM "StockMovement" sm LEFT JOIN "User" u ON u.id = sm."userId"
+      WHERE sm."locationId" = ${locationId} AND sm.reason = 'STOCK_VERIFICATION' AND sm."createdAt" >= ${since}
+      ORDER BY sm."variantId", sm.id DESC
+    ), items AS (
+      SELECT pv.id AS "variantId", pv.sku, pv.barcode, pv.label, pv."sortOrder", p.name AS "productName",
+        p."categoryId", c."parentId" AS "categoryParentId", c.name AS "categoryName",
+        COALESCE(il.quantity, 0) AS quantity, COALESCE(il."lowStockThreshold", 3) AS "lowStockThreshold",
+        last.delta, last."createdAt" AS "verifiedAt", last."userName" AS "verifiedBy"
+      FROM "ProductVariant" pv
+      JOIN "Product" p ON p.id = pv."productId"
+      JOIN "Category" c ON c.id = p."categoryId"
+      LEFT JOIN "InventoryLevel" il ON il."variantId" = pv.id AND il."locationId" = ${locationId}
+      LEFT JOIN last ON last."variantId" = pv.id
+      WHERE pv."isActive" AND p."isActive"
+    )`;
+
+  const where: Prisma.Sql[] = [Prisma.sql`TRUE`];
+  if (q) {
+    const like = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+    where.push(Prisma.sql`("productName" ILIKE ${like} OR sku ILIKE ${like} OR barcode ILIKE ${like} OR label ILIKE ${like})`);
+  }
+  if (categoryId) where.push(Prisma.sql`("categoryId" = ${categoryId} OR "categoryParentId" = ${categoryId})`);
+  if (status === "verified") where.push(Prisma.sql`"verifiedAt" IS NOT NULL`);
+  if (status === "unverified") where.push(Prisma.sql`"verifiedAt" IS NULL`);
+  if (status === "difference") where.push(Prisma.sql`delta <> 0`);
+  if (status === "matching") where.push(Prisma.sql`delta = 0`);
+  if (diff === "plus") where.push(Prisma.sql`delta > 0`);
+  if (diff === "minus") where.push(Prisma.sql`delta < 0`);
+  if (stock === "in") where.push(Prisma.sql`quantity > 0`);
+  if (stock === "zero") where.push(Prisma.sql`quantity = 0`);
+  if (stock === "negative") where.push(Prisma.sql`quantity < 0`);
+  if (stock === "low") where.push(Prisma.sql`quantity > 0 AND quantity <= "lowStockThreshold"`);
+
+  const [rows, sums] = await Promise.all([
+    prisma.$queryRaw<ItemRow[]>`${base}
+      SELECT "variantId", sku, barcode, label, "productName", "categoryName", quantity, "lowStockThreshold",
+        delta, "verifiedAt", "verifiedBy", COUNT(*) OVER()::int AS total
+      FROM items WHERE ${Prisma.join(where, " AND ")}
+      ORDER BY ${orderBy[sort]}
+      LIMIT ${VERIFICATION_PAGE_SIZE} OFFSET ${(page - 1) * VERIFICATION_PAGE_SIZE}`,
+    prisma.$queryRaw<{ total: number; verified: number; difference: number }[]>`${base}
+      SELECT COUNT(*)::int AS total, COUNT("verifiedAt")::int AS verified, COUNT(*) FILTER (WHERE delta <> 0)::int AS difference
+      FROM items`,
+  ]);
+  const s = sums[0] ?? { total: 0, verified: 0, difference: 0 };
+  return {
+    items: rows.map(({ total: _total, ...r }) => r),
+    total: rows[0]?.total ?? 0,
+    page,
+    pageSize: VERIFICATION_PAGE_SIZE,
+    since: since.toISOString(),
+    summary: { total: s.total, verified: s.verified, unverified: s.total - s.verified, difference: s.difference },
+  };
 }
