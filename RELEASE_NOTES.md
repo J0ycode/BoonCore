@@ -11,6 +11,11 @@ Each section starts with "## V<version> — <date>" and holds "### New", "### Im
 - Each count is saved straight away and listed on the page with its difference, so nothing is lost if the page reloads. A big difference asks for a second confirm.
 - Stock history in the admin and store apps shows these counts as "Stock verification", with who counted and when.
 
+## V1.7 — 2026-11-28
+
+### Improved
+- POS Refresh button moved to the left of the shop name.
+
 ## V1.6 — 2026-11-28
 
 ### New
