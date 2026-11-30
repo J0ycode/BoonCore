@@ -1,5 +1,6 @@
 import type { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
+import { debitNoteNo } from "./returns.js";
 import { HttpError } from "../../middleware/error.js";
 import { filesOf, removeBillFiles, storeBillFiles, storeBillThumbnail } from "./files.js";
 import type { z } from "zod";
@@ -57,18 +58,25 @@ export async function getBill(id: number) {
       uploadedBy: { select: { id: true, name: true } },
       verifiedBy: { select: { id: true, name: true } },
       folders: { select: { folder: { select: { id: true, name: true } } }, orderBy: { folder: { name: "asc" } } },
+      returns: {
+        orderBy: { id: "desc" },
+        select: { id: true, returnDate: true, reason: true, total: true, createdAt: true, createdBy: { select: { id: true, name: true } } },
+      },
       items: {
         orderBy: { line: "asc" },
         include: {
           variant: { select: { id: true, sku: true, label: true, mrp: true, price: true, product: { select: { id: true, name: true } } } },
+          returnItems: { select: { qty: true } },
         },
       },
     },
   });
   if (!bill) throw new HttpError(404, "Bill not found");
-  const { files, supplier, rawText, thumb, folders, ...rest } = bill;
+  const { files, supplier, rawText, thumb, folders, items, returns, ...rest } = bill;
   return {
     ...rest,
+    items: items.map(({ returnItems, ...item }) => ({ ...item, returnedQty: returnItems.reduce((s, r) => s + r.qty, 0) })),
+    returns: returns.map((r) => ({ ...r, number: debitNoteNo(r.id) })),
     hasThumb: thumb !== null,
     folders: folders.map((f) => f.folder),
     rawText,

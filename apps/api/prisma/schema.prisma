@@ -86,36 +86,37 @@ model Product {
 }
 
 model ProductVariant {
-  id            Int                  @id @default(autoincrement())
-  productId     Int
-  product       Product              @relation(fields: [productId], references: [id], onDelete: Cascade)
-  sku           String               @unique
+  purchaseReturnItems PurchaseReturnItem[]
+  id                  Int                  @id @default(autoincrement())
+  productId           Int
+  product             Product              @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sku                 String               @unique
   /// Display label, e.g. "0-3 M", "S", "Pack of 3".
-  label         String
-  ageBand       AgeBand?
-  mrp           Int
-  price         Int
+  label               String
+  ageBand             AgeBand?
+  mrp                 Int
+  price               Int
   /// Denormalised mirror of InventoryLevel.quantity at the MAIN location (the website sells from MAIN).
   /// Kept only until checkout reads InventoryLevel directly; every write to MAIN stock must update both in one transaction.
-  stock         Int                  @default(0)
-  sortOrder     Int                  @default(0)
+  stock               Int                  @default(0)
+  sortOrder           Int                  @default(0)
   /// Inactive variants are hidden from the shop and cannot be bought.
-  isActive      Boolean              @default(true)
-  barcode       String?              @unique
+  isActive            Boolean              @default(true)
+  barcode             String?              @unique
   /// Purchase price in paise. Owner/developer only: stripped from every API response for other roles (lib/costPrice.ts).
-  costPrice     Int?
+  costPrice           Int?
   /// The date this size was first stocked, from the import sheet. Informational only; stock movements are never back-dated.
-  stockedSince  DateTime?            @db.Date
-  cartItems     CartItem[]
-  orderItems    OrderItem[]
-  inventory     InventoryLevel[]
-  movements     StockMovement[]
-  transferItems StockTransferItem[]
-  posFavourites PosFavourite[]
-  purchaseItems PurchaseBillItem[]
-  supplierMaps  SupplierItemMap[]
-  requestLines  StockRequestLine[]
-  backInStock   BackInStockRequest[]
+  stockedSince        DateTime?            @db.Date
+  cartItems           CartItem[]
+  orderItems          OrderItem[]
+  inventory           InventoryLevel[]
+  movements           StockMovement[]
+  transferItems       StockTransferItem[]
+  posFavourites       PosFavourite[]
+  purchaseItems       PurchaseBillItem[]
+  supplierMaps        SupplierItemMap[]
+  requestLines        StockRequestLine[]
+  backInStock         BackInStockRequest[]
 
   @@index([productId])
   @@index([ageBand])
@@ -207,6 +208,7 @@ model OtpRequest {
 }
 
 model User {
+  purchaseReturns       PurchaseReturn[]    @relation("PurchaseReturnCreator")
   id                    Int                 @id @default(autoincrement())
   name                  String
   /// Login ID for the admin panel. Stored lowercase.
@@ -531,37 +533,38 @@ enum LocationType {
 /// Stock-holding place. Code MAIN is the warehouse that receives all stock; code WEB (type ONLINE) is the stock the website sells.
 /// Neither may be deleted or renamed in code.
 model Location {
-  id             Int                 @id @default(autoincrement())
-  name           String
-  code           String              @unique
-  type           LocationType
-  address        String?
-  phone          String?
+  purchaseReturnItems PurchaseReturnItem[]
+  id                  Int                  @id @default(autoincrement())
+  name                String
+  code                String               @unique
+  type                LocationType
+  address             String?
+  phone               String?
   /// Public /stores/<slug> page address for a shop. Made from name and town when left empty.
-  slug           String?             @unique
+  slug                String?              @unique
   /// Start of this shop's POS bill numbers, e.g. POSB1 gives POSB1-00001. Sales are refused until it is set.
-  billPrefix     String?             @unique
-  active         Boolean             @default(true)
-  createdAt      DateTime            @default(now())
-  inventory      InventoryLevel[]
-  movements      StockMovement[]
-  transfersOut   StockTransfer[]     @relation("TransferFrom")
-  transfersIn    StockTransfer[]     @relation("TransferTo")
-  posSales       PosSale[]
-  posReturns     PosReturn[]
-  posDayCloses   PosDayClose[]
-  posDayOpens    PosDayOpen[]
-  posCashEntries PosCashEntry[]
-  posFavourites  PosFavourite[]
-  staff          StaffLocation[]
-  attendance     Attendance[]
-  purchaseBills  PurchaseBill[]
-  billItems      PurchaseBillItem[]
-  requestsOut    StockRequest[]      @relation("StockRequestFrom")
-  requestsIn     StockRequest[]      @relation("StockRequestTo")
-  orderPicks     OrderPick[]
-  accessRequests ShopAccessRequest[]
-  stockImports   StockImport[]
+  billPrefix          String?              @unique
+  active              Boolean              @default(true)
+  createdAt           DateTime             @default(now())
+  inventory           InventoryLevel[]
+  movements           StockMovement[]
+  transfersOut        StockTransfer[]      @relation("TransferFrom")
+  transfersIn         StockTransfer[]      @relation("TransferTo")
+  posSales            PosSale[]
+  posReturns          PosReturn[]
+  posDayCloses        PosDayClose[]
+  posDayOpens         PosDayOpen[]
+  posCashEntries      PosCashEntry[]
+  posFavourites       PosFavourite[]
+  staff               StaffLocation[]
+  attendance          Attendance[]
+  purchaseBills       PurchaseBill[]
+  billItems           PurchaseBillItem[]
+  requestsOut         StockRequest[]       @relation("StockRequestFrom")
+  requestsIn          StockRequest[]       @relation("StockRequestTo")
+  orderPicks          OrderPick[]
+  accessRequests      ShopAccessRequest[]
+  stockImports        StockImport[]
 }
 
 /// quantity >= 0 is enforced in applyStockChange; only a POS sale may take a shop level below 0 (migration 20261123120000_pos_negative_stock).
@@ -595,6 +598,8 @@ enum StockMovementReason {
   POS_SALE_EDIT
   /// A shop count at the POS: the level is set to the counted number; delta is counted minus the system quantity (0 when they matched).
   STOCK_VERIFICATION
+  /// Items sent back to the supplier against a purchase bill (negative delta; refType "PURCHASE_RETURN").
+  PURCHASE_RETURN
 }
 
 /// Append-only ledger. delta is signed. refType/refId point at the source document, e.g. ("ORDER", order.id) or ("TRANSFER", transfer.id).
@@ -1014,23 +1019,23 @@ enum PaymentMethod {
 
 /// One per POS order: the shop it was sold at and the cash handling. Cashier ids are not FKs so staff rows stay independent.
 model PosSale {
-  id             Int      @id @default(autoincrement())
-  orderId        Int      @unique
-  order          Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  id             Int       @id @default(autoincrement())
+  orderId        Int       @unique
+  order          Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
   locationId     Int
-  location       Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  location       Location  @relation(fields: [locationId], references: [id], onDelete: Restrict)
   cashierId      Int
   cashierName    String
   /// Staff codes at billing time (User.staffCode), so editing a code later never changes old bills.
   cashierCode    String?
   assistedByCode String?
   /// Cash handed over by the customer and the change returned, in paise. Zero when no cash was taken.
-  cashTendered   Int      @default(0)
-  changeGiven    Int      @default(0)
+  cashTendered   Int       @default(0)
+  changeGiven    Int       @default(0)
   /// Added to subtotal minus discount to reach a whole-rupee total (signed paise, -49..+50). Zero when round-off is off.
-  roundOff       Int      @default(0)
+  roundOff       Int       @default(0)
   /// Value of returned goods applied to this bill in an exchange, in paise. Not a Payment row.
-  exchangeCredit Int      @default(0)
+  exchangeCredit Int       @default(0)
   /// OWNER or DEVELOPER who approved a discount or price beyond the staff cap. Not a FK, like cashierId.
   approverId     Int?
   approverName   String?
@@ -1041,7 +1046,7 @@ model PosSale {
   /// Last edit within the 60-minute edit window (see PosEdit for the history). Null when never edited.
   editedAt       DateTime?
   editedByName   String?
-  createdAt      DateTime @default(now())
+  createdAt      DateTime  @default(now())
 
   @@index([locationId, createdAt])
   @@index([cashierId, createdAt])
@@ -1098,9 +1103,9 @@ model PosReturnItem {
 /// Z report: one row per shop per IST day (day is YYYY-MM-DD). Amounts are paise. Staff save the tally any number of
 /// times during the day (each save overwrites the row); after IST midnight the day is finalized with full-day figures.
 model PosDayClose {
-  id               Int       @id @default(autoincrement())
+  id               Int            @id @default(autoincrement())
   locationId       Int
-  location         Location  @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  location         Location       @relation(fields: [locationId], references: [id], onDelete: Restrict)
   day              String
   saleCount        Int
   grossSales       Int
@@ -1117,26 +1122,26 @@ model PosDayClose {
   /// Cash sales minus cash refunds: what the drawer should hold beyond the float.
   cashInDrawer     Int
   /// expectedCash = openingFloat + cashInDrawer + drawer entries (below); variance = countedCash - expectedCash (negative is a shortfall).
-  openingFloat     Int       @default(0)
-  expectedCash     Int       @default(0)
+  openingFloat     Int            @default(0)
+  expectedCash     Int            @default(0)
   countedCash      Int?
   variance         Int?
   /// Non-voided drawer entries; expectedCash = openingFloat + cashInDrawer + payInsTotal - expensesTotal - withdrawalsTotal.
-  expensesTotal    Int       @default(0)
-  withdrawalsTotal Int       @default(0)
-  payInsTotal      Int       @default(0)
+  expensesTotal    Int            @default(0)
+  withdrawalsTotal Int            @default(0)
+  payInsTotal      Int            @default(0)
   /// Note counts by face value in rupees ("500" ... "10") plus "coins" in paise.
   denominations    Json?
   note             String?
   /// Tally saves for the day; the latest one's count, denominations and note are kept.
-  saveCount        Int       @default(0)
+  saveCount        Int            @default(0)
   lastSavedById    Int?
   lastSavedByName  String?
   lastSavedAt      DateTime?
   /// Set when the day was finalized after it ended; the row is read-only from then on.
   finalizedAt      DateTime?
   /// Finalized without any tally saved: countedCash and variance are null.
-  noTally          Boolean   @default(false)
+  noTally          Boolean        @default(false)
   saves            PosTallySave[]
 
   @@unique([locationId, day])
@@ -1612,21 +1617,22 @@ enum PushDeviceClass {
 
 /// Dealer a purchase bill comes from. Extraction matches on GSTIN first, then by trigram name similarity.
 model Supplier {
-  id        Int               @id @default(autoincrement())
-  name      String
+  purchaseReturns PurchaseReturn[]
+  id              Int               @id @default(autoincrement())
+  name            String
   /// 15-character GST number, stored uppercase. Unique so the same dealer is never created twice.
-  gstin     String?           @unique
-  phone     String?
-  email     String?
-  address   String?
-  notes     String?
+  gstin           String?           @unique
+  phone           String?
+  email           String?
+  address         String?
+  notes           String?
   /// Column layout learnt from this dealer's verified bills (see purchase-bills/template.ts). Null until the first verify.
-  template  Json?
-  createdAt DateTime          @default(now())
-  updatedAt DateTime          @updatedAt
-  bills     PurchaseBill[]
-  itemMaps  SupplierItemMap[]
-  products  Product[]
+  template        Json?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  bills           PurchaseBill[]
+  itemMaps        SupplierItemMap[]
+  products        Product[]
 
   /// Trigram index for fuzzy dealer matching (migration 20261115170000_purchase_bills).
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
@@ -1657,21 +1663,21 @@ enum PurchaseExtractStatus {
 /// A dealer's bill uploaded by the owner. Extraction fills a DRAFT; verifying it adds the stock exactly once.
 /// Amounts are paise. Files are private (served only through the owner/developer endpoint, never /uploads).
 model PurchaseBill {
-  id            Int                   @id @default(autoincrement())
+  id            Int                    @id @default(autoincrement())
   supplierId    Int?
-  supplier      Supplier?             @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  supplier      Supplier?              @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   /// Cleared on discard so a mistaken draft never blocks the real bill's number.
   billNumber    String?
   /// Date of purchase printed on the bill.
-  billDate      DateTime?             @db.Date
+  billDate      DateTime?              @db.Date
   /// Location the stock is received into (normally MAIN).
   locationId    Int?
-  location      Location?             @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  location      Location?              @relation(fields: [locationId], references: [id], onDelete: Restrict)
   subtotal      Int?
   tax           Int?
   total         Int?
-  status        PurchaseBillStatus    @default(DRAFT)
-  extractStatus PurchaseExtractStatus @default(PENDING)
+  status        PurchaseBillStatus     @default(DRAFT)
+  extractStatus PurchaseExtractStatus  @default(PENDING)
   extractError  String?
   /// 0-100, mean OCR word confidence (100 for a PDF text layer).
   confidence    Int?
@@ -1683,17 +1689,17 @@ model PurchaseBill {
   files         Json
   discardReason String?
   uploadedById  Int
-  uploadedBy    User                  @relation("PurchaseBillUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+  uploadedBy    User                   @relation("PurchaseBillUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
   verifiedById  Int?
-  verifiedBy    User?                 @relation("PurchaseBillVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+  verifiedBy    User?                  @relation("PurchaseBillVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
   verifiedAt    DateTime?
-  createdAt     DateTime              @default(now())
-  updatedAt     DateTime              @updatedAt
+  createdAt     DateTime               @default(now())
+  updatedAt     DateTime               @updatedAt
   items         PurchaseBillItem[]
   /// The owner's own note about the bill; searched by the archive filter.
   notes         String?
   /// Number of stored files; 0 for a bill typed in by hand.
-  pageCount     Int                   @default(0)
+  pageCount     Int                    @default(0)
   /// Small WebP of the first page (key under <UPLOAD_DIR>/.bills), served only through the authed thumbnail endpoint.
   thumb         String?
   /// Set when extraction found the same dealer's bill number already entered on this bill.
@@ -1704,7 +1710,10 @@ model PurchaseBill {
   /// Paise paid so far; set only for PARTIAL.
   amountPaid    Int?
   /// When the rest is due; set only for PARTIAL and UNPAID. Due-soon alerts start 2 days before.
-  dueDate       DateTime?             @db.Date
+  dueDate       DateTime?              @db.Date
+  /// Paise of goods sent back to the dealer (sum of this bill's purchase returns); reduces what is owed.
+  returnedTotal Int                    @default(0)
+  returns       PurchaseReturn[]
 
   /// The same dealer's bill number can be entered only once.
   @@unique([supplierId, billNumber])
@@ -1747,9 +1756,9 @@ model PurchaseBillFolder {
 
 /// One line of a purchase bill. unitCost is the bill rate per unit; mrp/sellingPrice are what the owner wants on the variant.
 model PurchaseBillItem {
-  id             Int             @id @default(autoincrement())
+  id             Int                  @id @default(autoincrement())
   billId         Int
-  bill           PurchaseBill    @relation(fields: [billId], references: [id], onDelete: Cascade)
+  bill           PurchaseBill         @relation(fields: [billId], references: [id], onDelete: Cascade)
   line           Int
   description    String
   hsn            String?
@@ -1762,24 +1771,80 @@ model PurchaseBillItem {
   taxPct         Float?
   amount         Int?
   variantId      Int?
-  variant        ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  variant        ProductVariant?      @relation(fields: [variantId], references: [id], onDelete: SetNull)
   /// When true, verifying writes mrp / sellingPrice onto the matched variant.
-  updateMrp      Boolean         @default(false)
-  updatePrice    Boolean         @default(false)
+  updateMrp      Boolean              @default(false)
+  updatePrice    Boolean              @default(false)
   /// Per-cell OCR confidence 0-100, e.g. { "qty": 54 }. Cells below 70 are highlighted in review.
   cellConfidence Json?
   /// Stock for this line is on the shelf: added from Products with this bill linked, or when an older bill was verified.
-  received       Boolean         @default(false)
+  received       Boolean              @default(false)
   /// Where this line's stock went (chosen per entry on Add product; one bill can stock several locations).
   locationId     Int?
-  location       Location?       @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  location       Location?            @relation(fields: [locationId], references: [id], onDelete: SetNull)
   /// The RECEIVE movement that put this line in stock, so Undo can find the line again.
-  movementId     Int?            @unique
+  movementId     Int?                 @unique
+  returnItems    PurchaseReturnItem[]
 
   @@index([billId, line])
   @@index([locationId])
   @@index([description(ops: raw("gin_trgm_ops"))], type: Gin, map: "PurchaseBillItem_description_trgm_idx")
   @@index([variantId])
+}
+
+enum PurchaseReturnReason {
+  DAMAGED
+  EXPIRED
+  WRONG_ITEM
+  EXCESS
+  OTHER
+}
+
+/// Goods sent back to the dealer against one purchase bill (a debit note, numbered DN-<id>). Amounts are paise.
+model PurchaseReturn {
+  id          Int                  @id @default(autoincrement())
+  billId      Int
+  bill        PurchaseBill         @relation(fields: [billId], references: [id], onDelete: Restrict)
+  /// Copied from the bill so the list filters without a join.
+  supplierId  Int?
+  supplier    Supplier?            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  returnDate  DateTime             @db.Date
+  reason      PurchaseReturnReason
+  note        String?
+  subtotal    Int
+  tax         Int
+  total       Int
+  createdById Int
+  createdBy   User                 @relation("PurchaseReturnCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt   DateTime             @default(now())
+  items       PurchaseReturnItem[]
+
+  @@index([billId])
+  @@index([supplierId, returnDate])
+  @@index([returnDate])
+  @@index([createdById])
+}
+
+/// One returned bill line. Value uses the bill line's unit cost, discount and tax.
+model PurchaseReturnItem {
+  id         Int              @id @default(autoincrement())
+  returnId   Int
+  return     PurchaseReturn   @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  billItemId Int
+  billItem   PurchaseBillItem @relation(fields: [billItemId], references: [id], onDelete: Restrict)
+  variantId  Int
+  variant    ProductVariant   @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  locationId Int
+  location   Location         @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  qty        Int
+  subtotal   Int
+  tax        Int
+  movementId Int?             @unique
+
+  @@index([returnId])
+  @@index([billItemId])
+  @@index([variantId])
+  @@index([locationId])
 }
 
 /// A dealer's item name (normalised) mapped to our variant, learnt when a bill is verified.

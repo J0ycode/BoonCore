@@ -47,6 +47,8 @@ export const router = createBrowserRouter([
         children: [
           { path: 'purchase-bills', element: <P.purchaseBills /> },
           { path: 'purchase-bills/suppliers', element: <P.suppliers /> },
+          { path: 'purchase-bills/returns', element: <P.purchaseReturns /> },
+          { path: 'purchase-bills/returns/:id', element: <P.purchaseReturn /> },
           { path: 'purchase-bills/:id', element: <P.purchaseBill /> },
         ],
       },
