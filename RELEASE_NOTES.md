@@ -4,6 +4,13 @@ What changed in each release, in plain words. Shown on the ops Releases page.
 deploy/push.sh refuses to deploy a version that has no section here.
 Each section starts with "## V<version> — <date>" and holds "### New", "### Improved" or "### Fixed" groups of "- " bullets.
 
+## V1.10 — 2026-12-01
+
+### New
+- Return items to a supplier from a purchase bill: pick lines and quantities, give a reason, and the stock comes off automatically.
+- Each return gets a printable debit note (DN number), and the amount still owed on the bill goes down by the returned value.
+- New Purchase returns list with supplier, bill number and date filters; stock history shows "Purchase return".
+
 ## V1.9 — 2026-12-01
 
 ### New
