@@ -146,7 +146,7 @@ function DueBillsAlert() {
             </Link>
             {' — '}
             {b.dueDate && `${dueLabel(b.dueDate)} (${formatDate(b.dueDate)})`}
-            {b.total !== null && ` · ${formatPaise(b.total - (b.amountPaid ?? 0))} to pay`}
+            {b.total !== null && ` · ${formatPaise(b.total - (b.amountPaid ?? 0) - b.returnedTotal)} to pay`}
           </li>
         ))}
       </ul>
@@ -159,7 +159,10 @@ export function PurchaseBillsPage() {
     <Page
       title="Purchase bills"
       subtitle="Capture or upload a dealer's bill to keep a copy. Add its stock from Products, where the bill can be linked. Every bill is kept in the archive below."
-      actions={[{ label: 'Suppliers', icon: 'users', to: '/purchase-bills/suppliers' }]}
+      actions={[
+        { label: 'Suppliers', icon: 'users', to: '/purchase-bills/suppliers' },
+        { label: 'Returns', icon: 'receipt', to: '/purchase-bills/returns' },
+      ]}
     >
       <div className="grid gap-6">
         <DueBillsAlert />

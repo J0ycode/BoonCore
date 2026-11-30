@@ -39,6 +39,7 @@ import { opsRouter } from "./modules/ops/routes.js";
 import { paymentsRouter } from "./modules/payments/routes.js";
 import { posRouter } from "./modules/pos/routes.js";
 import { purchaseBillsRouter } from "./modules/purchase-bills/routes.js";
+import { purchaseReturnsRouter } from "./modules/purchase-bills/returns.js";
 import { releasesRouter } from "./modules/releases/routes.js";
 import { currentSha, currentVersion } from "./modules/releases/service.js";
 import { reviewsRouter } from "./modules/reviews/routes.js";
@@ -160,6 +161,7 @@ export function createApp() {
   app.use("/api/admin/stock-requests", requireStaff, requireRole(...access.catalog), storeStockRouter);
   // Dealer bills, OCR drafts and stock-in from bills: owner and developer only (store staff never see bills).
   app.use("/api/admin/purchase-bills", requireStaff, requireRole(...access.full), purchaseBillsRouter);
+  app.use("/api/admin/purchase-returns", requireStaff, requireRole(...access.full), purchaseReturnsRouter);
   app.use("/api/admin/attendance", requireStaff, attendanceRouter);
   app.use("/api/admin/shop-access", requireStaff, requireRole(...access.full), shopAccessRouter);
   app.use("/api/admin/badges", requireStaff, badgesRouter);

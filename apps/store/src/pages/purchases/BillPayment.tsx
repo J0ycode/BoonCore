@@ -42,6 +42,8 @@ const rupees = (paise: number | null) => (paise === null ? '' : (paise / 100).to
 export function BillPayment({ bill }: { bill: Bill }) {
   const queryClient = useQueryClient()
   const [status, setStatus] = useState<PaymentStatus | null>(bill.paymentStatus)
+  // Goods sent back on purchase returns are not owed.
+  const owed = bill.total === null ? null : bill.total - bill.returnedTotal
   const [paid, setPaid] = useState(rupees(bill.amountPaid))
   const [dueDate, setDueDate] = useState(bill.dueDate?.slice(0, 10) ?? '')
   const save = useMutation({
@@ -56,7 +58,7 @@ export function BillPayment({ bill }: { bill: Bill }) {
   const problem =
     status === 'PARTIAL' && !(paidPaise && paidPaise > 0)
       ? 'Enter the amount paid.'
-      : status === 'PARTIAL' && bill.total !== null && paidPaise !== null && paidPaise >= bill.total
+      : status === 'PARTIAL' && owed !== null && paidPaise !== null && paidPaise >= owed
         ? 'That covers the whole bill. Choose Paid instead.'
         : status && status !== 'PAID' && !dueDate
           ? 'Pick the due date.'
@@ -65,7 +67,7 @@ export function BillPayment({ bill }: { bill: Bill }) {
     e.preventDefault()
     if (status && !problem) save.mutate()
   }
-  const balance = status === 'PARTIAL' && bill.total !== null && paidPaise ? bill.total - paidPaise : null
+  const balance = status === 'PARTIAL' && owed !== null && paidPaise ? owed - paidPaise : null
 
   return (
     <Card title="Payment" subtitle={`You get an alert ${PAYMENT_ALERT_DAYS} days before the due date.`}>

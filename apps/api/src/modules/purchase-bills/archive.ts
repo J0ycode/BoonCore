@@ -107,6 +107,7 @@ const listSelect = {
   paymentStatus: true,
   amountPaid: true,
   dueDate: true,
+  returnedTotal: true,
   supplier: { select: { id: true, name: true, gstin: true } },
   location: { select: { id: true, name: true, code: true } },
   uploadedBy: { select: { id: true, name: true } },
@@ -259,9 +260,10 @@ export function dueSoonWhere(now = new Date()): Prisma.PurchaseBillWhereInput {
 
 /** Records the bill's payment; allowed in any status (a filed bill is usually paid later). */
 export async function setBillPayment(id: number, p: PaymentInput) {
-  const bill = await prisma.purchaseBill.findUnique({ where: { id }, select: { total: true } });
+  const bill = await prisma.purchaseBill.findUnique({ where: { id }, select: { total: true, returnedTotal: true } });
   if (!bill) throw new HttpError(404, "Bill not found");
-  if (p.amountPaid !== null && bill.total !== null && p.amountPaid >= bill.total) {
+  // Goods sent back (purchase returns) are no longer owed, so they come off the bill before comparing.
+  if (p.amountPaid !== null && bill.total !== null && p.amountPaid >= bill.total - bill.returnedTotal) {
     throw new HttpError(400, "The amount paid covers the whole bill. Mark it paid instead.");
   }
   await prisma.purchaseBill.update({

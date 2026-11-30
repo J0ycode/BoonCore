@@ -43,6 +43,8 @@ export type BillListItem = {
   uploadedBy: { id: number; name: string }
   verifiedBy: { id: number; name: string } | null
   folders: { id: number; name: string }[]
+  /** Paise of goods sent back to the dealer; comes off what is owed. */
+  returnedTotal: number
 } & Payment
 
 export type CellField = 'description' | 'hsn' | 'qty' | 'rate' | 'mrp' | 'discountPct' | 'taxPct' | 'amount'
@@ -66,6 +68,8 @@ export type BillItem = {
   cellConfidence: Partial<Record<CellField, number>> | null
   /** In stock already: added from Add product with this bill linked, or when an older bill was verified. */
   received: boolean
+  /** Units already sent back to the dealer on purchase returns. */
+  returnedQty: number
   variant: { id: number; sku: string; label: string; mrp: number; price: number; product: { id: number; name: string } } | null
 }
 
@@ -121,6 +125,8 @@ export type Bill = {
   notes: string | null
   hasThumb: boolean
   folders: { id: number; name: string }[]
+  returnedTotal: number
+  returns: { id: number; number: string; returnDate: string; reason: ReturnReason; total: number; createdAt: string; createdBy: { id: number; name: string } }[]
 } & Payment
 
 export type BillInput = {
@@ -261,3 +267,47 @@ export function uploadProblems(files: { name: string; size: number; type: string
   }
   return out
 }
+
+// ---------------------------------------------------------------- Purchase returns (debit notes)
+
+export type ReturnReason = 'DAMAGED' | 'EXPIRED' | 'WRONG_ITEM' | 'EXCESS' | 'OTHER'
+export const RETURN_REASONS: Record<ReturnReason, string> = {
+  DAMAGED: 'Damaged',
+  EXPIRED: 'Expired',
+  WRONG_ITEM: 'Wrong item',
+  EXCESS: 'Excess quantity',
+  OTHER: 'Other',
+}
+
+export type PurchaseReturn = {
+  id: number
+  number: string
+  billId: number
+  returnDate: string
+  reason: ReturnReason
+  note: string | null
+  subtotal: number
+  tax: number
+  total: number
+  createdAt: string
+  createdBy: { id: number; name: string }
+  bill: { id: number; billNumber: string | null; billDate: string | null; total: number | null }
+  supplier: { id: number; name: string; gstin: string | null; phone: string | null; address: string | null } | null
+  items: {
+    id: number
+    qty: number
+    subtotal: number
+    tax: number
+    billItemId: number
+    billItem: { line: number; description: string; hsn: string | null; unitCost: number | null; taxPct: number | null }
+    variant: { id: number; sku: string; label: string; product: { name: string } }
+    location: { id: number; name: string }
+  }[]
+}
+export type ReturnInput = { billId: number; returnDate: string; reason: ReturnReason; note: string | null; items: { billItemId: number; qty: number }[] }
+export type ReturnFilters = { supplierId?: number; billNumber?: string; from?: string; to?: string; page?: number }
+
+export const returnsQueryKey = ['store', 'purchase-returns'] as const
+export const fetchReturns = (f: ReturnFilters) => request<Page<PurchaseReturn>>('GET', `/purchase-returns${qs(f)}`)
+export const fetchReturn = async (id: number) => (await request<{ return: PurchaseReturn }>('GET', `/purchase-returns/${id}`)).return
+export const createReturn = async (input: ReturnInput) => (await request<{ return: PurchaseReturn }>('POST', '/purchase-returns', input)).return

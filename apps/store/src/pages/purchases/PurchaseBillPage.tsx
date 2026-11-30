@@ -20,6 +20,7 @@ import { errorMessage } from '../inventory/shared.tsx'
 import { BillFiling } from './BillFiling.tsx'
 import { BillPreview } from './BillParts.tsx'
 import { BillPayment } from './BillPayment.tsx'
+import { BillReturns } from './BillReturns.tsx'
 import { BillStatusBadge } from './PurchaseBillsPage.tsx'
 
 const NEW_SUPPLIER = 'new'
@@ -152,13 +153,14 @@ function BillRecord({ bill }: { bill: Bill }) {
             { id: 'desc', header: 'Item on bill', cell: (i) => i.description },
             { id: 'product', header: 'Product', cell: (i) => <span className="text-ink/80">{i.variant ? `${i.variant.product.name} · ${i.variant.label}` : '—'}</span> },
             { id: 'qty', header: 'Qty', numeric: true, cell: (i) => i.qty },
+            { id: 'returned', header: 'Returned', numeric: true, cell: (i) => (i.returnedQty ? i.returnedQty : '—') },
             { id: 'cost', header: 'Cost', numeric: true, cell: (i) => (i.unitCost === null ? '—' : formatPaise(i.unitCost)) },
             { id: 'amount', header: 'Amount', numeric: true, cell: (i) => (i.amount === null ? '—' : formatPaise(i.amount)) },
           ]}
           card={{
             primary: (i) => i.description,
             secondary: (i) =>
-              `${i.variant ? `${i.variant.product.name} · ${i.variant.label}` : 'Not matched'} · ${i.qty} × ${i.unitCost === null ? '—' : formatPaise(i.unitCost)}`,
+              `${i.variant ? `${i.variant.product.name} · ${i.variant.label}` : 'Not matched'} · ${i.qty} × ${i.unitCost === null ? '—' : formatPaise(i.unitCost)}${i.returnedQty ? ` · ${i.returnedQty} returned` : ''}`,
             trailing: (i) => <span className="font-medium">{i.amount === null ? '—' : formatPaise(i.amount)}</span>,
           }}
         />
@@ -222,6 +224,7 @@ export function PurchaseBillPage() {
             <BillRecord bill={b} />
           )}
           {!(b.status === 'DRAFT' && isReading(b.extractStatus)) && <BillPayment key={`${b.id}-pay-${b.paymentStatus}-${b.amountPaid}-${b.dueDate}`} bill={b} />}
+          {b.status !== 'DRAFT' && <BillReturns bill={b} />}
           <BillFiling bill={b} />
         </div>
       )}
