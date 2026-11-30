@@ -4,6 +4,13 @@ What changed in each release, in plain words. Shown on the ops Releases page.
 deploy/push.sh refuses to deploy a version that has no section here.
 Each section starts with "## V<version> — <date>" and holds "### New", "### Improved" or "### Fixed" groups of "- " bullets.
 
+## V1.8 — 2026-11-30
+
+### New
+- POS has a new Stock verification page. Scan or search a product, see what the system says, type how many are on the shelf and save. The shop's stock is set to the counted number.
+- Each count is saved straight away and listed on the page with its difference, so nothing is lost if the page reloads. A big difference asks for a second confirm.
+- Stock history in the admin and store apps shows these counts as "Stock verification", with who counted and when.
+
 ## V1.6 — 2026-11-28
 
 ### New

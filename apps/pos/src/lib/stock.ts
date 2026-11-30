@@ -145,3 +145,26 @@ export const requestStatusLabel: Record<RequestStatus, string> = {
 }
 
 export const unreadBadge = (n: number) => (n <= 0 ? null : n > 9 ? '9+' : String(n))
+
+/** One saved shelf count (a STOCK_VERIFICATION movement). delta = counted minus the system quantity at save time. */
+export type Verification = {
+  id: number
+  variantId: number
+  delta: number
+  note: string | null
+  createdAt: string
+  user: { id: number; name: string } | null
+  variant: { sku: string; label: string; product: { name: string } }
+}
+
+export const verificationsKey = (locationId: number) => ['pos', 'stock-verifications', locationId] as const
+export const fetchVerifications = (locationId: number) =>
+  request<{ items: Verification[] }>('GET', `/pos/stock-verifications?locationId=${locationId}`).then((r) => r.items)
+export const saveVerification = (body: { locationId: number; variantId: number; counted: number }) =>
+  request<{ movement: Verification; system: number; counted: number; delta: number }>('POST', '/pos/stock-verifications', body)
+
+/** A count needs a second confirm when it moves stock by more than 10 units or more than half the system quantity. */
+export const isLargeDifference = (system: number, counted: number) => {
+  const diff = Math.abs(counted - system)
+  return diff > 10 || (diff > 0 && (system <= 0 || diff / system > 0.5))
+}

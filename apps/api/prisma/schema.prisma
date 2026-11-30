@@ -593,6 +593,8 @@ enum StockMovementReason {
   POS_SALE_DELETED
   /// A POS bill edited within its edit window: lines taken off (positive) go back to the shop.
   POS_SALE_EDIT
+  /// A shop count at the POS: the level is set to the counted number; delta is counted minus the system quantity (0 when they matched).
+  STOCK_VERIFICATION
 }
 
 /// Append-only ledger. delta is signed. refType/refId point at the source document, e.g. ("ORDER", order.id) or ("TRANSFER", transfer.id).

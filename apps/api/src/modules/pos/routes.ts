@@ -23,6 +23,7 @@ import {
   tallyBody,
 } from "./schema.js";
 import * as pos from "./service.js";
+import * as verification from "./verification.js";
 import { notifyInBackground, notifyPosReturn, notifyPosSale, notifyPosWithdrawal } from "../security/notify.js";
 import { posAccessRouter } from "../shop-access/routes.js";
 import { customerIdParam, scopedListQuery } from "../customers/schema.js";
@@ -97,6 +98,22 @@ posRouter.get("/products", async (req, res) => {
   const { locationId, q } = searchQuery.parse(req.query);
   await assertLocationAllowed(req.staff!, locationId);
   res.json(await pos.searchProducts(locationId, q));
+});
+
+/** Stock verification: any POS role, only at shops it may use. */
+posRouter.get("/stock-verifications", async (req, res) => {
+  const { locationId } = verification.verificationsQuery.parse(req.query);
+  await assertLocationAllowed(req.staff!, locationId);
+  res.json(await verification.listVerifications(locationId));
+});
+
+posRouter.post("/stock-verifications", async (req, res) => {
+  const body = verification.verifyBody.parse(req.body);
+  await assertLocationAllowed(req.staff!, body.locationId);
+  const result = await verification.verifyStock(body, req.staff!.id);
+  await audit(req, { action: "pos.stock_verified", targetType: "ProductVariant", targetId: body.variantId, fields: ["quantity"] });
+  res.locals.activityDetail = `verified stock: counted ${result.counted}, system ${result.system}`;
+  res.status(201).json(result);
 });
 
 posRouter.get("/customers", async (req, res) => {

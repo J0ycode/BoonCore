@@ -150,7 +150,7 @@ export async function listShops(ids: number[] | null = null) {
   });
 }
 
-async function requireShop(tx: Tx, id: number) {
+export async function requireShop(tx: Tx, id: number) {
   const shop = await tx.location.findUnique({ where: { id }, select: { ...shopSelect, type: true, active: true, billPrefix: true } });
   if (!shop || shop.type !== "STORE") throw new HttpError(404, "Shop not found");
   if (!shop.active) throw new HttpError(409, "This shop is not active");

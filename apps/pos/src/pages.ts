@@ -6,6 +6,7 @@ export const pages = {
   AttendancePage: lazyPage(() => import('./pages/attendance/AttendancePage.tsx'), 'AttendancePage'),
   NotificationsPage: lazyPage(() => import('./pages/stock/NotificationsPage.tsx'), 'NotificationsPage'),
   StockPage: lazyPage(() => import('./pages/stock/StockPage.tsx'), 'StockPage'),
+  VerifyPage: lazyPage(() => import('./pages/stock/VerifyPage.tsx'), 'VerifyPage'),
   CustomersPage: lazyPage(() => import('./pages/customers/CustomersPage.tsx'), 'CustomersPage'),
   CustomerDetailPage: lazyPage(() => import('./pages/customers/CustomerDetailPage.tsx'), 'CustomerDetailPage'),
   DayClosePage: lazyPage(() => import('./pages/day/DayClosePage.tsx'), 'DayClosePage'),
@@ -17,6 +18,7 @@ export const pages = {
 /** Nav path to the chunk it opens. */
 export const preloads: Record<string, () => unknown> = {
   '/stock': pages.StockPage.preload,
+  '/stock-verification': pages.VerifyPage.preload,
   '/sales': pages.SalesPage.preload,
   '/attendance': pages.AttendancePage.preload,
   '/day': pages.DayClosePage.preload,

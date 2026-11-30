@@ -98,6 +98,7 @@ export const movementsQuery = z.object({
       "ORDER_DELETED",
       "POS_SALE_DELETED",
       "POS_SALE_EDIT",
+      "STOCK_VERIFICATION",
     ])
     .optional(),
 });
