@@ -4,6 +4,11 @@ What changed in each release, in plain words. Shown on the ops Releases page.
 deploy/push.sh refuses to deploy a version that has no section here.
 Each section starts with "## V<version> — <date>" and holds "### New", "### Improved" or "### Fixed" groups of "- " bullets.
 
+## V1.12 — 2026-12-01
+
+### Improved
+- Supplier returns now have their own menu item, "Return supplier products", next to Purchase bills. The "Returns" button on the Purchase bills page is gone.
+
 ## V1.11 — 2026-12-01
 
 ### New

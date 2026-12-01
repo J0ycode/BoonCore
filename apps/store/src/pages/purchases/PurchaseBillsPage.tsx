@@ -160,9 +160,7 @@ export function PurchaseBillsPage() {
       title="Purchase bills"
       subtitle="Capture or upload a dealer's bill to keep a copy. Add its stock from Products, where the bill can be linked. Every bill is kept in the archive below."
       actions={[
-        { label: 'Suppliers', icon: 'users', to: '/purchase-bills/suppliers' },
-        { label: 'Returns', icon: 'receipt', to: '/purchase-bills/returns' },
-      ]}
+        { label: 'Suppliers', icon: 'users', to: '/purchase-bills/suppliers' },      ]}
     >
       <div className="grid gap-6">
         <DueBillsAlert />

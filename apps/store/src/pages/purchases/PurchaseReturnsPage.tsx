@@ -16,7 +16,7 @@ export function PurchaseReturnsPage() {
   const list = useQuery({ queryKey: [...returnsQueryKey, f], queryFn: () => fetchReturns(f), placeholderData: keepPreviousData })
 
   return (
-    <Page title="Purchase returns" subtitle="Goods sent back to suppliers, with their debit notes" backTo="/purchase-bills" backLabel="Purchase bills"
+    <Page title="Return supplier products" subtitle="Goods sent back to suppliers, with their debit notes" backTo="/purchase-bills" backLabel="Purchase bills"
       primaryAction={<Button variant="primary" onClick={() => setCreating(true)}>New return</Button>}>
       {creating && <NewReturnDialog onClose={() => setCreating(false)} />}
       <Card>

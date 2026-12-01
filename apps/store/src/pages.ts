@@ -41,5 +41,6 @@ export const preloads: Record<string, () => unknown> = {
   '/notifications': pages.notifications.preload,
   '/online-orders': pages.onlineOrders.preload,
   '/purchase-bills': pages.purchaseBills.preload,
+  '/purchase-bills/returns': pages.purchaseReturns.preload,
   '/attendance': pages.attendance.preload,
 }

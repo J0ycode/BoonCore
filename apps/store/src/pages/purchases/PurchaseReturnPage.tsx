@@ -20,7 +20,7 @@ export function PurchaseReturnPage() {
   const r = ret.data
 
   return (
-    <Page title={r ? `Debit note ${r.number}` : 'Debit note'} subtitle={r?.supplier?.name} backTo="/purchase-bills/returns" backLabel="Purchase returns" narrow
+    <Page title={r ? `Debit note ${r.number}` : 'Debit note'} subtitle={r?.supplier?.name} backTo="/purchase-bills/returns" backLabel="Return supplier products" narrow
       primaryAction={r ? <Button onClick={() => window.print()} className="no-print">Print</Button> : undefined}>
       <style>{PRINT_CSS}</style>
       {ret.isPending ? (
