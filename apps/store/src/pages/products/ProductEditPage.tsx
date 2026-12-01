@@ -345,7 +345,7 @@ function VariantsTable({
     })
     return {
       n,
-      sku: <input aria-label={`${n} SKU`} {...text('sku')} />,
+      sku: <input aria-label={`${n} SKU (leave empty to auto-generate)`} placeholder="Auto" {...text('sku')} />,
       label: <input aria-label={`${n} label`} placeholder="0–3 M" {...text('label')} />,
       mrp: <input aria-label={`${n} MRP in rupees`} inputMode="decimal" {...text('mrp')} />,
       price: <input aria-label={`${n} price in rupees`} inputMode="decimal" {...text('price')} />,
@@ -413,7 +413,7 @@ function VariantsTable({
         <caption className="sr-only">Sizes</caption>
         <thead className="border-b border-line bg-mist/70 text-xs font-semibold text-ink/70">
           <tr>
-            <th scope="col" className="px-3 py-2">SKU</th>
+            <th scope="col" className="px-3 py-2">SKU <span className="font-normal text-xs">(leave empty to auto-generate)</span></th>
             <th scope="col" className="px-3 py-2">Size</th>
             <th scope="col" className="px-3 py-2">MRP (₹)</th>
             <th scope="col" className="px-3 py-2">Price (₹)</th>

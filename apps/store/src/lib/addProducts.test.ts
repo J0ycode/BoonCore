@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { blankNewSize, fillSkus, labelsLink, newProductReceive, parseQty, restockReceive, restockRows, suggestSku } from './addProducts.ts'
+import { blankNewSize, labelsLink, newProductReceive, parseQty, restockReceive, restockRows } from './addProducts.ts'
 import { toForm } from './productForm.ts'
 import type { Product } from './products.ts'
 
@@ -18,14 +18,6 @@ describe('add product', () => {
     expect([parseQty(''), parseQty(' 4 '), parseQty('2.5'), parseQty('-1'), parseQty('x')]).toEqual([0, 4, null, null, null])
   })
 
-  it('suggests a SKU from the name and size, unique among the sizes', () => {
-    expect(suggestSku('Cotton Jabla Set', '0-3M')).toBe('COTJABSET-03M')
-    expect(suggestSku('  ', 'Free size')).toBe('ITEM-FREESIZE')
-    expect(suggestSku('Swaddle', '')).toBe('SWA')
-    const rows = fillSkus('Cotton Jabla Set', [{ sku: '', label: '0-3M' }, { sku: 'MINE', label: '3-6M' }, { sku: '', label: '0-3M' }], ['COTJABSET-03M'])
-    expect(rows.map((r) => r.sku)).toEqual(['COTJABSET-03M-2', 'MINE', 'COTJABSET-03M-3'])
-  })
-
   it('links labels for what was added, adding up repeated sizes', () => {
     expect(labelsLink([{ variantId: 4, qty: 2 }, { variantId: 7, qty: 5 }, { variantId: 4, qty: 1 }])).toBe('/labels?variants=4,7&qty=3,5')
   })
@@ -37,8 +29,8 @@ describe('add product', () => {
     const full = { ...form, name: 'Muslin Romper', category: '4', variants: [{ ...a, label: '0-3M', mrp: '500', price: '450' }, b] }
     const receipts = { [a.rowKey]: { qty: '4', cost: '200' }, b: { qty: '', cost: '' } }
     expect(newProductReceive(full, receipts, true)).toMatchObject({
-      product: { name: 'Muslin Romper', categoryId: 4, variants: [{ sku: 'MUSROM-03M', mrp: 50_000, price: 45_000, costPrice: 20_000 }, { sku: 'S2', costPrice: null }] },
-      newSizes: [{ sku: 'MUSROM-03M', qty: 4, unitCost: 20_000 }],
+      product: { name: 'Muslin Romper', categoryId: 4, variants: [{ sku: '', mrp: 50_000, price: 45_000, costPrice: 20_000 }, { sku: 'S2', costPrice: null }] },
+      newSizes: [{ index: 0, qty: 4, unitCost: 20_000 }],
     })
     const staff = newProductReceive(full, receipts, false)
     expect(staff).toMatchObject({ newSizes: [{ qty: 4, unitCost: null }] })
@@ -57,7 +49,7 @@ describe('add product', () => {
       productId: 9,
       sizes: [
         { variantId: 1, qty: 5, unitCost: 15_500, mrp: 41_000, sellingPrice: 36_000, updateMrp: true, updatePrice: true },
-        { newSize: { sku: 'COTJABSET-03M-2', label: '0-3M', mrp: 50_000, price: 45_000, costPrice: 21_000, sortOrder: 3 }, qty: 3, unitCost: 21_000 },
+        { newSize: { sku: '', label: '0-3M', mrp: 50_000, price: 45_000, costPrice: 21_000, sortOrder: 3 }, qty: 3, unitCost: 21_000 },
       ],
     })
     expect(restockReceive(product, filled, [], false)).toMatchObject({ sizes: [{ variantId: 1, unitCost: null }] })

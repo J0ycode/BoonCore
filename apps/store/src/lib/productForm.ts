@@ -93,7 +93,7 @@ export function toInput(form: FormState, withCost: boolean): ProductInput | stri
     const mrp = parseRupees(v.mrp)
     const price = parseRupees(v.price)
     const row = `Size ${i + 1}`
-    if (!v.sku.trim() || !v.label.trim()) return `${row}: enter a SKU and a size label.`
+    if (!v.label.trim()) return `${row}: enter a size label.`
     if (mrp === null || price === null) return `${row}: enter MRP and price in rupees, e.g. 799 or 799.50.`
     if (price > mrp) return `${row}: price cannot be above MRP.`
     const cost = v.cost.trim() ? parseRupees(v.cost) : null

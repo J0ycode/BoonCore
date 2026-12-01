@@ -1,5 +1,5 @@
 /** The shop runs on India Standard Time (UTC+05:30, no daylight saving). */
-const IST_OFFSET_MS = 330 * 60_000;
+export const IST_OFFSET_MS = 330 * 60_000;
 
 /** Start of the IST calendar day that contains `at`, as a UTC instant. */
 export function istDayStart(at = new Date()): Date {

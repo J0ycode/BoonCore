@@ -4,8 +4,13 @@ import { productBody, variantInput } from "../admin-products/schema.js";
 const paise = z.number().int().min(0).max(100_000_000);
 const receivedQty = z.number().int().min(1).max(100_000);
 
-/** A size of the product being created, by its SKU in `product.variants`. MRP and price come from that size. */
-const newProductSize = z.object({ sku: z.string().trim().min(1).max(64), qty: receivedQty, unitCost: paise.nullish() });
+/**
+ * A size of the product being created: `index` (position in `product.variants`) or, if absent, its typed SKU.
+ * MRP and price come from that size.
+ */
+const newProductSize = z
+  .object({ index: z.number().int().min(0).max(99).optional(), sku: z.string().trim().max(64).default(""), qty: receivedQty, unitCost: paise.nullish() })
+  .refine((s) => s.index !== undefined || s.sku !== "", { message: "Pick the size received", path: ["index"] });
 
 /** A size of an existing product (`variantId`) or one added now (`newSize`), with an optional MRP / price update. */
 const existingProductSize = z
@@ -39,7 +44,7 @@ export const receiveBody = z
     message: "Enter the quantity received for at least one size",
     path: ["sizes"],
   })
-  .refine((b) => new Set(b.newSizes.map((s) => s.sku.toUpperCase())).size === b.newSizes.length, { message: "Each size can be received once", path: ["newSizes"] })
+  .refine((b) => new Set(b.newSizes.map((s) => (s.index !== undefined ? `#${s.index}` : s.sku.toUpperCase()))).size === b.newSizes.length, { message: "Each size can be received once", path: ["newSizes"] })
   .refine(
     (b) => {
       const ids = b.sizes.flatMap((s) => (s.variantId ? [s.variantId] : []));

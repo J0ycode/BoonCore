@@ -3,6 +3,7 @@ import sharp from "sharp";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../../app.js";
+import { baseSku } from "../../lib/autoSku.js";
 import { prisma } from "../../lib/prisma.js";
 
 const app = createApp();
@@ -47,6 +48,37 @@ describe("admin products", () => {
   it("returns 401 without a staff cookie", async () => {
     expect((await request(app).get("/api/admin/products")).status).toBe(401);
     expect((await request(app).post("/api/admin/products").send({})).status).toBe(401);
+  });
+
+  it("generates SKUs for sizes left empty, keeps typed ones and skips taken ones", async () => {
+    const res = await agent.post("/api/admin/store-products").send({
+      name: "p4prod-Auto Sku Frock",
+      categoryId: topCategoryId,
+      variants: [variant("", 49_900, 69_900, { label: "S1" }), variant("P4PROD-TYPED", 49_900, 69_900), variant("", 49_900, 69_900, { label: "S2" })],
+    });
+    expect(res.status).toBe(201);
+    const p = res.body.product;
+    const base = baseSku(p.id, new Date(p.createdAt));
+    expect(base).toMatch(/^B(0[1-9]|1[0-2])\d{4,}$/);
+    expect(p.variants.map((v: { sku: string }) => v.sku)).toEqual([base, "P4PROD-TYPED", `${base}-2`]);
+
+    // Someone typed the next suffix on another product: a size added later skips it.
+    const other = await agent.post("/api/admin/store-products").send({
+      name: "p4prod-Auto Sku Other",
+      categoryId: topCategoryId,
+      variants: [variant(`${base.toLowerCase()}-3`, 49_900, 69_900)],
+    });
+    expect(other.status).toBe(201);
+    const update = await agent.put(`/api/admin/store-products/${p.id}`).send({
+      name: "p4prod-Auto Sku Frock",
+      categoryId: topCategoryId,
+      variants: [
+        ...p.variants.map((v: { id: number; sku: string }) => ({ ...variant("", 49_900, 69_900, { label: `L${v.id}` }), id: v.id })),
+        variant("", 49_900, 69_900, { label: "S4" }),
+      ],
+    });
+    expect(update.status).toBe(200);
+    expect(update.body.product.variants.map((v: { sku: string }) => v.sku)).toEqual([base, "P4PROD-TYPED", `${base}-2`, `${base}-4`]);
   });
 
   it("creates a product with an inline subcategory, zero stock and the cheapest active price", async () => {

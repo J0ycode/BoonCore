@@ -4,6 +4,13 @@ What changed in each release, in plain words. Shown on the ops Releases page.
 deploy/push.sh refuses to deploy a version that has no section here.
 Each section starts with "## V<version> — <date>" and holds "### New", "### Improved" or "### Fixed" groups of "- " bullets.
 
+## V1.14 — 2026-12-01
+
+### Improved
+- SKU is now optional when adding a product or a new size. Leave it empty and one is made for you: "B", the month the product was added, then the product number (for example B120052). Extra sizes get -2, -3 and so on.
+- Stock import gives new sizes without a SKU the same kind of SKU instead of the old "BB" numbers. Existing SKUs are not changed.
+- After adding stock, the list of what was added shows each size's SKU.
+
 ## V1.13 — 2026-12-01
 
 ### New

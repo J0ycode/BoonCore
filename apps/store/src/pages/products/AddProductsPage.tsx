@@ -28,7 +28,6 @@ import {
   receiveStock,
   restockReceive,
   restockRows,
-  suggestSku,
   undoReceipt,
   type NewSizeRow,
   type ReceivedEntry,
@@ -186,7 +185,7 @@ export function AddProductsPage() {
               {added.map((a) => (
                 <li key={a.movementId} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
                   <span>
-                    <span className="font-medium">{a.productName}</span> · {a.label}
+                    <span className="font-medium">{a.productName}</span> · {a.label} · <span className="font-mono text-xs">SKU {a.sku}</span>
                     <span className="block text-xs text-ink/60">{a.qty} pcs into {a.locationName}</span>
                   </span>
                   {a.undone ? (
@@ -342,8 +341,8 @@ function NewProductForm(props: FormProps) {
             <div key={v.rowKey} className="grid gap-2 rounded-lg border border-line p-3">
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <Labelled label="Size label"><input aria-label={`${n} label`} className={cell} value={v.label} onChange={(e) => setVariant(v.rowKey, { label: e.target.value })} placeholder="0-3M" /></Labelled>
-                <Labelled label="SKU">
-                  <input aria-label={`${n} SKU`} className={cell} value={v.sku} onChange={(e) => setVariant(v.rowKey, { sku: e.target.value })} placeholder={suggestSku(form.name, v.label)} maxLength={64} />
+                <Labelled label="SKU (leave empty to auto-generate)">
+                  <input aria-label={`${n} SKU`} className={cell} value={v.sku} onChange={(e) => setVariant(v.rowKey, { sku: e.target.value })} placeholder="Auto" maxLength={64} />
                 </Labelled>
                 <Labelled label="Barcode">
                   <span className="flex gap-1">
@@ -368,7 +367,7 @@ function NewProductForm(props: FormProps) {
         })}
         <div><Button size="sm" variant="plain" icon="plus" onClick={() => set('variants', [...form.variants, blankVariant()])}>Add size</Button></div>
         <p className="text-xs text-ink/60">
-          Empty SKU: the suggestion shown is used. Empty barcode: an in-store EAN-13 is made.{withCost ? ' The unit cost becomes the size’s purchase price.' : ''}
+          Empty SKU: one is generated, e.g. B120052. Empty barcode: an in-store EAN-13 is made.{withCost ? ' The unit cost becomes the size’s purchase price.' : ''}
         </p>
       </fieldset>
 
@@ -500,7 +499,7 @@ function RestockForm({ product, onChangeProduct, ...props }: FormProps & { produ
             <div key={n.rowKey} className="grid gap-2 rounded-lg border border-dashed border-line-strong p-3">
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <Labelled label="Size label"><input aria-label={`${label} label`} className={cell} value={n.label} onChange={(e) => setNew(n.rowKey, { label: e.target.value })} /></Labelled>
-                <Labelled label="SKU"><input aria-label={`${label} SKU`} className={cell} value={n.sku} onChange={(e) => setNew(n.rowKey, { sku: e.target.value })} placeholder={suggestSku(product.name, n.label)} maxLength={64} /></Labelled>
+                <Labelled label="SKU (leave empty to auto-generate)"><input aria-label={`${label} SKU`} className={cell} value={n.sku} onChange={(e) => setNew(n.rowKey, { sku: e.target.value })} placeholder="Auto" maxLength={64} /></Labelled>
                 <Labelled label="Barcode">
                   <span className="flex gap-1">
                     <input aria-label={`${label} barcode`} className={cell} value={n.barcode} onChange={(e) => setNew(n.rowKey, { barcode: e.target.value })} placeholder="Automatic" maxLength={48} />

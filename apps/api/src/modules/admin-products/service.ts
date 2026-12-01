@@ -1,4 +1,5 @@
 import { Prisma } from "../../generated/prisma/client.js";
+import { autoSku } from "../../lib/autoSku.js";
 import { nextBarcode } from "../../lib/barcode.js";
 import { removeImageFiles, sniffImage, storeImage, type ProcessedImage } from "../../lib/images.js";
 import { prisma } from "../../lib/prisma.js";
@@ -78,7 +79,8 @@ async function checkCollections(tx: Tx, ids: number[]) {
 
 function variantData(v: ProductInput["variants"][number]) {
   return {
-    sku: v.sku,
+    // An empty SKU never clears a stored one; new sizes get a generated SKU from the caller.
+    ...(v.sku ? { sku: v.sku } : {}),
     label: v.label,
     ageBand: v.ageBand ?? null,
     mrp: v.mrp,
@@ -89,6 +91,18 @@ function variantData(v: ProductInput["variants"][number]) {
     isActive: v.isActive,
     sortOrder: v.sortOrder,
   };
+}
+
+/** Upper-cased SKUs typed for sizes in this save, so a generated SKU never takes one of them. */
+function typedSkus(variants: ProductInput["variants"]) {
+  return new Set(variants.flatMap((v) => (v.sku ? [v.sku.toUpperCase()] : [])));
+}
+
+/** A generated SKU for a new size of an existing product, based on that product's id and the month it was added. */
+async function autoSkuFor(tx: Tx, productId: number, reserved?: Set<string>) {
+  const product = await tx.product.findUnique({ where: { id: productId }, select: { createdAt: true } });
+  if (!product) throw new HttpError(404, "Product not found");
+  return autoSku(tx, productId, product.createdAt, reserved);
 }
 
 /** Unique-constraint violations (SKU, barcode) become a readable 409 instead of a 500. */
@@ -239,21 +253,23 @@ export async function createProductTx(tx: Tx, input: ProductInput): Promise<numb
       categoryId,
       ...headlinePrice(input.variants),
       collections: { connect: collections },
-      variants: {
-        create: await Promise.all(
-          input.variants.map(async (v) => ({ ...variantData(v), barcode: v.barcode || (await nextBarcode(tx)), stock: 0 })),
-        ),
-      },
     },
-    select: { id: true },
+    select: { id: true, createdAt: true },
   });
+  // Sizes are created one by one, in input order, so generated SKUs get "-2", "-3"... in that order.
+  const reserved = typedSkus(input.variants);
+  for (const v of input.variants) {
+    const sku = v.sku || (await autoSku(tx, product.id, product.createdAt, reserved));
+    await tx.productVariant.create({ data: { ...variantData(v), sku, barcode: v.barcode || (await nextBarcode(tx)), stock: 0, productId: product.id } });
+  }
   return product.id;
 }
 
 /** Adds one size to an existing product inside the caller's transaction. Empty barcode = the next in-store EAN-13. */
 export async function createVariantTx(tx: Tx, productId: number, v: ProductInput["variants"][number]) {
+  const sku = v.sku || (await autoSkuFor(tx, productId));
   return tx.productVariant.create({
-    data: { ...variantData(v), barcode: v.barcode || (await nextBarcode(tx)), stock: 0, productId },
+    data: { ...variantData(v), sku, barcode: v.barcode || (await nextBarcode(tx)), stock: 0, productId },
     select: { id: true },
   });
 }
@@ -296,9 +312,10 @@ export async function updateProduct(id: number, input: ProductInput) {
         await tx.productVariant.deleteMany({ where: { id: { in: removed.filter((r) => !keepIds.includes(r)) } } });
       }
 
+      const reserved = typedSkus(input.variants);
       for (const v of input.variants) {
         if (v.id === undefined)
-          await tx.productVariant.create({ data: { ...variantData(v), barcode: v.barcode || (await nextBarcode(tx)), stock: 0, productId: id } });
+          await tx.productVariant.create({ data: { ...variantData(v), sku: v.sku || (await autoSkuFor(tx, id, reserved)), barcode: v.barcode || (await nextBarcode(tx)), stock: 0, productId: id } });
         else await tx.productVariant.update({ where: { id: v.id }, data: variantData(v) });
       }
 

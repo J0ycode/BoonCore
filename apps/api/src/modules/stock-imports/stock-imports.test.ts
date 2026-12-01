@@ -1,3 +1,4 @@
+import { baseSku } from "../../lib/autoSku.js";
 import argon2 from "argon2";
 import { randomUUID } from "node:crypto";
 import request from "supertest";
@@ -190,10 +191,9 @@ describe("import", () => {
     expect(romper.websiteSubmissions).toHaveLength(0);
     expect(romper.supplierId).toBe(dealerA);
     expect(romper.price).toBe(49_900);
-    for (const v of romper.variants) {
-      expect(isValidEan13(v.barcode!)).toBe(true);
-      expect(v.sku).toMatch(/^BB\d{6}$/);
-    }
+    for (const v of romper.variants) expect(isValidEan13(v.barcode!)).toBe(true);
+    const base = baseSku(romper.id, romper.createdAt);
+    expect(romper.variants.map((v) => v.sku)).toEqual([base, `${base}-2`]);
     expect(romper.variants[1]).toMatchObject({ mrp: 109_950, price: 99_900 });
     expect(await level(romper.variants[0].id)).toBe(4);
     expect(await level(romper.variants[1].id)).toBe(0);

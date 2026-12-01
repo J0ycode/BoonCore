@@ -1,7 +1,7 @@
 import { Prisma } from "../../generated/prisma/client.js";
 import { nextBarcode } from "../../lib/barcode.js";
 import { prisma } from "../../lib/prisma.js";
-import { nextNumber } from "../../lib/sequence.js";
+import { autoSku } from "../../lib/autoSku.js";
 import { applyStockChange } from "../../lib/stock.js";
 import { HttpError } from "../../middleware/error.js";
 import { uniqueCategorySlug, uniqueProductSlug } from "../admin-products/service.js";
@@ -37,13 +37,10 @@ export function batchRows(rows: ImportRow[]): ImportRow[][] {
   return batches;
 }
 
-/** A free generated SKU: "BB" + a 6-digit counter, skipping any SKU someone already typed in. */
-export async function nextSku(tx: Tx): Promise<string> {
-  for (;;) {
-    const sku = `BB${String(await nextNumber(tx, "variant_sku")).padStart(6, "0")}`;
-    const [taken] = await tx.$queryRaw<{ id: number }[]>`SELECT id FROM "ProductVariant" WHERE upper(sku) = ${sku} LIMIT 1`;
-    if (!taken) return sku;
-  }
+/** A free generated SKU for a new size of `productId`: "B" + month the product was added + its id (see lib/autoSku). */
+export async function nextSku(tx: Tx, productId: number): Promise<string> {
+  const product = await tx.product.findUniqueOrThrow({ where: { id: productId }, select: { createdAt: true } });
+  return autoSku(tx, productId, product.createdAt);
 }
 
 /** The category the check chose, or its new child under the chosen top-level category. Never a new top-level one. */
@@ -184,7 +181,7 @@ async function writeRow(tx: Tx, r: ClassifiedRow, input: BatchInput, createdProd
   }
   const newSize = !variantId;
   if (!variantId) {
-    sku = r.sku ?? (await nextSku(tx));
+    sku = r.sku ?? (await nextSku(tx, productId));
     barcode = r.barcode ?? (await nextBarcode(tx));
     const variant = await tx.productVariant.create({
       data: {

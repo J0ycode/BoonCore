@@ -38,7 +38,8 @@ export const listQuery = z.object({
 export const variantInput = z
   .object({
     id: z.number().int().positive().optional(),
-    sku: z.string().trim().min(1).max(64),
+    /** Empty = generate one ("B" + month + product id). */
+    sku: z.string().trim().max(64).default(""),
     label: z.string().trim().min(1).max(60),
     ageBand: z.enum(["NEWBORN", "M0_3", "M3_6", "M6_12", "M12_24", "Y2_4", "Y4_PLUS", "MOM"]).nullish(),
     mrp: paise,
@@ -70,7 +71,10 @@ export const productBody = z
     message: "Pick a category or create a subcategory",
     path: ["categoryId"],
   })
-  .refine((b) => new Set(b.variants.map((v) => v.sku.toUpperCase())).size === b.variants.length, {
+  .refine((b) => {
+    const typed = b.variants.flatMap((v) => (v.sku ? [v.sku.toUpperCase()] : []));
+    return new Set(typed).size === typed.length;
+  }, {
     message: "SKUs must be unique",
     path: ["variants"],
   });

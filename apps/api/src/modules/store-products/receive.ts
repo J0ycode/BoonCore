@@ -80,11 +80,12 @@ export async function receiveStock(input: ReceiveInput, userId: number, withCost
         if (input.product) {
           const product = withCost ? input.product : { ...input.product, variants: input.product.variants.map(({ costPrice: _ignored, ...v }) => v) };
           productId = await createProductTx(tx, product);
-          const variants = await tx.productVariant.findMany({ where: { productId }, select: { id: true, sku: true, mrp: true, price: true } });
+          const variants = await tx.productVariant.findMany({ where: { productId }, orderBy: { id: "asc" }, select: { id: true, sku: true, mrp: true, price: true } });
           const bySku = new Map(variants.map((v) => [v.sku.toUpperCase(), v]));
           for (const s of input.newSizes) {
-            const v = bySku.get(s.sku.toUpperCase());
-            if (!v) throw new HttpError(400, `Size ${s.sku} is not one of the product's sizes`);
+            // Sizes are created in input order, so `index` lines up with the id order.
+            const v = s.index !== undefined ? variants[s.index] : bySku.get(s.sku.toUpperCase());
+            if (!v) throw new HttpError(400, `Size ${s.index !== undefined ? s.index + 1 : s.sku} is not one of the product's sizes`);
             entries.push({ variantId: v.id, qty: s.qty, unitCost: cost(s.unitCost), mrp: v.mrp, sellingPrice: v.price, updateMrp: false, updatePrice: false });
           }
         } else {
@@ -118,13 +119,14 @@ export async function receiveStock(input: ReceiveInput, userId: number, withCost
 
         const variants = await tx.productVariant.findMany({
           where: { id: { in: entries.map((e) => e.variantId) } },
-          select: { id: true, label: true, product: { select: { name: true } } },
+          select: { id: true, label: true, sku: true, product: { select: { name: true } } },
         });
         const labelOf = new Map(variants.map((v) => [v.id, v.label]));
+        const skuOf = new Map(variants.map((v) => [v.id, v.sku]));
         const nameOf = new Map(variants.map((v) => [v.id, `${v.product.name} ${v.label}`.slice(0, 300)]));
         const note = bill ? billNote(bill) : `Received into ${location.name}`.slice(0, 200);
         let nextLine = (bill?.lastLine ?? 0) + 1;
-        const out: { movementId: number; variantId: number; label: string; qty: number }[] = [];
+        const out: { movementId: number; variantId: number; label: string; sku: string; qty: number }[] = [];
         for (const e of entries) {
           const movementId = (await applyStockChange(tx, {
             variantId: e.variantId,
@@ -136,7 +138,7 @@ export async function receiveStock(input: ReceiveInput, userId: number, withCost
             note,
             userId,
           }))!;
-          out.push({ movementId, variantId: e.variantId, label: labelOf.get(e.variantId) ?? "", qty: e.qty });
+          out.push({ movementId, variantId: e.variantId, label: labelOf.get(e.variantId) ?? "", sku: skuOf.get(e.variantId) ?? "", qty: e.qty });
 
           if (e.updateMrp || e.updatePrice || e.unitCost !== null) {
             const v = await tx.productVariant.findUniqueOrThrow({ where: { id: e.variantId }, select: { mrp: true, price: true, productId: true } });
