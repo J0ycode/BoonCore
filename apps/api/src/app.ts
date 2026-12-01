@@ -33,6 +33,7 @@ import { adminMarketingRouter } from "./modules/marketing/routes.js";
 import { metricsMiddleware } from "./modules/dev/metrics.js";
 import { rumRouter } from "./modules/dev/rum.js";
 import { adminDevRouter } from "./modules/dev/routes.js";
+import { damagedRouter } from "./modules/damaged/routes.js";
 import { deletesRouter } from "./modules/deletes/routes.js";
 import { ordersRouter } from "./modules/orders/routes.js";
 import { opsRouter } from "./modules/ops/routes.js";
@@ -162,6 +163,8 @@ export function createApp() {
   // Dealer bills, OCR drafts and stock-in from bills: owner and developer only (store staff never see bills).
   app.use("/api/admin/purchase-bills", requireStaff, requireRole(...access.full), purchaseBillsRouter);
   app.use("/api/admin/purchase-returns", requireStaff, requireRole(...access.full), purchaseReturnsRouter);
+  // Damaged products: every staff role, only at the shops it may use (checked per route).
+  app.use("/api/admin/damaged", requireStaff, requireRole(...access.pos), damagedRouter);
   app.use("/api/admin/attendance", requireStaff, attendanceRouter);
   app.use("/api/admin/shop-access", requireStaff, requireRole(...access.full), shopAccessRouter);
   app.use("/api/admin/badges", requireStaff, badgesRouter);

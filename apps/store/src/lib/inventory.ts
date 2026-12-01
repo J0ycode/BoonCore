@@ -45,6 +45,7 @@ export type MovementReason =
   | 'ORDER_CANCEL'
   | 'STOCK_VERIFICATION'
   | 'PURCHASE_RETURN'
+  | 'DAMAGED'
 
 export const movementReasonLabels: Record<MovementReason, string> = {
   RECEIVE: 'Received',
@@ -58,6 +59,7 @@ export const movementReasonLabels: Record<MovementReason, string> = {
   ORDER_CANCEL: 'Order cancelled',
   STOCK_VERIFICATION: 'Stock verification',
   PURCHASE_RETURN: 'Purchase return',
+  DAMAGED: 'Damaged',
 }
 
 export type StockMovement = {

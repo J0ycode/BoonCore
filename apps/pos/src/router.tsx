@@ -26,6 +26,7 @@ export const router = createBrowserRouter([
       { path: 'customers/:id', element: <P.CustomerDetailPage /> },
       { path: 'stock', element: <P.StockPage /> },
       { path: 'stock-verification', element: <P.VerifyPage /> },
+      { path: 'damaged', element: <P.DamagedPage /> },
       { path: 'notifications', element: <P.NotificationsPage /> },
       { path: 'attendance', element: <P.AttendancePage /> },
       { path: 'account/password', element: <P.ChangePasswordPage /> },

@@ -10,6 +10,7 @@ export const pages = {
   labels: lazyPage(() => import('./pages/labels/LabelsPage.tsx'), 'LabelsPage'),
   locations: lazyPage(() => import('./pages/inventory/LocationsPage.tsx'), 'LocationsPage'),
   lowStock: lazyPage(() => import('./pages/inventory/LowStockPage.tsx'), 'LowStockPage'),
+  damaged: lazyPage(() => import('./pages/damaged/DamagedPage.tsx'), 'DamagedPage'),
   movements: lazyPage(() => import('./pages/inventory/MovementsPage.tsx'), 'MovementsPage'),
   onlineOrder: lazyPage(() => import('./pages/orders/OnlineOrderPage.tsx'), 'OnlineOrderPage'),
   onlineOrders: lazyPage(() => import('./pages/orders/OnlineOrdersPage.tsx'), 'OnlineOrdersPage'),
@@ -31,6 +32,7 @@ export const pages = {
 export const preloads: Record<string, () => unknown> = {
   '/': pages.inventory.preload,
   '/low-stock': pages.lowStock.preload,
+  '/damaged': pages.damaged.preload,
   '/products': pages.products.preload,
   '/products/import': pages.importStock.preload,
   '/labels': pages.labels.preload,

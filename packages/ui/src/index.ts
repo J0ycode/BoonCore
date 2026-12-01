@@ -84,3 +84,4 @@ export { Banner, EmptyState, ErrorState, FullPageState, LoadingState, Skeleton, 
 export { Pagination, SkeletonRows, TableEmptyRow, TableScroll } from './Table.tsx'
 export { Tabs, type TabItem } from './Tabs.tsx'
 export { PageSkeleton, lazyPage, withPrefetch, type LazyPage } from './lazyPage.tsx'
+export { DAMAGE_TYPES, DamagedProducts, type DamageType, type DamagedPick, type DamagedRequest } from './Damaged.tsx'

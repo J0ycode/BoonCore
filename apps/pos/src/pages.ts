@@ -7,6 +7,7 @@ export const pages = {
   NotificationsPage: lazyPage(() => import('./pages/stock/NotificationsPage.tsx'), 'NotificationsPage'),
   StockPage: lazyPage(() => import('./pages/stock/StockPage.tsx'), 'StockPage'),
   VerifyPage: lazyPage(() => import('./pages/stock/VerifyPage.tsx'), 'VerifyPage'),
+  DamagedPage: lazyPage(() => import('./pages/damaged/DamagedPage.tsx'), 'DamagedPage'),
   CustomersPage: lazyPage(() => import('./pages/customers/CustomersPage.tsx'), 'CustomersPage'),
   CustomerDetailPage: lazyPage(() => import('./pages/customers/CustomerDetailPage.tsx'), 'CustomerDetailPage'),
   DayClosePage: lazyPage(() => import('./pages/day/DayClosePage.tsx'), 'DayClosePage'),
@@ -19,6 +20,7 @@ export const pages = {
 export const preloads: Record<string, () => unknown> = {
   '/stock': pages.StockPage.preload,
   '/stock-verification': pages.VerifyPage.preload,
+  '/damaged': pages.DamagedPage.preload,
   '/sales': pages.SalesPage.preload,
   '/attendance': pages.AttendancePage.preload,
   '/day': pages.DayClosePage.preload,

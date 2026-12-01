@@ -20,6 +20,7 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <P.inventory /> },
       { path: 'low-stock', element: <P.lowStock /> },
+      { path: 'damaged', element: <P.damaged /> },
       {
         element: <RequireAccess allowed={canManageStock} />,
         children: [

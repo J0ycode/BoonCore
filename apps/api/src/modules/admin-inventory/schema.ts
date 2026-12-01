@@ -100,6 +100,7 @@ export const movementsQuery = z.object({
       "POS_SALE_EDIT",
       "STOCK_VERIFICATION",
       "PURCHASE_RETURN",
+      "DAMAGED",
     ])
     .optional(),
 });

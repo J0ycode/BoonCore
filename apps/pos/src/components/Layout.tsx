@@ -20,6 +20,7 @@ export const nav: ShellNavItem[] = [
   { to: '/attendance', label: 'Attendance', icon: 'check', badgeKey: 'attendance', badgeDot: true },
   { to: '/day', label: 'Day close', icon: 'dayClose' },
   { to: '/stock-verification', label: 'Stock verification', icon: 'inventory' },
+  { to: '/damaged', label: 'Damaged products', icon: 'back' },
   // Shop customers only; website customers are in the website admin and everyone is in ops.
   { to: '/customers', label: 'Customers', icon: 'users' },
   { to: '/notifications', label: 'Notifications', icon: 'bell', badgeKey: 'notifications' },

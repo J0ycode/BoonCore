@@ -4,6 +4,14 @@ What changed in each release, in plain words. Shown on the ops Releases page.
 deploy/push.sh refuses to deploy a version that has no section here.
 Each section starts with "## V<version> — <date>" and holds "### New", "### Improved" or "### Fixed" groups of "- " bullets.
 
+## V1.13 — 2026-12-01
+
+### New
+- "Damaged products" in the POS and store apps: any staff member can record a damaged item (torn, broken, stained, expired, defective from supplier or other) at their own shop. The stock goes down at once.
+- The same page lists everything recorded, with filters for dates, shop, reason, staff and product, and totals. Owners also see the cost value.
+- The person who recorded an entry can delete it within one hour; owners can delete any time. Deleting puts the stock back.
+- Stock history now shows these as "Damaged".
+
 ## V1.12 — 2026-12-01
 
 ### Improved
