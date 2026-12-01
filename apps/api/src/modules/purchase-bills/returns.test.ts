@@ -84,7 +84,7 @@ beforeAll(async () => {
 
 afterAll(cleanup);
 
-const body = (items: { billItemId: number; qty: number }[]) => ({ billId, returnDate: "2026-12-01", reason: "DAMAGED", note: "torn", items });
+const body = (items: object[]) => ({ billId, returnDate: "2026-12-01", reason: "DAMAGED", note: "torn", items });
 
 describe("purchase returns", () => {
   it("refuses STORE_STAFF and STAFF, and anyone signed out", async () => {
@@ -136,5 +136,80 @@ describe("purchase returns", () => {
     expect((await agents.owner.get(API).query({ supplierId }).expect(200)).body.total).toBe(1);
     expect((await agents.owner.get(API).query({ billNumber: "p7pr-1" }).expect(200)).body.total).toBe(1);
     expect((await agents.owner.get(API).query({ supplierId, from: "2026-12-02" }).expect(200)).body.total).toBe(0);
+  });
+
+  describe("extra products", () => {
+    let extraId = 0;
+    const extraLevel = async () =>
+      (await prisma.inventoryLevel.findUnique({ where: { variantId_locationId: { variantId: extraId, locationId: mainId } } }))?.quantity ?? 0;
+    const extra = (qty: number) => ({ variantId: extraId, locationId: mainId, qty, unitCost: 10_000, taxPct: 12 });
+
+    beforeAll(async () => {
+      const category = await prisma.category.findFirstOrThrow();
+      const product = await prisma.product.create({
+        data: {
+          name: "p7pr Bib",
+          slug: "p7pr-extra",
+          description: "test",
+          price: 20_000,
+          mrp: 25_000,
+          categoryId: category.id,
+          variants: { create: [{ sku: "p7pr-bib", label: "One", price: 20_000, mrp: 25_000, sortOrder: 0, costPrice: 9_000 }] },
+        },
+        include: { variants: true },
+      });
+      extraId = product.variants[0].id;
+      await prisma.inventoryLevel.create({ data: { variantId: extraId, locationId: mainId, quantity: 5 } });
+    });
+
+    it("suggests the cost price when the product was never on a bill", async () => {
+      expect((await agents.owner.get(`${API}/variant-cost/${extraId}`).expect(200)).body).toEqual({ unitCost: 9_000, taxPct: null });
+      expect((await agents.owner.get(`${API}/variant-cost/${variantId}`).expect(200)).body).toEqual({ unitCost: 18_000, taxPct: 5 });
+      expect((await agents.storeStaff.get(`${API}/variant-cost/${extraId}`)).status).toBe(403);
+    });
+
+    it("adds a product that is not on the bill and lowers what is owed by it too", async () => {
+      const before = (await prisma.purchaseBill.findUniqueOrThrow({ where: { id: billId } })).returnedTotal;
+      await prisma.inventoryLevel.update({ where: { variantId_locationId: { variantId, locationId: mainId } }, data: { quantity: 2 } });
+      const res = await agents.owner.post(API).send(body([{ billItemId: line.stocked, qty: 1 }, extra(2)])).expect(201);
+      // Bill line 18,000 + 900 tax; extra 2 x 10,000 = 20,000 + 12% 2,400.
+      expect(res.body.return).toMatchObject({ billId, supplierId, subtotal: 38_000, tax: 3_300, total: 41_300 });
+      expect(res.body.return.items[1]).toMatchObject({ billItemId: null, unitCost: 10_000, taxPct: 12, qty: 2 });
+      expect(await extraLevel()).toBe(3);
+      expect((await prisma.purchaseBill.findUniqueOrThrow({ where: { id: billId } })).returnedTotal).toBe(before + 41_300);
+      const bill = (await agents.owner.get(`/api/admin/purchase-bills/${billId}`).expect(200)).body.bill;
+      expect(bill.items.find((i: { id: number }) => i.id === line.stocked).returnedQty).toBe(5);
+    });
+
+    it("records a return without a bill against the supplier", async () => {
+      const res = await agents.developer
+        .post(API)
+        .send({ supplierId, returnDate: "2026-12-01", reason: "EXCESS", items: [extra(1)] })
+        .expect(201);
+      expect(res.body.return).toMatchObject({ billId: null, bill: null, supplierId, total: 11_200 });
+      expect(await extraLevel()).toBe(2);
+      const moves = await prisma.stockMovement.findMany({ where: { refType: "PURCHASE_RETURN", refId: res.body.return.id } });
+      expect(moves).toMatchObject([{ variantId: extraId, delta: -1, reason: "PURCHASE_RETURN" }]);
+      expect((await agents.owner.get(`${API}/${res.body.return.id}`).expect(200)).body.return.number).toMatch(/^DN-/);
+    });
+
+    it("refuses an extra product when the shelf has less, changing nothing", async () => {
+      const count = await prisma.purchaseReturn.count({ where: { supplierId } });
+      expect((await agents.owner.post(API).send({ supplierId, returnDate: "2026-12-01", reason: "OTHER", items: [extra(3)] })).status).toBe(409);
+      expect(await extraLevel()).toBe(2);
+      expect(await prisma.purchaseReturn.count({ where: { supplierId } })).toBe(count);
+    });
+
+    it("refuses bad input and other roles", async () => {
+      const send = (b: object) => agents.owner.post(API).send({ returnDate: "2026-12-01", reason: "OTHER", ...b });
+      expect((await send({ items: [extra(1)] })).status).toBe(400); // no supplier or bill
+      expect((await send({ supplierId, items: [{ billItemId: line.stocked, qty: 1 }] })).status).toBe(400); // bill line without bill
+      expect((await send({ supplierId, items: [{ ...extra(1), unitCost: -1 }] })).status).toBe(400);
+      expect((await send({ supplierId, items: [{ ...extra(0) }] })).status).toBe(400);
+      for (const a of [agents.storeStaff, agents.staff]) {
+        expect((await a.post(API).send({ supplierId, returnDate: "2026-12-01", reason: "OTHER", items: [extra(1)] })).status).toBe(403);
+      }
+      expect(await extraLevel()).toBe(2);
+    });
   });
 });

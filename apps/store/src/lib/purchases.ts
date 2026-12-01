@@ -282,7 +282,8 @@ export const RETURN_REASONS: Record<ReturnReason, string> = {
 export type PurchaseReturn = {
   id: number
   number: string
-  billId: number
+  /** Null when the goods went back without a bill. */
+  billId: number | null
   returnDate: string
   reason: ReturnReason
   note: string | null
@@ -291,23 +292,38 @@ export type PurchaseReturn = {
   total: number
   createdAt: string
   createdBy: { id: number; name: string }
-  bill: { id: number; billNumber: string | null; billDate: string | null; total: number | null }
+  bill: { id: number; billNumber: string | null; billDate: string | null; total: number | null } | null
   supplier: { id: number; name: string; gstin: string | null; phone: string | null; address: string | null } | null
   items: {
     id: number
     qty: number
     subtotal: number
     tax: number
-    billItemId: number
-    billItem: { line: number; description: string; hsn: string | null; unitCost: number | null; taxPct: number | null }
+    /** Null for an extra product (not a bill line): `unitCost` and `taxPct` are then the entered values. */
+    billItemId: number | null
+    unitCost: number | null
+    taxPct: number | null
+    billItem: { line: number; description: string; hsn: string | null; unitCost: number | null; taxPct: number | null } | null
     variant: { id: number; sku: string; label: string; product: { name: string } }
     location: { id: number; name: string }
   }[]
 }
-export type ReturnInput = { billId: number; returnDate: string; reason: ReturnReason; note: string | null; items: { billItemId: number; qty: number }[] }
+/** A product sent back that is not a line on the bill (or on a return without a bill). `unitCost` is paise before tax. */
+export type ReturnExtraInput = { variantId: number; locationId: number; qty: number; unitCost: number; taxPct: number }
+export type ReturnInput = {
+  billId: number | null
+  supplierId?: number | null
+  returnDate: string
+  reason: ReturnReason
+  note: string | null
+  items: ({ billItemId: number; qty: number } | ReturnExtraInput)[]
+}
 export type ReturnFilters = { supplierId?: number; billNumber?: string; from?: string; to?: string; page?: number }
 
 export const returnsQueryKey = ['store', 'purchase-returns'] as const
 export const fetchReturns = (f: ReturnFilters) => request<Page<PurchaseReturn>>('GET', `/purchase-returns${qs(f)}`)
 export const fetchReturn = async (id: number) => (await request<{ return: PurchaseReturn }>('GET', `/purchase-returns/${id}`)).return
+/** Suggested unit cost (paise before tax) and tax % for a product: its last bill line, else its cost price. */
+export const fetchVariantCost = (variantId: number) =>
+  request<{ unitCost: number | null; taxPct: number | null }>('GET', `/purchase-returns/variant-cost/${variantId}`)
 export const createReturn = async (input: ReturnInput) => (await request<{ return: PurchaseReturn }>('POST', '/purchase-returns', input)).return

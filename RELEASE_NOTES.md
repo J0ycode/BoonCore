@@ -4,6 +4,17 @@ What changed in each release, in plain words. Shown on the ops Releases page.
 deploy/push.sh refuses to deploy a version that has no section here.
 Each section starts with "## V<version> — <date>" and holds "### New", "### Improved" or "### Fixed" groups of "- " bullets.
 
+## V1.11 — 2026-12-01
+
+### New
+- When returning items on a purchase bill, you can now also add products that are not on that bill: search or scan, set the quantity, unit cost, tax % and the location the stock comes from.
+- The unit cost and tax % fill in from the product's last purchase (or its cost price) and can be changed.
+- New "New return" button on the Purchase returns page: pick a supplier and products to send back without a bill.
+- Debit notes and the returns list show products not on the bill and returns with no bill.
+
+### Improved
+- Products added to a bill's return also lower what is owed on that bill.
+
 ## V1.10 — 2026-12-01
 
 ### New

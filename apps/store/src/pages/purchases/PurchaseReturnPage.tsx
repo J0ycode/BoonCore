@@ -34,10 +34,14 @@ export function PurchaseReturnPage() {
               <div>
                 <h2 className="text-lg font-semibold">Debit note {r.number}</h2>
                 <p>Date: {formatDate(r.returnDate)}</p>
-                <p>
-                  Against bill <Link to={`/purchase-bills/${r.billId}`} className="underline">{r.bill.billNumber ?? `#${r.billId}`}</Link>
-                  {r.bill.billDate && ` dated ${formatDate(r.bill.billDate)}`}
-                </p>
+                {r.bill ? (
+                  <p>
+                    Against bill <Link to={`/purchase-bills/${r.bill.id}`} className="underline">{r.bill.billNumber ?? `#${r.bill.id}`}</Link>
+                    {r.bill.billDate && ` dated ${formatDate(r.bill.billDate)}`}
+                  </p>
+                ) : (
+                  <p>Not against a bill</p>
+                )}
               </div>
               {r.supplier && (
                 <address className="not-italic">
@@ -62,11 +66,11 @@ export function PurchaseReturnPage() {
               <tbody>
                 {r.items.map((i) => (
                   <tr key={i.id} className="border-b">
-                    <td className="py-1">{i.variant.product.name} · {i.variant.label}<span className="block text-ink/70">{i.billItem.description} · from {i.location.name}</span></td>
-                    <td className="py-1">{i.billItem.hsn ?? '—'}</td>
+                    <td className="py-1">{i.variant.product.name} · {i.variant.label}<span className="block text-ink/70">{i.billItem ? i.billItem.description : 'Not on the bill'} · from {i.location.name}</span></td>
+                    <td className="py-1">{i.billItem?.hsn ?? '—'}</td>
                     <td className="py-1 text-right">{i.qty}</td>
                     <td className="py-1 text-right">{formatPaise(i.subtotal)}</td>
-                    <td className="py-1 text-right">{formatPaise(i.tax)}{i.billItem.taxPct !== null && ` (${i.billItem.taxPct}%)`}</td>
+                    <td className="py-1 text-right">{formatPaise(i.tax)}{(i.billItem?.taxPct ?? i.taxPct) != null && ` (${i.billItem?.taxPct ?? i.taxPct}%)`}</td>
                   </tr>
                 ))}
               </tbody>

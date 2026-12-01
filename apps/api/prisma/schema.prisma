@@ -1803,8 +1803,9 @@ enum PurchaseReturnReason {
 /// Goods sent back to the dealer against one purchase bill (a debit note, numbered DN-<id>). Amounts are paise.
 model PurchaseReturn {
   id          Int                  @id @default(autoincrement())
-  billId      Int
-  bill        PurchaseBill         @relation(fields: [billId], references: [id], onDelete: Restrict)
+  /// Null for a return made without a bill (recorded against the supplier only).
+  billId      Int?
+  bill        PurchaseBill?        @relation(fields: [billId], references: [id], onDelete: Restrict)
   /// Copied from the bill so the list filters without a join.
   supplierId  Int?
   supplier    Supplier?            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
@@ -1825,21 +1826,25 @@ model PurchaseReturn {
   @@index([createdById])
 }
 
-/// One returned bill line. Value uses the bill line's unit cost, discount and tax.
+/// One returned line. A bill line uses the bill's unit cost, discount and tax; an extra product (no bill line)
+/// stores the unit cost and tax % entered at return time.
 model PurchaseReturnItem {
-  id         Int              @id @default(autoincrement())
+  id         Int               @id @default(autoincrement())
   returnId   Int
-  return     PurchaseReturn   @relation(fields: [returnId], references: [id], onDelete: Cascade)
-  billItemId Int
-  billItem   PurchaseBillItem @relation(fields: [billItemId], references: [id], onDelete: Restrict)
+  return     PurchaseReturn    @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  billItemId Int?
+  billItem   PurchaseBillItem? @relation(fields: [billItemId], references: [id], onDelete: Restrict)
   variantId  Int
-  variant    ProductVariant   @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  variant    ProductVariant    @relation(fields: [variantId], references: [id], onDelete: Restrict)
   locationId Int
-  location   Location         @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  location   Location          @relation(fields: [locationId], references: [id], onDelete: Restrict)
   qty        Int
+  /// Paise per unit before tax, only for extra products (no bill line).
+  unitCost   Int?
+  taxPct     Float?
   subtotal   Int
   tax        Int
-  movementId Int?             @unique
+  movementId Int?              @unique
 
   @@index([returnId])
   @@index([billItemId])

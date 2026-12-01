@@ -1,20 +1,24 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { Card, EmptyState, ErrorState, Field, FieldGroup, Input, LoadingState, Page, Pagination, ResponsiveTable, Select } from '@boon/ui'
+import { Button, Card, EmptyState, ErrorState, Field, FieldGroup, Input, LoadingState, Page, Pagination, ResponsiveTable, Select } from '@boon/ui'
 import { formatDate, formatPaise } from '../../lib/format.ts'
 import { fetchReturns, fetchSuppliers, RETURN_REASONS, returnsQueryKey, suppliersQueryKey, type ReturnFilters } from '../../lib/purchases.ts'
 import { errorMessage } from '../inventory/shared.tsx'
+import { NewReturnDialog } from './ReturnExtras.tsx'
 
 /** Every purchase return (debit note), filtered by supplier, bill number and return date. */
 export function PurchaseReturnsPage() {
   const [f, setF] = useState<ReturnFilters>({ page: 1 })
+  const [creating, setCreating] = useState(false)
   const set = (patch: ReturnFilters) => setF({ ...f, ...patch, page: patch.page ?? 1 })
   const suppliers = useQuery({ queryKey: suppliersQueryKey, queryFn: () => fetchSuppliers() })
   const list = useQuery({ queryKey: [...returnsQueryKey, f], queryFn: () => fetchReturns(f), placeholderData: keepPreviousData })
 
   return (
-    <Page title="Purchase returns" subtitle="Goods sent back to suppliers, with their debit notes" backTo="/purchase-bills" backLabel="Purchase bills">
+    <Page title="Purchase returns" subtitle="Goods sent back to suppliers, with their debit notes" backTo="/purchase-bills" backLabel="Purchase bills"
+      primaryAction={<Button variant="primary" onClick={() => setCreating(true)}>New return</Button>}>
+      {creating && <NewReturnDialog onClose={() => setCreating(false)} />}
       <Card>
         <FieldGroup columns={2}>
           <Field label="Supplier">
@@ -34,7 +38,7 @@ export function PurchaseReturnsPage() {
         ) : list.isError ? (
           <ErrorState message={errorMessage(list.error, 'Could not load returns.')} onRetry={() => list.refetch()} />
         ) : list.data.items.length === 0 ? (
-          <EmptyState heading="No purchase returns">Return items from a purchase bill and they show here.</EmptyState>
+          <EmptyState heading="No purchase returns">Return items from a purchase bill, or start a new return, and they show here.</EmptyState>
         ) : (
           <Card flush>
             <ResponsiveTable
@@ -45,14 +49,14 @@ export function PurchaseReturnsPage() {
                 { id: 'no', header: 'Debit note', cell: (r) => <Link to={`/purchase-bills/returns/${r.id}`} className="font-medium underline">{r.number}</Link> },
                 { id: 'date', header: 'Date', cell: (r) => formatDate(r.returnDate) },
                 { id: 'supplier', header: 'Supplier', cell: (r) => r.supplier?.name ?? '—' },
-                { id: 'bill', header: 'Bill', cell: (r) => <Link to={`/purchase-bills/${r.billId}`} className="underline">{r.bill.billNumber ?? `#${r.billId}`}</Link> },
+                { id: 'bill', header: 'Bill', cell: (r) => (r.bill ? <Link to={`/purchase-bills/${r.bill.id}`} className="underline">{r.bill.billNumber ?? `#${r.bill.id}`}</Link> : 'No bill') },
                 { id: 'reason', header: 'Reason', cell: (r) => RETURN_REASONS[r.reason] },
                 { id: 'units', header: 'Units', numeric: true, cell: (r) => r.items.reduce((s, i) => s + i.qty, 0) },
                 { id: 'total', header: 'Value', numeric: true, cell: (r) => formatPaise(r.total) },
               ]}
               card={{
                 primary: (r) => <Link to={`/purchase-bills/returns/${r.id}`} className="font-medium underline">{r.number}</Link>,
-                secondary: (r) => `${r.supplier?.name ?? 'No supplier'} · bill ${r.bill.billNumber ?? `#${r.billId}`} · ${formatDate(r.returnDate)}`,
+                secondary: (r) => `${r.supplier?.name ?? 'No supplier'} · ${r.bill ? `bill ${r.bill.billNumber ?? `#${r.bill.id}`}` : 'no bill'} · ${formatDate(r.returnDate)}`,
                 trailing: (r) => <span className="font-medium">{formatPaise(r.total)}</span>,
               }}
             />

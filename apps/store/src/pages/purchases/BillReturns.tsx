@@ -1,12 +1,11 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { Banner, Button, Card, Dialog, Field, FieldGroup, Input, Select, Textarea } from '@boon/ui'
+import { Banner, Button, Card, Dialog, Field, Input } from '@boon/ui'
 import { formatDate, formatPaise } from '../../lib/format.ts'
 import { billQueryKey, createReturn, purchasesQueryKey, RETURN_REASONS, returnsQueryKey, type Bill, type ReturnReason } from '../../lib/purchases.ts'
 import { errorMessage } from '../inventory/shared.tsx'
-
-const todayIst = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10)
+import { ExtraProducts, extraItems, ReturnMeta, todayIst, type ExtraRow } from './ReturnExtras.tsx'
 
 /** Units of a bill line that can still go back to the dealer. Only lines that went into stock can be returned. */
 const returnable = (i: Bill['items'][number]) => (i.received && i.variantId !== null ? Math.max(0, i.qty - i.returnedQty) : 0)
@@ -14,7 +13,8 @@ const returnable = (i: Bill['items'][number]) => (i.received && i.variantId !== 
 /** The bill's purchase returns (debit notes) and the "Return items" form. */
 export function BillReturns({ bill }: { bill: Bill }) {
   const [open, setOpen] = useState(false)
-  const canReturn = bill.status !== 'DISCARDED' && bill.items.some((i) => returnable(i) > 0)
+  // Products not on the bill can be added too, so any bill that is not discarded can take a return.
+  const canReturn = bill.status !== 'DISCARDED'
   return (
     <Card
       title="Returns to supplier"
@@ -22,7 +22,7 @@ export function BillReturns({ bill }: { bill: Bill }) {
       actions={canReturn ? <Button variant="secondary" onClick={() => setOpen(true)}>Return items</Button> : undefined}
     >
       {bill.returns.length === 0 ? (
-        <p className="text-sm text-ink/70">{canReturn ? 'Nothing returned on this bill.' : 'Nothing returned. Only lines that went into stock can be returned.'}</p>
+        <p className="text-sm text-ink/70">{canReturn ? 'Nothing returned on this bill.' : 'Nothing returned. This bill was discarded.'}</p>
       ) : (
         <ul className="grid gap-2">
           {bill.returns.map((r) => (
@@ -46,6 +46,7 @@ function ReturnDialog({ bill, onClose }: { bill: Bill; onClose: () => void }) {
   const navigate = useNavigate()
   const lines = bill.items.filter((i) => returnable(i) > 0)
   const [qty, setQty] = useState<Record<number, string>>({})
+  const [extras, setExtras] = useState<ExtraRow[]>([])
   const [reason, setReason] = useState<ReturnReason>('DAMAGED')
   const [note, setNote] = useState('')
   const [returnDate, setReturnDate] = useState(todayIst)
@@ -54,10 +55,20 @@ function ReturnDialog({ bill, onClose }: { bill: Bill; onClose: () => void }) {
     const n = Number(qty[i.id] ?? '')
     return Number.isInteger(n) && n > 0 ? [{ billItemId: i.id, qty: n, over: n > returnable(i) }] : []
   })
-  const problem = picked.length === 0 ? 'Enter a quantity for at least one line.' : picked.some((p) => p.over) ? 'A quantity is more than can be returned.' : !returnDate ? 'Pick the return date.' : null
+  const extraList = extraItems(extras)
+  const problem =
+    picked.length === 0 && extras.length === 0
+      ? 'Enter a quantity for at least one line, or add a product.'
+      : picked.some((p) => p.over)
+        ? 'A quantity is more than can be returned.'
+        : !extraList
+          ? 'Each added product needs a quantity, a unit cost, a tax % between 0 and 100, and a location.'
+          : !returnDate
+            ? 'Pick the return date.'
+            : null
 
   const save = useMutation({
-    mutationFn: () => createReturn({ billId: bill.id, returnDate, reason, note: note.trim() || null, items: picked.map(({ billItemId, qty: q }) => ({ billItemId, qty: q })) }),
+    mutationFn: () => createReturn({ billId: bill.id, returnDate, reason, note: note.trim() || null, items: [...picked.map(({ billItemId, qty: q }) => ({ billItemId, qty: q })), ...(extraList ?? [])] }),
     onSuccess: (ret) => {
       void queryClient.invalidateQueries({ queryKey: billQueryKey(bill.id) })
       void queryClient.invalidateQueries({ queryKey: purchasesQueryKey })
@@ -75,6 +86,7 @@ function ReturnDialog({ bill, onClose }: { bill: Bill; onClose: () => void }) {
     <Dialog open title="Return items to supplier" onClose={onClose} size="lg" dismissible={!save.isPending}>
       <form onSubmit={submit} className="grid gap-4">
         <p className="text-sm text-ink/80">Stock comes off the location each line went into. The value uses the bill's rate and tax.</p>
+        {lines.length === 0 && <p className="text-sm text-ink/70">No bill lines are left to return. You can still add other products below.</p>}
         <div className="grid gap-2">
           {lines.map((i) => (
             <Field key={i.id} label={`${i.line}. ${i.variant ? `${i.variant.product.name} · ${i.variant.label}` : i.description}`} help={`Bought ${i.qty}${i.returnedQty ? `, returned ${i.returnedQty}` : ''} · up to ${returnable(i)}`}>
@@ -82,18 +94,9 @@ function ReturnDialog({ bill, onClose }: { bill: Bill; onClose: () => void }) {
             </Field>
           ))}
         </div>
-        <FieldGroup columns={2}>
-          <Field label="Reason">
-            <Select value={reason} onChange={(e) => setReason(e.target.value as ReturnReason)}>
-              {(Object.keys(RETURN_REASONS) as ReturnReason[]).map((r) => <option key={r} value={r}>{RETURN_REASONS[r]}</option>)}
-            </Select>
-          </Field>
-          <Field label="Return date"><Input type="date" value={returnDate} max={todayIst()} onChange={(e) => setReturnDate(e.target.value)} /></Field>
-        </FieldGroup>
-        <Field label="Note" help="Optional. Printed on the debit note.">
-          <Textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={2} />
-        </Field>
-        {picked.length > 0 && problem && <Banner tone="warning">{problem}</Banner>}
+        <ExtraProducts rows={extras} onChange={setExtras} defaultLocationId={bill.locationId} />
+        <ReturnMeta reason={reason} setReason={setReason} returnDate={returnDate} setReturnDate={setReturnDate} note={note} setNote={setNote} />
+        {(picked.length > 0 || extras.length > 0) && problem && <Banner tone="warning">{problem}</Banner>}
         {save.isError && <Banner tone="critical">{errorMessage(save.error)}</Banner>}
         <div className="flex gap-2">
           <Button type="submit" disabled={!!problem || save.isPending}>{save.isPending ? 'Saving…' : 'Return items'}</Button>
