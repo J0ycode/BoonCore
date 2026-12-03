@@ -10,7 +10,7 @@ import { applyStockChange } from "../../lib/stock.js";
 import { HttpError } from "../../middleware/error.js";
 import { CREDIT_VALUE, creditsEarnedFor, maxRedeemable } from "../credits/calc.js";
 import { creditSummary, earnCredits, lockedBalance, redeemCredits, reduceEarned, resetEarned, restoreRedeemed } from "../credits/service.js";
-import { dayCash, editMsLeft, expectedCashFor, openingSuggestion } from "./cash.js";
+import { dayCash, expectedCashFor, openingSuggestion } from "./cash.js";
 import type { Approval, Denominations, EditSaleBody, ExchangeBody, OpenBody, ReturnBody, SaleBody, SalesQuery, SettingsBody } from "./schema.js";
 
 type Tx = Prisma.TransactionClient;
@@ -533,17 +533,16 @@ export async function createSale(body: SaleBody, staff: Staff, ip: string | null
 
 type EditableSale = { status: OrderStatus; createdAt: Date; returnCount: number; exchangeCredit: number };
 
-/** Why a bill cannot be edited at `now`, or null when it can. */
-export function saleEditBlock(s: EditableSale, now = new Date()) {
+/** Why a bill cannot be edited, or null when it can. */
+export function saleEditBlock(s: EditableSale) {
   if (s.status !== "DELIVERED") return "Cancelled bills cannot be edited";
   if (s.returnCount > 0) return "This bill has a return or exchange against it and can no longer be edited";
   if (s.exchangeCredit > 0) return "Exchange bills cannot be edited";
-  if (editMsLeft(s.createdAt, now) === 0) return "Bills can be edited only within 60 minutes of billing";
   return null;
 }
 
-/** Ms of the edit window left for a bill now; 0 when it cannot be edited at all. */
-const saleEditMsLeft = (s: EditableSale, now = new Date()) => (saleEditBlock(s, now) ? 0 : editMsLeft(s.createdAt, now));
+/** Whether a bill can still be edited (no time limit; only status, returns and exchanges block it). */
+const saleEditable = (s: EditableSale) => saleEditBlock(s) === null;
 
 /** The billing staff picked on an edit: an active, real staff account. */
 async function resolveCashier(tx: Tx, id: number) {
@@ -579,7 +578,7 @@ const saleSnapshot = (o: EditOrder) => ({
 });
 
 /**
- * Rewrites a POS bill within its edit window: lines, payments, customer, discount and staff. Priced by the same rules as
+ * Rewrites a POS bill (no time limit): lines, payments, customer, discount and staff. Priced by the same rules as
  * a new bill. Stock moves by the difference per product at the bill's shop, the credits it used go back before the new
  * amount is taken, what it earns is reset to the new total, and the before/after values go into PosEdit. Same number.
  */
@@ -595,7 +594,6 @@ export async function editSale(orderNo: string, body: EditSaleBody, staff: Staff
     if (!sale) throw new HttpError(404, "Sale not found");
     const blocked = saleEditBlock(
       { status: order.status, createdAt: order.createdAt, returnCount: order._count.posReturns, exchangeCredit: sale.exchangeCredit },
-      now,
     );
     if (blocked) throw new HttpError(409, blocked);
     if (order.items.some((i) => i.variantId === null)) throw new HttpError(409, "A product on this bill was deleted, so the bill can no longer be edited");
@@ -727,8 +725,10 @@ export async function saleForEdit(orderNo: string) {
   return {
     orderNo,
     createdAt: order.createdAt,
-    editMsLeft: blocked ? 0 : editMsLeft(order.createdAt),
+    editable: !blocked,
     blockedReason: blocked,
+    /** The bill's IST day is already closed: the saved close stays as it was, the live day report follows the edit. */
+    dayClosed: !!(await prisma.posDayClose.findUnique({ where: { locationId_day: { locationId: sale.locationId, day: istYmd(order.createdAt) } }, select: { id: true } })),
     lines: order.items.flatMap((i) => {
       const v = i.variantId === null ? undefined : byId.get(i.variantId);
       return v ? [{ ...toHit(v), qty: i.qty, unitPrice: i.price }] : [];
@@ -791,10 +791,10 @@ function toReceipt(order: ReceiptOrder, brand: string, exchange: ExchangeReturn 
     /** Staff codes for the "Billed:" line: as stored at billing, else the account's code now; null falls back to initials. */
     ...codes,
     approverName: sale.approverName,
-    /** Last edit (null when never edited) and the ms of the edit window left now; 0 when it cannot be edited. */
+    /** Last edit (null when never edited) and whether it can be edited now. */
     editedAt: sale.editedAt,
     editedByName: sale.editedByName,
-    editMsLeft: saleEditMsLeft({ status: order.status, createdAt: order.createdAt, returnCount: order.posReturns.length, exchangeCredit: sale.exchangeCredit }),
+    editable: saleEditable({ status: order.status, createdAt: order.createdAt, returnCount: order.posReturns.length, exchangeCredit: sale.exchangeCredit }),
     customer: walkIn ? null : order.customer,
     items: order.items.map((i) => ({
       id: i.id,
@@ -951,7 +951,7 @@ export async function listSales({ locationId, day, q, method, returned }: SalesQ
       refunded: o.posReturns.reduce((sum, r) => sum + r.refundAmount, 0),
       editedAt: o.posSale?.editedAt ?? null,
       editedByName: o.posSale?.editedByName ?? null,
-      editMsLeft: saleEditMsLeft({ status: o.status, createdAt: o.createdAt, returnCount: o.posReturns.length, exchangeCredit: o.posSale?.exchangeCredit ?? 0 }),
+      editable: saleEditable({ status: o.status, createdAt: o.createdAt, returnCount: o.posReturns.length, exchangeCredit: o.posSale?.exchangeCredit ?? 0 }),
     })),
   };
 }

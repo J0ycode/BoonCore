@@ -18,8 +18,8 @@ export type ReceiptData = {
   /** Last edit within the 60-minute window and who made it; null when never edited. Older APIs leave them out. */
   editedAt?: string | null
   editedByName?: string | null
-  /** Ms of the edit window left when the bill was loaded; 0 when it cannot be edited. */
-  editMsLeft?: number
+  /** Whether the bill can be edited now (no time limit; returns, exchanges and cancellation block it). */
+  editable?: boolean
   customer: { name: string; phone: string } | null
   items: { id: number; productName: string; variantLabel: string; sku: string; price: number; mrp: number; qty: number; lineDiscount: number; returnedQty: number }[]
   subtotal: number

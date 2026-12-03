@@ -44,7 +44,7 @@ export const TYPE_LABELS: Record<PosCashType, string> = { EXPENSE: "expense", WI
 /** STAFF may void their own entry for this long; OWNER/DEVELOPER any time before the day closes at midnight. */
 export const STAFF_VOID_WINDOW_MS = 15 * 60_000;
 
-/** Any POS staff may edit a bill or cash entry for this long after it was made, by server time. */
+/** Cash entries may be edited for this long after it was made, by server time. */
 export const EDIT_WINDOW_MS = 60 * 60_000;
 
 /** Milliseconds of the edit window left at `now`; 0 once it has run out or the IST day has ended. */

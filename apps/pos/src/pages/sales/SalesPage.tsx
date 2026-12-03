@@ -3,10 +3,10 @@ import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useShop } from '../../components/Layout.tsx'
 import { SaleDeleteDialog, useCanDelete } from '../../components/SaleDeleteDialog.tsx'
-import { ButtonLink, Card, DeleteButton, EmptyState, Page, ResponsiveTable, Toolbar, useNow } from '@boon/ui'
+import { ButtonLink, Card, DeleteButton, EmptyState, Page, ResponsiveTable, Toolbar } from '@boon/ui'
 import { formatPaise } from '../../lib/format.ts'
 import { fieldClass } from '../../lib/forms.ts'
-import { editMinutesLeft, fetchSales, formatIstTime, methodLabel, paymentMethods, salesWindowStart, todayIst, type PaymentMethod } from '../../lib/pos.ts'
+import { fetchSales, formatIstTime, methodLabel, paymentMethods, salesWindowStart, todayIst, type PaymentMethod } from '../../lib/pos.ts'
 import { canEditBills, isShopStaff } from '../../lib/access.ts'
 import { fetchMe, meQueryKey } from '../../lib/api.ts'
 
@@ -32,9 +32,7 @@ export function SalesPage() {
   const queryClient = useQueryClient()
   const [deleting, setDeleting] = useState<string | null>(null)
   const [draft, setDraft] = useState(q)
-  const now = useNow()
   const canEdit = me.data ? canEditBills(me.data) : false
-  const editLeft = (s: Sale) => editMinutesLeft(s.editMsLeft, sales.dataUpdatedAt, now)
 
   const setParam = (key: string, value: string) => {
     const next = new URLSearchParams(params)
@@ -144,9 +142,9 @@ export function SalesPage() {
                 <ButtonLink to={`/receipt/${encodeURIComponent(s.orderNo)}`} className="min-h-11 px-4 max-sm:hidden">
                   View / reprint
                 </ButtonLink>
-                {canEdit && editLeft(s) > 0 && (
+                {canEdit && s.editable && (
                   <ButtonLink to={`/sales/${encodeURIComponent(s.orderNo)}/edit`} className="min-h-11 px-4">
-                    Edit ({editLeft(s)} min left)
+                    Edit
                   </ButtonLink>
                 )}
                 <ButtonLink to={`/?return=${encodeURIComponent(s.orderNo)}`} className="min-h-11 px-4">

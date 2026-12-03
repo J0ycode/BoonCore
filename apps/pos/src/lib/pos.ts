@@ -82,8 +82,8 @@ export type SaleRow = {
   assistedByName: string | null
   editedAt: string | null
   editedByName: string | null
-  /** Ms of the 60-minute edit window left when loaded; 0 when the bill cannot be edited. */
-  editMsLeft: number
+  /** Whether the bill can be edited now (no time limit). */
+  editable: boolean
 }
 
 export type DayTotals = {
@@ -229,8 +229,10 @@ export const createSale = (input: SaleInput) => request<SaleResult>('POST', '/po
 export type SaleForEdit = {
   orderNo: string
   createdAt: string
-  editMsLeft: number
+  editable: boolean
   blockedReason: string | null
+  /** The bill's day is already closed; the saved close stays, the live day report follows the edit. */
+  dayClosed: boolean
   lines: (ProductHit & { qty: number; unitPrice: number })[]
   discount: number
   customer: { name: string; phone: string } | null

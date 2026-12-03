@@ -101,7 +101,7 @@ export const salesQuery = z.object({
   returned: z.enum(["1"]).optional(),
 });
 
-/** A bill edit within its 60-minute window: the bill as a whole, at its own shop, plus who billed it. */
+/** A bill edit (no time limit): the bill as a whole, at its own shop, plus who billed it. */
 export const editSaleBody = saleBody.omit({ locationId: true }).extend({ cashierId: positiveId.optional() });
 
 /** A return plus a new bill in one go; the returned value pays for the new bill first. */

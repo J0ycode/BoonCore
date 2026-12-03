@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useParams } from 'react-router'
-import { Banner, Button, ButtonLink, ErrorState, LoadingState, Page, useNow } from '@boon/ui'
+import { Banner, Button, ButtonLink, ErrorState, LoadingState, Page } from '@boon/ui'
 import { useHoldUpdates } from '@boon/ui/pwa'
 import { useShop } from '../../components/Layout.tsx'
 import { Receipt } from '../../components/Receipt.tsx'
@@ -11,7 +11,6 @@ import { addHit, billTotals, CREDIT_VALUE, lineFromHit, MAX_QTY, maxCredits, max
 import { formatPaise } from '../../lib/format.ts'
 import { errorMessage, fieldClass } from '../../lib/forms.ts'
 import {
-  editMinutesLeft,
   editSale,
   fetchReceipt,
   fetchSaleForEdit,
@@ -74,11 +73,11 @@ export function EditBillPage() {
       {me.isError && <ErrorState message={errorMessage(me.error)} onRetry={() => me.refetch()} />}
       {bill.isError && <ErrorState message={errorMessage(bill.error)} onRetry={() => bill.refetch()} />}
       {bill.data &&
-        (bill.data.editMsLeft > 0 ? (
-          <EditBill key={bill.data.orderNo} bill={bill.data} loadedAt={bill.dataUpdatedAt} />
+        (bill.data.editable ? (
+          <EditBill key={bill.data.orderNo} bill={bill.data} />
         ) : (
           <Banner title="This bill can no longer be edited">
-            {bill.data.blockedReason ?? 'Bills can be edited only within 60 minutes of billing.'}{' '}
+            {bill.data.blockedReason ?? 'This bill cannot be edited.'}{' '}
             <ButtonLink to={back}>Back to bill</ButtonLink>
           </Banner>
         ))}
@@ -86,7 +85,7 @@ export function EditBillPage() {
   )
 }
 
-function EditBill({ bill, loadedAt }: { bill: SaleForEdit; loadedAt: number }) {
+function EditBill({ bill }: { bill: SaleForEdit }) {
   const shop = useShop()
   const queryClient = useQueryClient()
   const me = useQuery({ queryKey: meQueryKey, queryFn: fetchMe })
@@ -96,7 +95,6 @@ function EditBill({ bill, loadedAt }: { bill: SaleForEdit; loadedAt: number }) {
   const scanRef = useRef<HTMLInputElement>(null)
   const phoneRef = useRef<HTMLInputElement>(null)
   const discountRef = useRef<HTMLInputElement>(null)
-  const now = useNow(15_000)
 
   // The saved bill is only the starting point of the edit; from here the cashier's changes are the state.
   const [lines, setLines] = useState<BillLine[]>(() => bill.lines.map(lineFor))
@@ -115,7 +113,6 @@ function EditBill({ bill, loadedAt }: { bill: SaleForEdit; loadedAt: number }) {
   const [notice, setNotice] = useState<string | null>(null)
   const [saved, setSaved] = useState<{ receipt: ReceiptData | null; change: number } | null>(null)
 
-  const minutesLeft = editMinutesLeft(bill.editMsLeft, loadedAt, now)
   const discount = parseDiscount(discountType, discountText)
   // The credits this bill used come back on saving and what it earned goes, so the same customer may use them again.
   const sameCustomer = !!bill.customer && phoneValid(phone) && cleanPhone(phone).slice(-10) === bill.customer.phone.slice(-10)
@@ -202,7 +199,6 @@ function EditBill({ bill, loadedAt }: { bill: SaleForEdit; loadedAt: number }) {
   })
 
   const blocker = (() => {
-    if (minutesLeft === 0) return 'The 60-minute edit window has ended.'
     if (lines.length === 0) return 'A bill needs at least one item. To cancel the whole bill, ask an owner to delete it.'
     if (discount.error) return discount.error
     if (totals.discountTooBig) return 'The bill discount is more than the bill.'
@@ -259,8 +255,10 @@ function EditBill({ bill, loadedAt }: { bill: SaleForEdit; loadedAt: number }) {
 
   return (
     <div className="flex flex-col gap-3 text-ink">
-      <Banner tone={minutesLeft <= 5 ? 'warning' : 'info'}>
-        {minutesLeft > 0 ? `${minutesLeft} min left to edit this bill. Stock, credits and the day's totals follow the saved changes.` : 'The 60-minute edit window has ended.'}
+      <Banner tone={bill.dayClosed ? 'warning' : 'info'}>
+        {bill.dayClosed
+          ? "This bill is from a closed day. The saved day close stays as it was; the live day report, stock and credits follow the saved changes."
+          : "Stock, credits and the day's totals follow the saved changes."}
       </Banner>
       <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_minmax(300px,360px)] lg:grid-cols-[minmax(0,1fr)_minmax(360px,400px)]">
         <div className="flex min-w-0 flex-col gap-3">

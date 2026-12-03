@@ -113,14 +113,14 @@ const ageBill = (orderNo: string, minutes: number) =>
   prisma.order.update({ where: { orderNo }, data: { createdAt: new Date(Date.now() - minutes * 60_000) } });
 
 describe("POS bill edits", () => {
-  it("owners edit lines, payment and staff within the window; stock moves by the difference and the number stays", async () => {
+  it("owners edit lines, payment and staff; stock moves by the difference and the number stays", async () => {
     const before = { a: await level(v.a), b: await level(v.b), c: await level(v.c) };
     const orderNo = await sell([{ variantId: v.a, qty: 2 }, { variantId: v.b, qty: 1 }], 160_000);
     expect(await level(v.a)).toBe(before.a - 2);
 
     const listed = await as.staff.get("/api/admin/pos/sales").query({ locationId: shopId }).expect(200);
     const row = listed.body.items.find((i: { orderNo: string }) => i.orderNo === orderNo);
-    expect(row.editMsLeft).toBeGreaterThan(59 * 60_000);
+    expect(row.editable).toBe(true);
 
     const loaded = await as.owner.get(`/api/admin/pos/sales/${orderNo}/edit`).expect(200);
     expect(loaded.body.lines.map((l: { sku: string; qty: number; unitPrice: number }) => [l.sku, l.qty, l.unitPrice])).toEqual([
@@ -160,13 +160,17 @@ describe("POS bill edits", () => {
     expect((audit.after as { total: number }).total).toBe(210_000);
   });
 
-  it("rejects an edit 61 minutes after billing", async () => {
+  it("owners edit a 3-day-old bill (no time limit); STAFF still get 403", async () => {
     const orderNo = await sell([{ variantId: v.a, qty: 1 }], 60_000);
-    await ageBill(orderNo, 61);
-    const res = await edit(orderNo, { lines: [{ variantId: v.a, qty: 2 }], payments: [{ method: "CASH", amount: 120_000 }] }).expect(409);
-    expect(res.body.error).toMatch(/60 minutes/);
+    await ageBill(orderNo, 3 * 24 * 60);
+    const body = { lines: [{ variantId: v.a, qty: 2 }], payments: [{ method: "CASH", amount: 120_000 }] };
+    await edit(orderNo, body, as.staff).expect(403);
+    const loaded = await as.owner.get(`/api/admin/pos/sales/${orderNo}/edit`).expect(200);
+    expect(loaded.body).toMatchObject({ editable: true, blockedReason: null });
+    const res = await edit(orderNo, body).expect(200);
+    expect(res.body).toMatchObject({ orderNo, total: 120_000 });
     const receipt = await as.staff.get(`/api/admin/pos/sales/${orderNo}/receipt`).expect(200);
-    expect(receipt.body.editMsLeft).toBe(0);
+    expect(receipt.body).toMatchObject({ editable: true, editedByName: users.owner.name });
   });
 
   it("rejects an edit of a bill with a return against it", async () => {
