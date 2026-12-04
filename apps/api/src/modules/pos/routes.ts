@@ -55,6 +55,15 @@ function assertDayAllowed(staff: NonNullable<Express.Request["staff"]>, day: str
   if (day < pos.limitedSalesWindow().first) throw new HttpError(403, "Staff can see only the last 7 days");
 }
 
+/**
+ * Same 7-day rule for the previous day's count in a day report: staff do not get a close older than the window
+ * (it would be the last counted day before it anyway, so null is the right answer for them).
+ */
+function limitPreviousClose<T extends { previousClose: { day: string } | null }>(staff: NonNullable<Express.Request["staff"]>, result: T): T {
+  if (hasFullAccess(staff.role) || !result.previousClose) return result;
+  return result.previousClose.day < pos.limitedSalesWindow().first ? { ...result, previousClose: null } : result;
+}
+
 posRouter.get("/shops", async (req, res) => {
   res.json({ items: await pos.listShops(await allowedLocationIds(req.staff!)) });
 });
@@ -219,7 +228,7 @@ posRouter.get("/day", async (req, res) => {
   await assertLocationAllowed(req.staff!, locationId);
   assertDayAllowed(req.staff!, day);
   if (day && day > pos.limitedSalesWindow().last) throw new HttpError(400, "Cannot show a future day");
-  res.json(await pos.dayReport(locationId, day));
+  res.json(limitPreviousClose(req.staff!, await pos.dayReport(locationId, day)));
 });
 
 posRouter.get("/day/opening-suggestion", async (req, res) => {
@@ -233,7 +242,7 @@ posRouter.post("/day/open", async (req, res) => {
   const { locationId, day, ...float } = openBody.parse(req.body);
   await assertLocationAllowed(req.staff!, locationId);
   assertDayAllowed(req.staff!, day);
-  const result = await pos.openDay(locationId, day, float, req.staff!);
+  const result = limitPreviousClose(req.staff!, await pos.openDay(locationId, day, float, req.staff!));
   if (result.opened?.overrideReason) {
     await audit(req, { action: "pos.float_overridden", targetType: "Location", targetId: locationId, fields: ["openingFloat", "overrideReason"] });
   }
@@ -246,7 +255,7 @@ posRouter.post("/day/tally", async (req, res) => {
   assertDayAllowed(req.staff!, day);
   const { id, ...result } = await pos.saveTally(locationId, day, note, denominations, req.staff!);
   await audit(req, { action: "pos.tally_saved", targetType: "PosDayClose", targetId: id, fields: ["countedCash", "denominations", "note"] });
-  res.status(201).json(result);
+  res.status(201).json(limitPreviousClose(req.staff!, result));
 });
 
 // ---- Cash drawer: expenses, withdrawals, cash in ----

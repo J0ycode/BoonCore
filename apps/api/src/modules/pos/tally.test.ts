@@ -5,7 +5,7 @@ import { createApp } from "../../app.js";
 import { prisma } from "../../lib/prisma.js";
 import { loginIpLimiter } from "../admin/routes.js";
 import { todayYmd } from "./cash.js";
-import { finalizeDay, finalizePastDays } from "./service.js";
+import { dayReport, finalizeDay, finalizePastDays } from "./service.js";
 
 // Integration tests against the dev database. Every row created here is prefixed tally- / TALLY-TEST and removed again.
 const app = createApp();
@@ -184,6 +184,26 @@ describe("pos day tally", () => {
     });
     const older = await agent.get("/api/admin/pos/day").query({ locationId: shopId, day: shift(-2) }).expect(200);
     expect(older.body.previousClose).toBeNull();
+  });
+
+  it("hides a previous count older than the staff 7-day window, but the service still finds it", async () => {
+    const day = shift(-12);
+    await prisma.posDayClose.create({
+      data: {
+        ...{ saleCount: 0, grossSales: 0, discounts: 0, netSales: 0, cashSales: 0, cardSales: 0, upiSales: 0 },
+        ...{ returnCount: 0, refunds: 0, cashRefunds: 0, cardRefunds: 0, upiRefunds: 0, cashInDrawer: 0 },
+        locationId: shopId,
+        day,
+        countedCash: 20_000,
+        variance: 0,
+        saveCount: 1,
+        lastSavedByName: "test",
+        lastSavedAt: noonOf(day),
+      },
+    });
+    expect((await dayReport(shopId, shift(-2))).previousClose).toMatchObject({ day, countedCash: 20_000 });
+    const staffView = await agent.get("/api/admin/pos/day").query({ locationId: shopId, day: shift(-2) }).expect(200);
+    expect(staffView.body.previousClose).toBeNull();
   });
 
   it("finalizing again changes nothing", async () => {
