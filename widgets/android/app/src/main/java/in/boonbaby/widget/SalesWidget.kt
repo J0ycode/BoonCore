@@ -123,7 +123,7 @@ class SalesWidget : AppWidgetProvider() {
                 return State(theme, showWebsite, true, "Open Boon Baby Sales and paste your widget key.", null, null, false)
             }
             if (store.keyRejected) {
-                return State(theme, showWebsite, true, "Widget key revoked or wrong. Open the app and add a new key.", null, null, false)
+                return State(theme, showWebsite, true, "Key invalid. Open Boon Baby Sales and paste a new key.", null, null, false)
             }
             val sales = store.today()
                 ?: return State(theme, showWebsite, false, store.lastError ?: "Loading…", null, null, false)

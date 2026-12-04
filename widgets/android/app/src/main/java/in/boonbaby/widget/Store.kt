@@ -25,7 +25,8 @@ class Store(context: Context) {
         set(value) = settings.edit().putBoolean("showWebsite", value).apply()
 
     var key: String?
-        get() = secure().getString("key", null)
+        // A broken phone keystore must not crash the widget: treat it as "no key saved".
+        get() = runCatching { secure().getString("key", null) }.getOrNull()
         set(value) = secure().edit().apply { if (value == null) remove("key") else putString("key", value) }.apply()
 
     /** The last good today figures, or null. */

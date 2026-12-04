@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.URL
+import java.net.UnknownHostException
 import javax.net.ssl.HttpsURLConnection
 
 /** GET /api/widget/today-sales on ops. The key goes in the Authorization header, never in the link. */
@@ -40,6 +41,8 @@ object SalesApi {
                 throw Failed("Unexpected reply from the server")
             }
             return sales to body
+        } catch (e: UnknownHostException) {
+            throw Failed("No internet")
         } catch (e: IOException) {
             throw Failed("Can't reach server")
         } finally {

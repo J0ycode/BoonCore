@@ -29,7 +29,8 @@
             android:textStyle="bold" />
     </LinearLayout>
 
-    <View
+    <!-- Spacer. A widget may only use RemoteViews-safe views: a plain <View> makes it "Can't load widget". -->
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1" />

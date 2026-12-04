@@ -20,8 +20,8 @@ android {
         minSdk = 26
         targetSdk = 34
         // Bump versionCode by 1 for every APK you publish, or phones refuse to install it over the old one.
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
 
     signingConfigs {

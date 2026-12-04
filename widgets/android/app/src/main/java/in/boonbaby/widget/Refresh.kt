@@ -35,7 +35,8 @@ object Refresh {
     }
 
     fun now(context: Context) {
-        val request = OneTimeWorkRequest.Builder(RefreshWorker::class.java).setConstraints(network).build()
+        // No network constraint: offline, the run must still happen so the widget says "No internet" instead of waiting.
+        val request = OneTimeWorkRequest.Builder(RefreshWorker::class.java).build()
         WorkManager.getInstance(context).enqueueUniqueWork(NOW, ExistingWorkPolicy.REPLACE, request)
     }
 
@@ -67,6 +68,9 @@ object Refresh {
             } catch (e: SalesApi.Failed) {
                 store.offline = true
                 store.lastError = e.message
+            } catch (e: Exception) {
+                store.offline = true
+                store.lastError = "Refresh failed. Tap ⟳ to retry."
             }
         }
         SalesWidget.updateAll(context, store)
