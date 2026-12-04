@@ -4,14 +4,12 @@ What changed in each release, in plain words. Shown on the ops Releases page.
 deploy/push.sh refuses to deploy a version that has no section here.
 Each section starts with "## V<version> — <date>" and holds "### New", "### Improved" or "### Fixed" groups of "- " bullets.
 
-## V1.17 — 2026-12-04
+## V1.16 — 2026-12-04
 
 ### New
 - New test site (test.boonbaby.in and test-admin, test-store, test-pos, test-ops): updates go there first, then are released to everyone.
 - Only accounts ticked as Tester (ops → Settings & security → Testers) can sign in to the test site, and they can switch the role they act as. On the live site the tick changes nothing.
 - The test site shows a red "TEST SITE" strip and is hidden from search engines.
-
-## V1.16 — 2026-12-04
 
 ### Improved
 - The Day close page now shows a "Last day's count" card: the cash counted at the last close before this day, the notes and coins, who counted it and when.
