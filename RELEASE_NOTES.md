@@ -4,6 +4,12 @@ What changed in each release, in plain words. Shown on the ops Releases page.
 deploy/push.sh refuses to deploy a version that has no section here.
 Each section starts with "## V<version> — <date>" and holds "### New", "### Improved" or "### Fixed" groups of "- " bullets.
 
+## V1.18 — 2026-12-05
+
+### Improved
+- The test site now has one address, https://test.boonbaby.in. Its start page lets you pick Shop, Admin, Store, POS or Ops, and the TEST SITE strip has a "Switch dashboard" link.
+- Apps on the test site cannot be installed as phone apps. The live apps are unchanged.
+
 ## V1.17 — 2026-12-04
 
 ### Fixed
