@@ -1,11 +1,11 @@
 # The test (staging) site. Runs beside the live stack on the same server, from /opt/boonbaby-staging, with its own
-# database and uploads. No ports are published: the live Caddy (docker-compose.prod.yml) serves the test hosts, reading
+# database and uploads. No ports are published: the live Caddy (docker-compose.prod.yml) serves the test host, reading
 # the static apps from ./www and proxying /api to this api over the live network as "staging-api". See deploy/STAGING.md.
 name: boonbaby-staging
 
 x-build-args: &build-args
   VITE_STAGING: "1"
-  VITE_STORE_URL: "https://test-store.${SHOP_DOMAIN}"
+  VITE_STORE_URL: "https://test.${SHOP_DOMAIN}/store"
   RELEASE_SHA: "${RELEASE_SHA:-staging}"
   RELEASE_VERSION: "${RELEASE_VERSION:-staging}"
 

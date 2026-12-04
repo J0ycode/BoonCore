@@ -170,6 +170,14 @@ describe("calling app detection", () => {
     expect(detectApp({ host: "admin.boon.test", origin: "https://ops.boon.test" }, env)).toBe("admin");
   });
 
+  it("on the one-host test site, names the app from the page path", () => {
+    const staging = { ...env, STAGING: "1" };
+    expect(detectApp({ host: "test.boon.test", referer: "https://test.boon.test/pos/till" }, staging)).toBe("pos");
+    expect(detectApp({ host: "test.boon.test", referer: "https://test.boon.test/shop/" }, staging)).toBe("shop");
+    expect(detectApp({ host: "test.boon.test", referer: "https://test.boon.test/" }, staging)).toBe("other");
+    expect(detectApp({ host: "admin.boon.test", referer: "https://admin.boon.test/pos/x" }, env)).toBe("admin");
+  });
+
   it("maps local Vite ports and falls back to other", () => {
     expect(detectApp({ host: "localhost:5177" }, env)).toBe("ops");
     expect(detectApp({ host: "127.0.0.1:5173" }, env)).toBe("shop");

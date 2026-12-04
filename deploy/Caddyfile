@@ -148,10 +148,10 @@ www.{$SHOP_DOMAIN} {
 	}
 }
 
-# ---- Test (staging) site: docker-compose.staging.yml, see deploy/STAGING.md. The live hosts with "test" in front of
-# the shop domain: test.<shop>, test-admin.<shop>, test-store.<shop>, test-pos.<shop>, test-ops.<shop>.
+# ---- Test (staging) site: docker-compose.staging.yml, see deploy/STAGING.md. One host, test.<shop>: a page at / that
+# picks a dashboard, and each app under its own path (/shop/, /admin/, /store/, /pos/, /ops/), built with that base.
 # Static apps come from /opt/boonbaby-staging/www (mounted read-only at /srv/staging); /api and /uploads go to the test
-# api ("staging-api" on the live network). While the test stack is down these hosts answer 502; the live hosts are
+# api ("staging-api" on the live network). While the test stack is down /api answers 502; the live hosts are
 # unaffected. Never indexed: noindex on every response and a robots.txt that disallows everything.
 
 (staging_api_proxy) {
@@ -192,49 +192,42 @@ Disallow: /
 	}
 }
 
+# One app under /<name>/: its files, and its index.html for every client-side route. The shop is served as a plain SPA
+# here (no /__shop head rendering): the test site is never indexed, so the SEO renderer adds nothing.
 (staging_app) {
-	import staging_common
-	header X-Frame-Options DENY
-	header Content-Security-Policy "frame-ancestors 'none'"
-	root * /srv/staging/{args[0]}
-	import pwa
-	import spa
+	redir /{args[0]} /{args[0]}/
+	handle /{args[0]}/* {
+		try_files {path} /{args[0]}/index.html
+		file_server
+	}
 }
 
 test.{$SHOP_DOMAIN} {
 	import staging_common
-	import pwa
-	root * /srv/staging/shop
-	@static {
-		file
-		not path / /index.html
-	}
-	handle @static {
-		header /assets/* Cache-Control "public, max-age=31536000, immutable"
+	header X-Frame-Options DENY
+	header Content-Security-Policy "frame-ancestors 'none'"
+	root * /srv/staging
+	@assets path_regexp ^/(shop|admin|store|pos|ops)/assets/
+	header @assets Cache-Control "public, max-age=31536000, immutable"
+	@revalidate path */index.html / /sw.js
+	header @revalidate Cache-Control "no-cache"
+	# The ops Android widget download. Phones only offer to install it with the APK MIME type.
+	@apk path /ops/downloads/*.apk /downloads/*.apk
+	header @apk Content-Type "application/vnd.android.package-archive"
+	# Code that names a public file from the site root ("/brand/logo-full.png") still finds it in whichever app has it.
+	@shared path /brand/* /banners/* /products/* /downloads/* /pwa/*
+	handle @shared {
+		try_files /shop{path} /pos{path} /ops{path} /admin{path} /store{path}
 		file_server
 	}
-	@crawler path /sitemap.xml /llms.txt
-	handle @crawler {
-		import staging_api_proxy
-	}
-	handle {
-		rewrite * /__shop{uri}
-		import staging_api_proxy
-	}
-}
-
-test-admin.{$SHOP_DOMAIN} {
+	import staging_app shop
 	import staging_app admin
-}
-
-test-store.{$SHOP_DOMAIN} {
 	import staging_app store
-}
-
-test-pos.{$SHOP_DOMAIN} {
 	import staging_app pos
-}
-
-test-ops.{$SHOP_DOMAIN} {
 	import staging_app ops
+	# The dashboard picker, and sw.js that removes the shop worker browsers kept from when the shop was served at /.
+	handle {
+		try_files {path} /index.html
+		file_server
+	}
 }

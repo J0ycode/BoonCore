@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en-IN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Boon Baby — Test site</title>
+    <link rel="icon" type="image/png" href="/brand/icon.png" />
+    <style>
+      :root { color-scheme: light; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+      body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; background: #f7f5f2; color: #16152b; }
+      .strip { background: #b3261e; color: #fff; text-align: center; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.08em; padding: 0.25rem; }
+      main { flex: 1; width: 100%; max-width: 28rem; margin: 0 auto; padding: 2.5rem 1.25rem; box-sizing: border-box; }
+      img { display: block; width: 10rem; height: auto; margin: 0 auto 1.5rem; }
+      h1 { font-size: 1.5rem; text-align: center; margin: 0 0 0.5rem; }
+      p { text-align: center; margin: 0 0 2rem; color: #4a4860; }
+      ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.75rem; }
+      a { display: block; padding: 1rem 1.25rem; border-radius: 0.75rem; background: #fff; color: inherit; text-decoration: none;
+          border: 1px solid #e2dfda; box-shadow: 0 1px 2px rgb(0 0 0 / 0.05); transition: transform 0.15s, box-shadow 0.15s; }
+      a:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgb(0 0 0 / 0.08); }
+      a:focus-visible { outline: 3px solid #16152b; outline-offset: 2px; }
+      strong { display: block; font-size: 1.05rem; }
+      span { font-size: 0.875rem; color: #4a4860; }
+      @media (prefers-reduced-motion: reduce) { a { transition: none; } a:hover { transform: none; } }
+    </style>
+  </head>
+  <body>
+    <div class="strip" role="note">TEST SITE · not the live shop</div>
+    <main>
+      <img src="/brand/logo-full.png" alt="Boon Baby" />
+      <h1>Boon Baby — Test site</h1>
+      <p>Pick the dashboard to test. Sign in with your own tester ID and password.</p>
+      <nav aria-label="Dashboards">
+        <ul>
+          <li><a href="/shop/"><strong>Shop</strong><span>The online store customers see</span></a></li>
+          <li><a href="/admin/"><strong>Admin</strong><span>Products, orders, content and settings</span></a></li>
+          <li><a href="/store/"><strong>Store</strong><span>Stock, purchases and labels</span></a></li>
+          <li><a href="/pos/"><strong>POS</strong><span>Shop till and billing</span></a></li>
+          <li><a href="/ops/"><strong>Ops</strong><span>Staff, reports and security</span></a></li>
+        </ul>
+      </nav>
+    </main>
+  </body>
+</html>

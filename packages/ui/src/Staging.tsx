@@ -25,7 +25,11 @@ export function StagingBanner() {
       role="note"
       className="pointer-events-none fixed inset-x-0 bottom-0 z-[100] bg-critical-fill py-0.5 text-center text-xs font-bold tracking-wider text-white print:hidden"
     >
-      TEST SITE · not the live shop
+      TEST SITE · not the live shop ·{' '}
+      {/* All apps share the one test host; its root is the page that picks a dashboard. */}
+      <a href="/" className="pointer-events-auto underline focus-visible:outline-2 focus-visible:outline-white">
+        Switch dashboard
+      </a>
     </div>
   )
 }

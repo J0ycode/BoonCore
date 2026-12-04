@@ -1,7 +1,7 @@
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
-import { appPwa } from '@boon/ui/vite-pwa'
+import { appPwa, stagingBase } from '@boon/ui/vite-pwa'
 
 /** Preloads the body (400) and heading (600) Poppins files so text does not swap fonts after first paint. */
 function preloadFonts(): Plugin {
@@ -14,7 +14,7 @@ function preloadFonts(): Plugin {
         .filter((file) => critical.test(file))
         .map((file) => ({
           tag: 'link',
-          attrs: { rel: 'preload', href: `/${file}`, as: 'font', type: 'font/woff2', crossorigin: '' },
+          attrs: { rel: 'preload', href: `${stagingBase('shop')}${file}`, as: 'font', type: 'font/woff2', crossorigin: '' },
           injectTo: 'head' as const,
         }))
     },
@@ -22,6 +22,7 @@ function preloadFonts(): Plugin {
 }
 
 export default defineConfig({
+  base: stagingBase('shop'),
   plugins: [
     react(),
     tailwindcss(),

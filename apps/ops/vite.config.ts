@@ -1,10 +1,11 @@
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
-import { appPwa } from '@boon/ui/vite-pwa'
+import { appPwa, stagingBase } from '@boon/ui/vite-pwa'
 import { vendorChunks } from '@boon/ui/vite-chunks'
 
 export default defineConfig({
+  base: stagingBase('ops'),
   plugins: [
     react(),
     tailwindcss(),

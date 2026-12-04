@@ -41,6 +41,17 @@ function appForHost(host: { hostname: string; port: string } | null, env: Env): 
   return null;
 }
 
+/** The test site serves every app from one host, each under "/<app>/" (deploy/STAGING.md), so the page path names it. */
+function appForStagingPath(referer: string | undefined): App | null {
+  if (!referer) return null;
+  try {
+    const first = new URL(referer).pathname.split("/")[1];
+    return APPS.find((app) => app === first) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The calling system. Caddy serves /api/* on every app's own domain and passes the Host header through, so Host is
  * the primary signal; Origin and then Referer cover calls made to the API domain from an app page. Anything else is
@@ -49,6 +60,7 @@ function appForHost(host: { hostname: string; port: string } | null, env: Env): 
 export function detectApp(headers: IncomingHttpHeaders, env: Env = process.env): AppTag {
   const referer = typeof headers.referer === "string" ? headers.referer : undefined;
   return (
+    (env.STAGING === "1" ? appForStagingPath(referer) : null) ??
     appForHost(parseHost(headers.host, false), env) ??
     appForHost(parseHost(headers.origin, true), env) ??
     appForHost(parseHost(referer, true), env) ??

@@ -18,7 +18,8 @@ COPY tsconfig.base.json VERSION RELEASE_NOTES.md ./
 COPY apps ./apps
 COPY packages ./packages
 # Test-site builds only (docker-compose.staging.yml): VITE_STAGING=1 shows the "TEST SITE" strip and the tester role
-# switch; VITE_STORE_URL points admin links at the test store host. Both empty for the live build.
+# switch, builds each app under its own path ("/admin/") and turns its service worker off; VITE_STORE_URL points admin
+# links at the test store path. Both empty for the live build.
 ARG VITE_STAGING=
 ARG VITE_STORE_URL=
 # prisma generate reads DATABASE_URL from prisma.config.ts but never connects during the build.
@@ -79,4 +80,6 @@ COPY --from=build /app/apps/admin/dist /srv/admin
 COPY --from=build /app/apps/store/dist /srv/store
 COPY --from=build /app/apps/pos/dist /srv/pos
 COPY --from=build /app/apps/ops/dist /srv/ops
+# One host for every app (test.<shop>/<app>/): the root holds the page that picks a dashboard.
+COPY deploy/staging/index.html deploy/staging/sw.js /srv/
 CMD ["sh", "-c", "rm -rf /out/shop /out/admin /out/store /out/pos /out/ops && cp -a /srv/. /out/"]

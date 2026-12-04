@@ -17,6 +17,14 @@ type AppPwaOptions = {
 
 const DAY = 24 * 60 * 60
 
+/** Test-site builds (VITE_STAGING=1) put every app on one host, each under its own path (deploy/STAGING.md). */
+const staging = process.env.VITE_STAGING === '1'
+
+/** Vite `base` for an app: "/<app>/" in a test-site build, "/" otherwise (the live hosts serve each app at the root). */
+export function stagingBase(app: string) {
+  return staging ? `/${app}/` : '/'
+}
+
 /**
  * The PWA plugin for one app. Rules shared by all five apps:
  * - The built shell (JS, CSS, HTML, icons, the latin Poppins files) is precached with revision hashes.
@@ -28,6 +36,8 @@ const DAY = 24 * 60 * 60
 export function appPwa(o: AppPwaOptions) {
   const shop = o.kind === 'shop'
   const pwa = VitePWA({
+    // The test site serves all five apps from one origin; one worker per app would fight over it, so it has none.
+    disable: staging,
     // "prompt" keeps a new worker waiting so @boon/ui/pwa decides when it is safe to activate it and reload.
     registerType: 'prompt',
     // main.tsx registers through @boon/ui/pwa so updates and install prompts share one store.
