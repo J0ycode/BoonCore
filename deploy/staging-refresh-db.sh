@@ -28,7 +28,11 @@ UPDATE "Address" SET "name" = 'Customer ' || "customerId", "phone" = '+919' || l
   "line1" = 'Test address ' || "id", "line2" = NULL, "landmark" = NULL;
 UPDATE "Order" SET "shipName" = 'Customer ' || coalesce("customerId"::text, 'guest'),
   "shipPhone" = '+919' || lpad(coalesce("customerId", 0)::text, 9, '0'),
-  "shipLine1" = 'Test address', "shipLine2" = NULL, "shipLandmark" = NULL, "giftNote" = NULL;
+  "shipLine1" = 'Test address', "shipLine2" = NULL, "shipLandmark" = NULL, "giftNote" = NULL, "internalNote" = NULL, "cancelledReason" = NULL;
+UPDATE "Payment" SET "rawWebhook" = NULL;
+UPDATE "AuditLog" SET "ip" = NULL;
+UPDATE "ActivityLog" SET "ip" = NULL, "userAgent" = NULL;
+UPDATE "SecurityAlert" SET "ip" = NULL;
 UPDATE "NewsletterSubscriber" SET "email" = 'subscriber' || "id" || '@example.invalid';
 UPDATE "BackInStockRequest" SET
   "email" = CASE WHEN "email" IS NULL THEN NULL ELSE 'waitlist' || "id" || '@example.invalid' END,
