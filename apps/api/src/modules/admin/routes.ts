@@ -3,6 +3,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { allowedLocationIds, requireOtpAccess } from "../../lib/access.js";
 import { clearSession, readStaffSubject, requireStaff, setSession } from "../../lib/auth.js";
+import { ACTING_ROLES, isStaging } from "../../lib/config.js";
 import { isTestMode, mainPrisma, prisma, runWithClient } from "../../lib/prisma.js";
 import { TEST_ROLES, sandboxFor } from "../../lib/testSandbox.js";
 import { RateLimiter } from "../../lib/rateLimit.js";
@@ -54,6 +55,7 @@ adminRouter.post("/auth/login", async (req, res) => {
     throw new HttpError(401, "Invalid login ID or password");
   }
   if (!user.active) throw new HttpError(403, "This account is deactivated");
+  if (isStaging() && !user.isTester) throw new HttpError(403, "Test site: tester accounts only");
   if (user.role === "TEST" && !testRole) {
     // The password was right; the login screen now asks which role to test as.
     res.json({ chooseTestRole: true, roles: TEST_ROLES });
@@ -74,7 +76,8 @@ adminRouter.post("/auth/login", async (req, res) => {
   setSession(res, "staff", user.id, user.tokenVersion);
   const { id, name, role, canSendOtp } = user;
   // Same shape as /auth/me so the apps can cache it as the signed-in user.
-  res.json({ user: { id, name, username, role, canSendOtp, allowedLocationIds: await allowedLocationIds(user) } });
+  const tester = isStaging() ? { tester: { realRole: role, actingAs: null } } : {};
+  res.json({ user: { id, name, username, role, canSendOtp, allowedLocationIds: await allowedLocationIds(user), ...tester } });
 });
 
 /**
@@ -90,7 +93,48 @@ adminRouter.use(requireStaff);
 
 /** allowedLocationIds: the shops a STAFF member may use; null means every location. */
 adminRouter.get("/auth/me", async (req, res) => {
-  res.json({ user: { ...req.staff!, allowedLocationIds: await allowedLocationIds(req.staff!), ...(req.testRole && { testMode: true }) } });
+  res.json({ user: await meBody(req) });
+});
+
+async function meBody(req: Express.Request) {
+  const { shops: _shops, ...staff } = req.staff!;
+  return { ...staff, allowedLocationIds: await allowedLocationIds(req.staff!), ...(req.testRole && { testMode: true }), ...(req.tester && { tester: req.tester }) };
+}
+
+const actAsBody = z.object({
+  role: z.enum(ACTING_ROLES),
+  /** STAFF and STORE_STAFF only: the shops to act with. Must be active STORE locations. */
+  shops: z.array(z.number().int().positive()).max(50).optional(),
+});
+
+/**
+ * Staging only: a tester picks the role (and shops) to act as. Stored in the signed session; every role and shop check
+ * then uses it. Not found on the live site, so it cannot be used to gain a role there.
+ */
+adminRouter.post("/auth/act-as", async (req, res) => {
+  if (!isStaging()) throw new HttpError(404, "Not found");
+  if (!req.tester) throw new HttpError(403, "Test site: tester accounts only");
+  const { role, shops } = actAsBody.parse(req.body);
+  const limited = role === "STAFF" || role === "STORE_STAFF";
+  let shopIds: number[] | undefined = limited ? [] : undefined;
+  if (limited && shops) {
+    const found = await prisma.location.findMany({ where: { id: { in: shops }, type: "STORE", active: true }, select: { id: true } });
+    if (found.length !== new Set(shops).size) throw new HttpError(400, "Pick active shops only");
+    shopIds = found.map((l) => l.id).sort((a, b) => a - b);
+  }
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: req.staff!.id }, select: { tokenVersion: true } });
+  setSession(res, "staff", req.staff!.id, user.tokenVersion, undefined, { role, ...(shopIds && { shops: shopIds }) });
+  req.staff = { ...req.staff!, role, shops: shopIds };
+  req.tester = { ...req.tester, actingAs: role };
+  res.json({ user: await meBody(req) });
+});
+
+/** Staging only: the shops a tester may pick when acting as STAFF or STORE_STAFF. */
+adminRouter.get("/auth/act-as/shops", async (req, res) => {
+  if (!isStaging()) throw new HttpError(404, "Not found");
+  if (!req.tester) throw new HttpError(403, "Test site: tester accounts only");
+  const shops = await prisma.location.findMany({ where: { type: "STORE", active: true }, select: { id: true, name: true }, orderBy: { name: "asc" } });
+  res.json({ shops });
 });
 
 export const passwordChangeLimiter = new RateLimiter(5, 15 * 60_000);

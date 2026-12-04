@@ -225,6 +225,8 @@ model User {
   canSendOtp            Boolean             @default(false)
   /// Inactive staff cannot log in; deactivating also bumps tokenVersion.
   active                Boolean             @default(true)
+  /// Staging (test site, STAGING=1) only: just testers may sign in there and switch the role they act as. No effect on the live site.
+  isTester              Boolean             @default(false)
   /// Set when the account is deleted but has history: login ID and email are freed and it can never be reactivated.
   deletedAt             DateTime?
   createdAt             DateTime            @default(now())

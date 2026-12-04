@@ -147,7 +147,7 @@ export function Layout() {
       badges={badges.data}
       density={onTill ? 'compact' : 'comfortable'}
       compactExtra={shop && <StockBell shopId={shop.id} />}
-      user={{ name: me.data.name, role: `Cashier · ${roleLabel(me.data.role)}`, testMode: me.data.testMode }}
+      user={{ name: me.data.name, role: `Cashier · ${roleLabel(me.data.role)}`, testMode: me.data.testMode, tester: me.data.tester }}
       onLogout={() => signOut.mutate()}
       loggingOut={signOut.isPending}
       notifications={me.data.role === 'DEVELOPER' ? 'developer' : me.data.role === 'OWNER' ? 'owner' : undefined}

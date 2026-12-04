@@ -22,7 +22,8 @@ export const access = {
 
 export const hasFullAccess = (role: StaffRole) => (access.full as readonly StaffRole[]).includes(role);
 
-export type StaffRef = { id: number; role: StaffRole };
+/** `shops`: a staging tester acting as STAFF or STORE_STAFF; replaces the user's own shop assignments and grants. */
+export type StaffRef = { id: number; role: StaffRole; shops?: number[] };
 
 /**
  * "pos": the till, shop stock, cash and shop attendance, where STAFF and STORE_STAFF are limited to their shops.
@@ -67,9 +68,13 @@ export async function activeGrantLocationIds(userId: number, now = new Date()): 
  */
 export async function allowedLocationIds(staff: StaffRef, scope: AccessScope = "pos"): Promise<number[] | null> {
   if (!(staff.role === "STAFF" || (staff.role === "STORE_STAFF" && scope === "pos"))) return null;
-  const granted = await activeGrantLocationIds(staff.id);
+  const granted = staff.shops ? [] : await activeGrantLocationIds(staff.id);
   const shops = await prisma.location.findMany({
-    where: { type: "STORE", active: true, OR: [{ staff: { some: { userId: staff.id } } }, { id: { in: granted } }] },
+    where: {
+      type: "STORE",
+      active: true,
+      ...(staff.shops ? { id: { in: staff.shops } } : { OR: [{ staff: { some: { userId: staff.id } } }, { id: { in: granted } }] }),
+    },
     select: { id: true },
     orderBy: { id: "asc" },
   });

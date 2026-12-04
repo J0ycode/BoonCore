@@ -8,12 +8,14 @@ import { useDismiss } from './Menu.tsx'
 import { APP_VERSION } from './pwa.ts'
 import { activeNavItem, badgeLabel, formatBadge, itemCount, moreCount, shellTitle, type BadgeCounts, type ShellNavItem, type ShellNavSection } from './nav.ts'
 import { NotificationSwitches, NotificationsBell, NotificationsPrompt } from './SecurityAlerts.tsx'
+import { TesterSwitch, type TesterInfo } from './Staging.tsx'
 import { ThemeSwitcher } from './ThemeSwitcher.tsx'
 import type { NotificationAudience } from './securityAlerts.ts'
 
 export type { ShellNavItem, ShellNavSection } from './nav.ts'
 /** testMode: a TEST login working in the test copy; the shell shows a banner so it is never mistaken for live work. */
-export type ShellUser = { name: string; role: string; testMode?: boolean }
+/** tester: staging only, shows the "Acting as" role switch. */
+export type ShellUser = { name: string; role: string; testMode?: boolean; tester?: TesterInfo | null }
 
 type AppShellProps = {
   /** Shown beside the logo, e.g. "Store system". */
@@ -405,6 +407,7 @@ export function AppShell({ appName, navLabel, sections, tabs = [], badges, user,
           <div className="flex shrink-0 items-center gap-1.5">
             {topBarExtra && <div className="hidden items-center gap-2 md:flex">{topBarExtra}</div>}
             {compactExtra}
+            <TesterSwitch tester={user.tester} />
             {bell}
             {userMenu}
           </div>
