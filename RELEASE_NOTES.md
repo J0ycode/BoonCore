@@ -4,6 +4,12 @@ What changed in each release, in plain words. Shown on the ops Releases page.
 deploy/push.sh refuses to deploy a version that has no section here.
 Each section starts with "## V<version> — <date>" and holds "### New", "### Improved" or "### Fixed" groups of "- " bullets.
 
+## V1.17 — 2026-12-04
+
+### Fixed
+- Android sales widget (app version 1.1): it no longer shows "Can't load widget". Install the update from ops → Settings → Widgets.
+- The Android widget now says "No internet", "Key invalid" or "Refresh failed" instead of staying on "Loading…".
+
 ## V1.16 — 2026-12-04
 
 ### New
