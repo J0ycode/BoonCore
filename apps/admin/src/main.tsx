@@ -3,7 +3,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router'
 import { registerSW } from 'virtual:pwa-register'
-import { PwaStatus, badgesKey } from '@boon/ui'
+import { PwaStatus, StagingBanner, badgesKey } from '@boon/ui'
 import { startPwa } from '@boon/ui/pwa'
 import { ensureTabSession } from '@boon/ui/tab-session'
 import { DevDashboardProvider, type DevRequest } from '@boon/dev-dashboard/provider'
@@ -33,6 +33,7 @@ void ensureTabSession(() => request('POST', '/auth/end-tab-session')).then(() =>
       <QueryClientProvider client={queryClient}>
         <DevDashboardProvider request={devRequest}>
           <RouterProvider router={router} />
+          <StagingBanner />
           <PwaStatus />
         </DevDashboardProvider>
       </QueryClientProvider>

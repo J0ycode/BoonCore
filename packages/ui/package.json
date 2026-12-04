@@ -9,6 +9,7 @@
     "./styles.css": "./src/styles.css",
     "./rum": "./src/rum.ts",
     "./pwa": "./src/pwa.ts",
+    "./staging": "./src/Staging.tsx",
     "./vite-pwa": "./vite-pwa.ts",
     "./vite-chunks": "./vite-chunks.ts",
     "./tab-session": "./src/tabSession.ts"

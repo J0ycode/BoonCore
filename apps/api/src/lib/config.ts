@@ -3,6 +3,13 @@ import { setting, type Lookup } from "./serviceSettings.js";
 
 export const isProduction = process.env.NODE_ENV === "production";
 
+/** The test (staging) copy of the site: only tester accounts sign in, and testers may switch the role they act as. Read per call. */
+export const isStaging = () => process.env.STAGING === "1";
+
+/** Roles a tester may act as on the staging site. */
+export const ACTING_ROLES = ["OWNER", "DEVELOPER", "STAFF", "STORE_STAFF"] as const;
+export type ActingRole = (typeof ACTING_ROLES)[number];
+
 /** Product image uploads live here (a docker volume in production) and are served at /uploads/<storageKey>. */
 export const uploadDir = () => path.resolve(process.env.UPLOAD_DIR || "uploads");
 

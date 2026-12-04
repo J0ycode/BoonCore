@@ -17,6 +17,10 @@ RUN npm ci
 COPY tsconfig.base.json VERSION RELEASE_NOTES.md ./
 COPY apps ./apps
 COPY packages ./packages
+# Test-site builds only (docker-compose.staging.yml): VITE_STAGING=1 shows the "TEST SITE" strip and the tester role
+# switch; VITE_STORE_URL points admin links at the test store host. Both empty for the live build.
+ARG VITE_STAGING=
+ARG VITE_STORE_URL=
 # prisma generate reads DATABASE_URL from prisma.config.ts but never connects during the build.
 RUN DATABASE_URL=postgresql://build:build@localhost:5432/build npm run build -w @boon/api \
  && npm run build -w @boon/shop \
@@ -66,3 +70,13 @@ COPY --from=build /app/apps/admin/dist /srv/admin
 COPY --from=build /app/apps/store/dist /srv/store
 COPY --from=build /app/apps/pos/dist /srv/pos
 COPY --from=build /app/apps/ops/dist /srv/ops
+
+# Test site (docker-compose.staging.yml) static files: copied into /opt/boonbaby-staging/www, which the live Caddy serves
+# read-only for the test hosts. Built only with VITE_STAGING=1; the live `web` image above never uses this stage.
+FROM alpine:3.22 AS staging-web
+COPY --from=build /app/apps/shop/dist /srv/shop
+COPY --from=build /app/apps/admin/dist /srv/admin
+COPY --from=build /app/apps/store/dist /srv/store
+COPY --from=build /app/apps/pos/dist /srv/pos
+COPY --from=build /app/apps/ops/dist /srv/ops
+CMD ["sh", "-c", "rm -rf /out/shop /out/admin /out/store /out/pos /out/ops && cp -a /srv/. /out/"]

@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router'
 import { registerSW } from 'virtual:pwa-register'
 import { startPwa } from '@boon/ui/pwa'
+import { StagingBanner } from '@boon/ui/staging'
 import { PwaStatus } from './components/PwaStatus.tsx'
 import './index.css'
 import { router } from './router.tsx'
@@ -16,6 +17,7 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
+      <StagingBanner />
       <PwaStatus />
     </QueryClientProvider>
   </StrictMode>,

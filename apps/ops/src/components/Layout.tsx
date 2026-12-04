@@ -37,6 +37,7 @@ const securityNav: ShellNavItem[] = [
   { to: '/settings/daily-email', label: 'Daily email', icon: 'bell' },
   { to: '/settings/backups', label: 'Backups', icon: 'download' },
   { to: '/settings/uptime', label: 'Uptime', icon: 'check' },
+  { to: '/settings/testers', label: 'Testers', icon: 'key' },
   { to: '/settings/widgets', label: 'Widget keys', icon: 'key' },
   { to: '/settings/audit', label: 'Audit log', icon: 'history' },
 ]
@@ -111,7 +112,7 @@ export function Layout() {
       sections={sections}
       tabs={opsTabs(sections)}
       badges={badges.data}
-      user={{ name: me.data.name, role: roleLabel(me.data.role), testMode: me.data.testMode }}
+      user={{ name: me.data.name, role: roleLabel(me.data.role), testMode: me.data.testMode, tester: me.data.tester }}
       onLogout={() => signOut.mutate()}
       loggingOut={signOut.isPending}
       notifications={me.data.role === 'DEVELOPER' ? 'developer' : me.data.role === 'OWNER' ? 'owner' : undefined}

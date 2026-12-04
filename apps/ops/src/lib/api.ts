@@ -1,3 +1,4 @@
+import type { TesterInfo } from '@boon/ui'
 import { signOutPushEndpoint } from '@boon/ui'
 
 export type StaffRole = 'DEVELOPER' | 'OWNER' | 'STORE_STAFF' | 'STAFF' | 'TEST'
@@ -11,6 +12,8 @@ export type StaffUser = {
   allowedLocationIds: number[] | null
   /** A TEST login working in the test copy (nothing it does is saved to the real data). */
   testMode?: boolean
+  /** Test (staging) site only: a tester's real role and the role it acts as. */
+  tester?: TesterInfo | null
 }
 
 export class ApiError extends Error {

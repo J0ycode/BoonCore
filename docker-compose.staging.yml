@@ -1,0 +1,73 @@
+# The test (staging) site. Runs beside the live stack on the same server, from /opt/boonbaby-staging, with its own
+# database and uploads. No ports are published: the live Caddy (docker-compose.prod.yml) serves the test hosts, reading
+# the static apps from ./www and proxying /api to this api over the live network as "staging-api". See deploy/STAGING.md.
+name: boonbaby-staging
+
+x-build-args: &build-args
+  VITE_STAGING: "1"
+  VITE_STORE_URL: "https://test-store.${SHOP_DOMAIN}"
+  RELEASE_SHA: "${RELEASE_SHA:-staging}"
+  RELEASE_VERSION: "${RELEASE_VERSION:-staging}"
+
+services:
+  staging-db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    # Kept small: the test site has one or two users.
+    command: ["postgres", "-c", "shared_buffers=32MB", "-c", "max_connections=20"]
+    mem_limit: 256m
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      retries: 20
+
+  staging-api:
+    build: { context: ., target: api, args: *build-args }
+    image: boonbaby-staging-api
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      # Only tester accounts sign in; testers may switch the role they act as.
+      STAGING: "1"
+      API_PORT: "4000"
+      UPLOAD_DIR: /data/uploads
+      TRUST_PROXY: "1"
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@staging-db:5432/${POSTGRES_DB}
+      NODE_OPTIONS: --max-old-space-size=256
+    mem_limit: 384m
+    volumes:
+      - uploads:/data/uploads
+    networks:
+      default: {}
+      live:
+        # Service names are network aliases too: every name here must differ from the live ones (db, api, web), or the
+        # live Caddy could reach this api as "api".
+        aliases: [staging-api]
+    depends_on:
+      staging-db: { condition: service_healthy }
+
+  # One-shot: `docker compose -f docker-compose.staging.yml run --rm staging-web` copies the built apps into ./www.
+  staging-web:
+    build: { context: ., target: staging-web, args: *build-args }
+    image: boonbaby-staging-web
+    profiles: [sync]
+    restart: "no"
+    volumes:
+      - ./www:/out
+
+networks:
+  # The live stack's network, so the live Caddy can reach this api. Created by docker-compose.prod.yml (project boonbaby).
+  live:
+    external: true
+    name: boonbaby_default
+
+volumes:
+  pgdata:
+  uploads:

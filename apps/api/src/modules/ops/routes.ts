@@ -1,4 +1,5 @@
 import { Router, type RequestHandler } from "express";
+import { z } from "zod";
 import { access } from "../../lib/access.js";
 import { audit } from "../../lib/audit.js";
 import { requireRole, setSession } from "../../lib/auth.js";
@@ -146,6 +147,29 @@ const notInTestMode: RequestHandler = (_req, _res, next) => {
   if (isTestMode()) throw new HttpError(403, "Test mode: the test copy is reset from a normal owner or developer login.");
   next();
 };
+
+// ---- Testers: the only accounts that may sign in to the test (staging) site. The flag does nothing on the live site.
+
+opsRouter.get("/testers", notInTestMode, async (_req, res) => {
+  const users = await prisma.user.findMany({
+    where: { deletedAt: null },
+    select: { id: true, name: true, username: true, role: true, active: true, isTester: true },
+    orderBy: { name: "asc" },
+  });
+  res.json({ users });
+});
+
+const testerBody = z.object({ isTester: z.boolean() });
+
+opsRouter.put("/testers/:id", notInTestMode, async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const { isTester } = testerBody.parse(req.body);
+  const found = await prisma.user.findFirst({ where: { id, deletedAt: null }, select: { id: true } });
+  if (!found) throw new HttpError(404, "User not found");
+  await prisma.user.update({ where: { id }, data: { isTester } });
+  await audit(req, { action: isTester ? "staff.tester_on" : "staff.tester_off", targetType: "User", targetId: id, fields: ["isTester"] });
+  res.json({ id, isTester });
+});
 
 opsRouter.get("/test-sandbox", notInTestMode, async (_req, res) => {
   res.json(sandboxStatus());

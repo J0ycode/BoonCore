@@ -147,3 +147,94 @@ www.{$SHOP_DOMAIN} {
 		import api_proxy
 	}
 }
+
+# ---- Test (staging) site: docker-compose.staging.yml, see deploy/STAGING.md. The live hosts with "test" in front of
+# the shop domain: test.<shop>, test-admin.<shop>, test-store.<shop>, test-pos.<shop>, test-ops.<shop>.
+# Static apps come from /opt/boonbaby-staging/www (mounted read-only at /srv/staging); /api and /uploads go to the test
+# api ("staging-api" on the live network). While the test stack is down these hosts answer 502; the live hosts are
+# unaffected. Never indexed: noindex on every response and a robots.txt that disallows everything.
+
+(staging_api_proxy) {
+	reverse_proxy staging-api:4000 {
+		header_up X-Forwarded-For {client_ip}
+		header_up X-Real-IP {client_ip}
+	}
+}
+
+(staging_common) {
+	encode zstd gzip
+	log {
+		output stdout
+		format filter {
+			wrap json
+			request>uri query {
+				delete key
+			}
+		}
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Robots-Tag "noindex, nofollow"
+		-Server
+	}
+	handle /robots.txt {
+		respond "User-agent: *
+Disallow: /
+"
+	}
+	handle /api/* {
+		import staging_api_proxy
+	}
+	handle /uploads/* {
+		import staging_api_proxy
+	}
+}
+
+(staging_app) {
+	import staging_common
+	header X-Frame-Options DENY
+	header Content-Security-Policy "frame-ancestors 'none'"
+	root * /srv/staging/{args[0]}
+	import pwa
+	import spa
+}
+
+test.{$SHOP_DOMAIN} {
+	import staging_common
+	import pwa
+	root * /srv/staging/shop
+	@static {
+		file
+		not path / /index.html
+	}
+	handle @static {
+		header /assets/* Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+	@crawler path /sitemap.xml /llms.txt
+	handle @crawler {
+		import staging_api_proxy
+	}
+	handle {
+		rewrite * /__shop{uri}
+		import staging_api_proxy
+	}
+}
+
+test-admin.{$SHOP_DOMAIN} {
+	import staging_app admin
+}
+
+test-store.{$SHOP_DOMAIN} {
+	import staging_app store
+}
+
+test-pos.{$SHOP_DOMAIN} {
+	import staging_app pos
+}
+
+test-ops.{$SHOP_DOMAIN} {
+	import staging_app ops
+}
