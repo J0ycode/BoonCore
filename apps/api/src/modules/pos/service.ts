@@ -1213,7 +1213,7 @@ const SOLD_STATUSES: OrderStatus[] = ["PAID", "PACKED", "SHIPPED", "DELIVERED"];
 export async function dayReport(locationId: number, day = istYmd()) {
   const shop = await requireShop(prisma, locationId);
   if (day < istYmd()) await ensurePastDaysFinal(new Date(), locationId);
-  const [report, closeRow, opened, extra, cash, sold] = await Promise.all([
+  const [report, closeRow, opened, extra, cash, sold, previousClose] = await Promise.all([
     buildReport(prisma, locationId, day),
     prisma.posDayClose.findUnique({
       where: { locationId_day: { locationId, day } },
@@ -1229,6 +1229,21 @@ export async function dayReport(locationId: number, day = istYmd()) {
       where: { channel: "POS", posSale: { locationId }, createdAt: dayRange(day), status: { in: SOLD_STATUSES } },
       _count: true,
       _sum: { total: true },
+    }),
+    prisma.posDayClose.findFirst({
+      where: { locationId, day: { lt: day }, countedCash: { not: null } },
+      orderBy: { day: "desc" },
+      select: {
+        day: true,
+        countedCash: true,
+        expectedCash: true,
+        variance: true,
+        denominations: true,
+        note: true,
+        lastSavedByName: true,
+        lastSavedAt: true,
+        finalizedAt: true,
+      },
     }),
   ]);
   const openingFloat = opened?.openingFloat ?? 0;
@@ -1253,6 +1268,8 @@ export async function dayReport(locationId: number, day = istYmd()) {
     closed: closeRow ? (closed as Omit<typeof closeRow, "saves">) : null,
     /** Every tally save of the day, newest first; the first one is what `closed` holds. */
     tallySaves: saves,
+    /** The last counted close of the most recent earlier day of this shop, or null when there is none. */
+    previousClose,
   };
 }
 

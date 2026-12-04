@@ -4,11 +4,11 @@ import { Banner, Button, Card, Dialog, EmptyState, ErrorState, LoadingState, Pag
 import { useShop } from '../../components/Layout.tsx'
 import { errorMessage, fieldClass } from '../../lib/forms.ts'
 import type { ProductHit } from '../../lib/pos.ts'
-import { fetchVerifications, isLargeDifference, saveVerification, stockKey, verificationsKey, verifyItemsKey, type VerifyItem } from '../../lib/stock.ts'
+import { fetchVerifications, isLargeDifference, saveVerification, stockKey, verificationsKey, verifyItemsKey, mrpText, type VerifyItem } from '../../lib/stock.ts'
 import { ScanBar } from '../till/ScanBar.tsx'
 import { VerifyItemList } from './VerifyItemList.tsx'
 
-type Target = Pick<ProductHit, 'variantId' | 'productName' | 'label' | 'sku' | 'quantity'>
+type Target = Pick<ProductHit, 'variantId' | 'productName' | 'label' | 'sku' | 'quantity' | 'price'> & { mrp: number | null }
 
 const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0')
 const diffTone = (n: number) => (n > 0 ? 'text-success' : n < 0 ? 'text-critical' : 'text-ink/60')
@@ -67,7 +67,7 @@ export function VerifyPage() {
       {saved && <Banner tone="success">{saved}</Banner>}
 
       {hit && (
-        <Card title={`${hit.productName} · ${hit.label}`} subtitle={hit.sku}>
+        <Card title={`${hit.productName} · ${hit.label}`} subtitle={`${hit.sku} · ${mrpText(hit.mrp, hit.price)}`}>
           <form onSubmit={submit} className="space-y-3">
             <p>
               System quantity: <span className="font-semibold tabular-nums">{hit.quantity}</span>
@@ -161,7 +161,7 @@ export function VerifyPage() {
       <VerifyItemList
         shopId={shop.id}
         onPick={(it: VerifyItem) => {
-          pick({ variantId: it.variantId, productName: it.productName, label: it.label, sku: it.sku, quantity: it.quantity })
+          pick({ variantId: it.variantId, productName: it.productName, label: it.label, sku: it.sku, quantity: it.quantity, mrp: it.mrp, price: it.price })
           window.scrollTo({ top: 0, behavior: 'smooth' })
         }}
       />

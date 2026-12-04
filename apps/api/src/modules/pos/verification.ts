@@ -88,6 +88,9 @@ type ItemRow = {
   sku: string;
   barcode: string | null;
   label: string;
+  /** MRP in paise; null when not set (the list then shows the selling price). */
+  mrp: number | null;
+  price: number;
   productName: string;
   categoryName: string;
   quantity: number;
@@ -122,7 +125,7 @@ export async function listVerificationItems(input: z.infer<typeof verificationIt
       WHERE sm."locationId" = ${locationId} AND sm.reason = 'STOCK_VERIFICATION' AND sm."createdAt" >= ${since}
       ORDER BY sm."variantId", sm.id DESC
     ), items AS (
-      SELECT pv.id AS "variantId", pv.sku, pv.barcode, pv.label, pv."sortOrder", p.name AS "productName",
+      SELECT pv.id AS "variantId", pv.sku, pv.barcode, pv.label, pv.mrp, pv.price, pv."sortOrder", p.name AS "productName",
         p."categoryId", c."parentId" AS "categoryParentId", c.name AS "categoryName",
         COALESCE(il.quantity, 0) AS quantity, COALESCE(il."lowStockThreshold", 3) AS "lowStockThreshold",
         last.delta, last."createdAt" AS "verifiedAt", last."userName" AS "verifiedBy"
@@ -153,7 +156,7 @@ export async function listVerificationItems(input: z.infer<typeof verificationIt
 
   const [rows, sums] = await Promise.all([
     prisma.$queryRaw<ItemRow[]>`${base}
-      SELECT "variantId", sku, barcode, label, "productName", "categoryName", quantity, "lowStockThreshold",
+      SELECT "variantId", sku, barcode, label, mrp, price, "productName", "categoryName", quantity, "lowStockThreshold",
         delta, "verifiedAt", "verifiedBy", COUNT(*) OVER()::int AS total
       FROM items WHERE ${Prisma.join(where, " AND ")}
       ORDER BY ${orderBy[sort]}

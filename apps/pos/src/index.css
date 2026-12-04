@@ -39,4 +39,10 @@
     line-height: 1.35;
     color: #000;
   }
+  /* The day close slip prints larger than bills (about +40%) so it reads easily; still the 80 mm roll. */
+  .print-area.print-large {
+    padding: 3mm;
+    font-size: 15.5px;
+    line-height: 1.6;
+  }
 }

@@ -19,11 +19,15 @@ import {
   todayIst,
   type DayClose,
   type DayReport,
+  type PreviousClose,
   type Denominations,
   type TallySave,
 } from '../../lib/pos.ts'
 
 type Totals = DayReport['report']
+
+/** Totals printed bold and a little larger on the day close slip. */
+const KEY_ROWS = new Set(['Net sales', 'Net after refunds', 'Expected cash', 'Counted cash', 'Variance'])
 
 /** Net sales after returns and the number of sale bills; stacks on narrow screens. */
 function DaySummary({ totals }: { totals: Totals }) {
@@ -76,20 +80,20 @@ function ZReport({ data, totals }: { data: DayReport; totals: Totals }) {
     rows.push(['Counted cash', formatPaise(closed.countedCash)], ['Variance', signed(closed.countedCash - totals.expectedCash)])
   }
   return (
-    <article aria-label="Z report" className="print-area mx-auto w-[80mm] bg-surface p-4 font-mono text-xs shadow-sm">
+    <article aria-label="Z report" className="print-area print-large mx-auto w-[80mm] bg-surface p-4 font-mono text-[15.5px] leading-relaxed shadow-sm">
       <header className="text-center">
-        <p className="text-sm font-bold">{data.brand}</p>
+        <p className="text-[1.35em] font-bold">{data.brand}</p>
         <p className="font-semibold">{data.shop.name}</p>
-        <p className="mt-1 font-bold">
+        <p className="mt-1 text-[1.15em] font-bold">
           {closed?.finalizedAt ? 'Z REPORT (DAY CLOSED)' : closed?.saveCount ? 'X REPORT (TALLY SAVED)' : 'X REPORT (NOT CLOSED)'}
         </p>
         <p>Day {totals.day}</p>
         {closed?.finalizedAt && <p>Closed {formatIst(closed.finalizedAt)}</p>}
         {closed && (closed.saveCount > 0 ? <p>{savedText(closed)}</p> : <p>No tally saved</p>)}
       </header>
-      <dl className="mt-2 space-y-0.5 border-t border-dashed border-ink/60 pt-2">
+      <dl className="mt-2 space-y-1 border-t border-dashed border-ink/60 pt-2">
         {rows.map(([label, value]) => (
-          <div key={label} className="flex justify-between gap-2">
+          <div key={label} className={`flex justify-between gap-2${KEY_ROWS.has(label) ? ' text-[1.1em] font-bold' : ''}`}>
             <dt className="whitespace-pre">{label}</dt>
             <dd className="tabular-nums">{value}</dd>
           </div>
@@ -98,8 +102,8 @@ function ZReport({ data, totals }: { data: DayReport; totals: Totals }) {
       {data.opened && <p className="mt-1">Float {floatSourceText(data.opened)}</p>}
       {data.cashEntries.length > 0 && (
         <section aria-label="Cash drawer entries" className="mt-2 border-t border-dashed border-ink/60 pt-2">
-          <p className="font-bold">CASH IN / OUT</p>
-          <ul className="space-y-0.5">
+          <p className="text-[1.1em] font-bold">CASH IN / OUT</p>
+          <ul className="space-y-1">
             {data.cashEntries.map((e) => (
               <li key={e.id} className={e.voidedAt ? 'line-through opacity-60' : undefined}>
                 <div className="flex justify-between gap-2">
@@ -108,7 +112,7 @@ function ZReport({ data, totals }: { data: DayReport; totals: Totals }) {
                   </span>
                   <span className="tabular-nums">{e.type === 'PAY_IN' ? '+' : '−'}{formatPaise(e.amount)}</span>
                 </div>
-                <div className="text-[10px]">
+                <div className="text-[0.85em]">
                   {e.createdByName}
                   {e.approverName && `, approved by ${e.approverName}`}
                   {e.note && ` · ${e.note}`}
@@ -120,7 +124,7 @@ function ZReport({ data, totals }: { data: DayReport; totals: Totals }) {
         </section>
       )}
       {closed?.denominations && (
-        <dl className="mt-2 space-y-0.5 border-t border-dashed border-ink/60 pt-2">
+        <dl className="mt-2 space-y-1 border-t border-dashed border-ink/60 pt-2">
           {NOTE_VALUES.filter((n) => closed.denominations![n] > 0).map((n) => (
             <div key={n} className="flex justify-between gap-2">
               <dt>
@@ -286,6 +290,48 @@ function TallyHistory({ saves }: { saves: TallySave[] }) {
   )
 }
 
+/** The previous day's counted close, read-only, so today's staff can compare with the drawer they start from. */
+function LastDayCount({ close }: { close: PreviousClose }) {
+  const d = close.denominations
+  return (
+    <div className="space-y-2 text-sm">
+      <p>
+        <span className="text-ink/70">Counted cash on {close.day}: </span>
+        <span className="text-lg font-semibold tabular-nums">{formatPaise(close.countedCash)}</span>
+      </p>
+      <p className="text-ink/70">
+        Expected {formatPaise(close.expectedCash)}
+        {close.variance != null && `, variance ${signed(close.variance)}`}. Carried as the next float: {formatPaise(close.countedCash)}.
+      </p>
+      {d && (
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-0.5 sm:grid-cols-3">
+          {NOTE_VALUES.filter((n) => d[n] > 0).map((n) => (
+            <div key={n} className="flex justify-between gap-2">
+              <dt>
+                ₹{n} × {d[n]}
+              </dt>
+              <dd className="tabular-nums">{formatPaise(Number(n) * 100 * d[n])}</dd>
+            </div>
+          ))}
+          {d.coins > 0 && (
+            <div className="flex justify-between gap-2">
+              <dt>Coins</dt>
+              <dd className="tabular-nums">{formatPaise(d.coins)}</dd>
+            </div>
+          )}
+        </dl>
+      )}
+      <p className="text-ink/70">
+        {close.lastSavedByName && close.lastSavedAt
+          ? `Counted by ${close.lastSavedByName} at ${formatIst(close.lastSavedAt)}`
+          : 'Count saved'}
+        {close.finalizedAt && `; day closed ${formatIst(close.finalizedAt)}`}.
+      </p>
+      {close.note && <p>Note: {close.note}</p>}
+    </div>
+  )
+}
+
 /** A past day: closed automatically after midnight and read-only. */
 function ClosedDay({ data }: { data: DayReport }) {
   const closed = data.closed
@@ -365,6 +411,11 @@ export function DayClosePage() {
                   opened={data.opened}
                   onSaved={onSaved}
                 />
+              </Card>
+            )}
+            {data.previousClose && (
+              <Card title="Last day's count">
+                <LastDayCount close={data.previousClose} />
               </Card>
             )}
             <DaySummary totals={data.report} />

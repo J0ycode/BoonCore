@@ -121,7 +121,7 @@ describe("pos stock verification item list", () => {
     const res = await agents.cashier.get(url()).expect(200);
     expect(res.body.total).toBe(2);
     expect(res.body.items.map((i: { sku: string }) => i.sku)).toEqual(["pos-verify-a", "pos-verify-b"]);
-    expect(res.body.items[0]).toMatchObject({ variantId, quantity: 9, delta: 0, verifiedBy: "Verify Cashier" });
+    expect(res.body.items[0]).toMatchObject({ variantId, quantity: 9, delta: 0, verifiedBy: "Verify Cashier", mrp: 30_000, price: 30_000 });
     expect(res.body.items[1]).toMatchObject({ verifiedAt: null, delta: null });
     expect(res.body.summary.verified).toBeGreaterThanOrEqual(1);
   });

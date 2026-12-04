@@ -4,6 +4,13 @@ What changed in each release, in plain words. Shown on the ops Releases page.
 deploy/push.sh refuses to deploy a version that has no section here.
 Each section starts with "## V<version> — <date>" and holds "### New", "### Improved" or "### Fixed" groups of "- " bullets.
 
+## V1.16 — 2026-12-04
+
+### Improved
+- The Day close page now shows a "Last day's count" card: the cash counted at the last close before this day, the notes and coins, who counted it and when.
+- The printed day close slip uses bigger, easier-to-read text with more space between lines, and the main totals are bold. It still fits the 80 mm receipt roll. Sale bills are unchanged.
+- Stock verification now shows each item's MRP in the list and on the count form (the selling price when no MRP is set).
+
 ## V1.15 — 2026-12-03
 
 ### Improved

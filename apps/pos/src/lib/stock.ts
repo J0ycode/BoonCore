@@ -1,4 +1,5 @@
 import { request } from './api.ts'
+import { formatPaise } from './format.ts'
 
 /** The POS Stock page and shop notifications: /api/admin/pos/stock, always scoped to one shop. */
 
@@ -188,6 +189,10 @@ export type VerifyItem = {
   sku: string
   barcode: string | null
   label: string
+  /** MRP in paise; null when not set. */
+  mrp: number | null
+  /** Selling price in paise. */
+  price: number
   productName: string
   categoryName: string
   quantity: number
@@ -200,6 +205,9 @@ export type VerifyItemsPage = Paged<VerifyItem> & {
   since: string
   summary: { total: number; verified: number; unverified: number; difference: number }
 }
+
+/** "MRP ₹x", or the selling price when the size has no MRP. */
+export const mrpText = (mrp: number | null, price: number) => (mrp != null ? `MRP ${formatPaise(mrp)}` : `Price ${formatPaise(price)}`)
 
 export const verifyItemsKey = (locationId: number) => ['pos', 'stock-verification-items', locationId] as const
 export function fetchVerifyItems(locationId: number, f: VerifyFilters) {

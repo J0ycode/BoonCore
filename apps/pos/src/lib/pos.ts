@@ -191,6 +191,20 @@ export type DayReport = {
   closed: DayClose | null
   /** Every tally save of the day, newest first. */
   tallySaves: TallySave[]
+  /** The last counted close of the most recent earlier day of this shop; null when there is none. */
+  previousClose: PreviousClose | null
+}
+
+export type PreviousClose = {
+  day: string
+  countedCash: number
+  expectedCash: number
+  variance: number | null
+  denominations: Denominations | null
+  note: string | null
+  lastSavedByName: string | null
+  lastSavedAt: string | null
+  finalizedAt: string | null
 }
 
 export type SaleResult = { orderNo: string; total: number; roundOff: number; changeGiven: number; approverName: string | null }

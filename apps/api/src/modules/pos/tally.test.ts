@@ -173,6 +173,19 @@ describe("pos day tally", () => {
     expect(await row(shift(-3))).toBeNull();
   });
 
+  it("shows the last counted close of an earlier day as previousClose, skipping days without a count", async () => {
+    const report = await agent.get("/api/admin/pos/day").query({ locationId: shopId, day: today }).expect(200);
+    expect(report.body.previousClose).toMatchObject({
+      day: shift(-1),
+      countedCash: 40_000,
+      denominations: denominations(0),
+      note: "evening count",
+      lastSavedByName: "test",
+    });
+    const older = await agent.get("/api/admin/pos/day").query({ locationId: shopId, day: shift(-2) }).expect(200);
+    expect(older.body.previousClose).toBeNull();
+  });
+
   it("finalizing again changes nothing", async () => {
     const before = await row(shift(-1));
     await moveSaleTo(await sell(), shift(-1));

@@ -5,6 +5,7 @@ import { fieldClass } from '../../lib/forms.ts'
 import {
   fetchStockCategories,
   fetchVerifyItems,
+  mrpText,
   sinceQuickPicks,
   verifyItemsKey,
   type VerifyFilters,
@@ -144,7 +145,7 @@ export function VerifyItemList({ shopId, onPick }: { shopId: number; onPick: (it
                     {it.productName} <span className="text-ink/60">· {it.label}</span>
                   </span>
                   <span className="block text-xs text-ink/60">
-                    {[it.sku, `System ${it.quantity}`, it.verifiedAt && `${whenOf(it.verifiedAt)}`, it.verifiedBy].filter(Boolean).join(' · ')}
+                    {[it.sku, mrpText(it.mrp, it.price), `System ${it.quantity}`, it.verifiedAt && `${whenOf(it.verifiedAt)}`, it.verifiedBy].filter(Boolean).join(' · ')}
                   </span>
                 </span>
                 {it.verifiedAt ? (
