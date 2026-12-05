@@ -93,6 +93,8 @@ export function assertPaymentConfig() {
   commerce();
   const cf = cashfreeConfig();
   if (!isProduction) return;
+  // The test site runs without live payment keys; checkout answers 503 there until sandbox keys are added.
+  if (isStaging()) return;
   const problem = paymentConfigProblem();
   if (problem) throw new Error(problem);
   if (cf?.env !== "production") console.warn("Cashfree SANDBOX mode: payments are test only");
