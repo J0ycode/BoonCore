@@ -16,6 +16,7 @@ import {
   type ShopSettings,
 } from '../../lib/settings.ts'
 import { errorMessage, fieldClass } from '../inventory/shared.tsx'
+import { LaunchCard } from './LaunchForm.tsx'
 
 export function SettingsPage() {
   const settings = useQuery({ queryKey: settingsQueryKey, queryFn: fetchSettings })
@@ -23,6 +24,9 @@ export function SettingsPage() {
 
   return (
     <Page title="Settings" narrow>
+      <Card title="Website launch">
+        <LaunchCard />
+      </Card>
       <Card title="Store">
         {settings.isPending ? (
           <LoadingState />

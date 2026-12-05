@@ -1,3 +1,5 @@
+import { launchDayShort, useLaunch } from '../lib/launch.ts'
+
 type BadgeInput = {
   inStock: boolean
   lowStock?: boolean
@@ -23,7 +25,9 @@ export function productBadges(p: BadgeInput): Badge[] {
 }
 
 export function ProductBadges({ product, max, className = '' }: { product: BadgeInput; max?: number; className?: string }) {
-  const badges = productBadges(product).slice(0, max)
+  const { open, launchAt } = useLaunch()
+  const launching: Badge[] = open ? [] : [{ key: 'launch', label: `Launching ${launchDayShort(launchAt)}`, className: `${pill} bg-sky-700 text-white` }]
+  const badges = [...launching, ...productBadges(product)].slice(0, max)
   if (badges.length === 0) return null
   return (
     <ul aria-label="Product highlights" className={`flex flex-wrap gap-1.5 ${className}`}>

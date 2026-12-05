@@ -27,6 +27,7 @@ import { refundsRouter } from "./modules/refunds/routes.js";
 import { authRouter } from "./modules/auth/routes.js";
 import { catalogRouter } from "./modules/catalog/routes.js";
 import { publicSettingsRouter } from "./modules/credentials/routes.js";
+import { adminLaunchRouter, publicLaunchRouter, visitRouter } from "./modules/launch/routes.js";
 import { adminCmsRouter, cmsRouter } from "./modules/cms/routes.js";
 import { adminCouponsRouter } from "./modules/coupons/routes.js";
 import { adminMarketingRouter } from "./modules/marketing/routes.js";
@@ -123,6 +124,8 @@ export function createApp() {
   // Home-screen widgets: their own key (header or ?key=), never a staff session.
   app.use("/api/widget", widgetRouter);
   app.use("/api/settings", publicSettingsRouter);
+  app.use("/api/launch", publicLaunchRouter);
+  app.use("/api/visit", visitRouter);
   app.use("/api/stores", storesRouter);
   app.use("/api", catalogRouter);
   app.use("/api/auth/whatsapp", whatsappAuthRouter);
@@ -150,6 +153,7 @@ export function createApp() {
   app.use("/api/admin/marketing", requireStaff, requireRole(...access.full), adminMarketingRouter);
   app.use("/api/cms", cmsRouter);
   app.use("/api/admin/dashboard", requireStaff, requireRole(...access.full), adminDashboardRouter);
+  app.use("/api/admin/launch", requireStaff, requireRole(...access.full), adminLaunchRouter);
   app.use("/api/admin/ops", requireStaff, requireRole(...access.full), opsRouter);
   app.use("/api/admin/activity", requireStaff, requireRole(...access.full), activityRouter);
   // Daily email, backups and uptime: owner and developer.

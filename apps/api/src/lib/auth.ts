@@ -10,6 +10,8 @@ declare global {
   namespace Express {
     interface Request {
       customerId?: number;
+      /** Set when the customer signed in with phone + name only (no code): the id of that unverified session. */
+      phoneLoginSession?: PhoneLogin;
       staff?: { id: number; name: string; username: string; role: StaffRole; canSendOtp: boolean; shops?: number[] };
       /** Staging only: the signed-in user is a tester (req.staff.role is then the role it acts as, if one was chosen). */
       tester?: { realRole: StaffRole; actingAs: ActingRole | null };
@@ -41,14 +43,18 @@ const cookieOptions = (kind: Kind): CookieOptions => ({
 /** `act`: staging testers only, the role (and shops) chosen with the role switch. */
 export type ActingClaim = { role: ActingRole; shops?: number[] };
 
-export function setSession(res: Response, kind: Kind, subjectId: number, version = 0, testRole?: TestRole, act?: ActingClaim) {
+/** An unverified phone + name sign-in: random session id and the name typed at sign-in. */
+export type PhoneLogin = { sid: string; name: string };
+
+/** `pl`: customer sessions from the unverified phone + name sign-in carry a random session id (limited access). */
+export function setSession(res: Response, kind: Kind, subjectId: number, version = 0, testRole?: TestRole, act?: ActingClaim, pl?: PhoneLogin) {
   // Inside a test-mode request ids are sandbox ids, which can belong to someone else on the live database: no session
   // may ever be issued from one.
   if (isTestMode()) throw new HttpError(403, "Test mode: sign-in sessions cannot be changed. Sign out and back in.");
   // The staging site lets only staff testers sign in; customer sign-in would send real OTPs.
   if (isStaging() && kind === "customer") throw new HttpError(403, "Test site: tester accounts only");
   const s = sessions[kind];
-  const token = jwt.sign({ ver: version, ...(testRole && { as: testRole }), ...(act && { act }) }, s.secret(), {
+  const token = jwt.sign({ ver: version, ...(testRole && { as: testRole }), ...(act && { act }), ...(pl && { pl: pl.sid, pn: pl.name }) }, s.secret(), {
     algorithm: "HS256",
     subject: String(subjectId),
     audience: s.audience,
@@ -67,7 +73,10 @@ export function clearSession(res: Response, kind: Kind) {
 }
 
 /** Returns the subject id and token version of a valid session cookie, or null. */
-function readSession(cookies: Record<string, string> | undefined, kind: Kind): { id: number; ver: number; exp?: number; as?: TestRole; act?: ActingClaim } | null {
+function readSession(
+  cookies: Record<string, string> | undefined,
+  kind: Kind,
+): { id: number; ver: number; exp?: number; as?: TestRole; act?: ActingClaim; pl?: PhoneLogin } | null {
   const s = sessions[kind];
   const token = cookies?.[s.cookie];
   if (!token) return null;
@@ -78,7 +87,9 @@ function readSession(cookies: Record<string, string> | undefined, kind: Kind): {
     const ver = typeof payload.ver === "number" ? payload.ver : 0;
     const exp = typeof payload.exp === "number" ? payload.exp : undefined;
     const as = isTestRole(payload.as) ? payload.as : undefined;
-    return Number.isInteger(id) && id > 0 ? { id, ver, exp, as, act: parseAct(payload.act) } : null;
+    const pl =
+      typeof payload.pl === "string" && /^[\w-]{16,64}$/.test(payload.pl) ? { sid: payload.pl, name: typeof payload.pn === "string" ? payload.pn : "" } : undefined;
+    return Number.isInteger(id) && id > 0 ? { id, ver, exp, as, act: parseAct(payload.act), pl } : null;
   } catch {
     return null;
   }
@@ -106,6 +117,7 @@ export async function optionalCustomerId(req: Request, res: Response): Promise<n
     return null;
   }
   res.locals.customerId = found.id;
+  res.locals.phoneLoginSession = session.pl;
   return found.id;
 }
 
@@ -113,6 +125,7 @@ export const requireCustomer: RequestHandler = async (req, res, next) => {
   const id = await optionalCustomerId(req, res);
   if (!id) throw new HttpError(401, "Please log in");
   req.customerId = id;
+  req.phoneLoginSession = res.locals.phoneLoginSession;
   next();
 };
 

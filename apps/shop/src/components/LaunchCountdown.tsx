@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { LAUNCH_WHATSAPP_TEXT, timeToLaunch } from '../lib/launch.ts'
+import { useState } from 'react'
+import { LAUNCH_WHATSAPP_TEXT, launchDay, timeToLaunch, useLaunch } from '../lib/launch.ts'
 import { usePublicSettings } from '../lib/settings.ts'
 import { WhatsAppIcon } from './Icons.tsx'
 
@@ -8,19 +8,12 @@ import { WhatsAppIcon } from './Icons.tsx'
  * the page is open it keeps its size and says ordering is open, so nothing below moves.
  */
 export function LaunchCountdown() {
-  const [now, setNow] = useState(Date.now)
-  const [shown] = useState(() => timeToLaunch(Date.now()) !== null)
+  const { launchAt, open, now } = useLaunch()
+  const [shownOnLoad] = useState(() => timeToLaunch(Date.now()) !== null)
   const { whatsappNumber } = usePublicSettings()
-  const left = timeToLaunch(now)
-  const launched = left === null
+  const left = open ? null : timeToLaunch(now, launchAt)
 
-  useEffect(() => {
-    if (!shown || launched) return
-    const t = setInterval(() => setNow(Date.now()), 10_000)
-    return () => clearInterval(t)
-  }, [shown, launched])
-
-  if (!shown) return null
+  if (!shownOnLoad && open) return null
   const units = left
     ? [
         { unit: 'd', value: left.days, label: left.days === 1 ? 'day' : 'days' },
@@ -33,8 +26,8 @@ export function LaunchCountdown() {
     <section aria-labelledby="launch-heading" className="bg-sky-50">
       <div className="container-page flex flex-col items-start gap-5 py-8 md:flex-row md:items-center md:justify-between">
         <div>
-          <h2 id="launch-heading" className="type-h2">{left ? 'Ordering opens 10 December' : 'Ordering is now open'}</h2>
-          <p className="sr-only">Online ordering opens at midnight India time on 10 December 2026.</p>
+          <h2 id="launch-heading" className="type-h2">{left ? `Ordering opens ${launchDay(launchAt)}` : 'Ordering is now open'}</h2>
+          {left && <p className="sr-only">Online ordering opens at midnight India time on {launchDay(launchAt)}.</p>}
           <div aria-hidden className="mt-3 flex min-h-16 gap-3">
             {units.map((u) => (
               <div key={u.unit} className="grid w-20 place-items-center rounded-2xl bg-white py-2 shadow-sm">

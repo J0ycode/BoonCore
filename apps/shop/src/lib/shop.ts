@@ -17,6 +17,12 @@ export const useMe = () =>
     retry: false,
   })
 
+/** Phone + name sign-in (no code). The session it creates is limited; see Customer.limited. */
+export async function phoneLogin(qc: QueryClient, name: string, phone: string) {
+  const { customer } = await request<{ customer: Customer }>('POST', '/auth/phone-login', { name, phone })
+  return afterLogin(qc, customer)
+}
+
 export const requestOtp = (name: string, phone: string) =>
   request<{ ok: true; cooldownSeconds: number }>('POST', '/auth/request-otp', { name, phone })
 

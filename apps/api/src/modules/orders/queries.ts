@@ -1,12 +1,14 @@
 import { prisma } from "../../lib/prisma.js";
 import { HttpError } from "../../middleware/error.js";
+import { maskAddress } from "../auth/phoneLogin.js";
 import { refundStateFor } from "../refunds/service.js";
 
 const timeline = (events: { status: string; createdAt: Date }[]) => events.map((e) => ({ status: e.status, at: e.createdAt }));
 const eventsSelect = { select: { status: true, createdAt: true }, orderBy: { id: "asc" } } as const;
 const shipmentSelect = { select: { courier: true, trackingNo: true, trackingUrl: true, shippedAt: true } } as const;
 
-export async function listMyOrders(customerId: number, page: number, limit: number) {
+/** `session`: a phone + name sign-in sees only number, date, status and total, except for orders it placed itself. */
+export async function listMyOrders(customerId: number, page: number, limit: number, session?: string) {
   const where = { customerId };
   const [total, rows] = await prisma.$transaction([
     prisma.order.count({ where }),
@@ -20,23 +22,24 @@ export async function listMyOrders(customerId: number, page: number, limit: numb
         status: true,
         total: true,
         createdAt: true,
+        loginSessionId: true,
         items: { select: { productName: true, qty: true }, orderBy: { id: "asc" } },
       },
     }),
   ]);
   return {
-    items: rows.map(({ items, ...o }) => ({
-      ...o,
-      itemCount: items.reduce((n, i) => n + i.qty, 0),
-      firstItemName: items[0]?.productName ?? null,
-    })),
+    items: rows.map(({ items, loginSessionId, ...o }) =>
+      session && loginSessionId !== session
+        ? { ...o, itemCount: null, firstItemName: null, detailsHidden: true }
+        : { ...o, itemCount: items.reduce((n, i) => n + i.qty, 0), firstItemName: items[0]?.productName ?? null },
+    ),
     total,
     page,
     pageCount: Math.max(1, Math.ceil(total / limit)),
   };
 }
 
-export async function getMyOrder(customerId: number, orderNo: string) {
+export async function getMyOrder(customerId: number, orderNo: string, session?: string) {
   const order = await prisma.order.findFirst({
     where: { orderNo, customerId },
     select: {
@@ -58,6 +61,7 @@ export async function getMyOrder(customerId: number, orderNo: string) {
       reservedUntil: true,
       paidAt: true,
       createdAt: true,
+      loginSessionId: true,
       shipName: true,
       shipPhone: true,
       shipLine1: true,
@@ -84,14 +88,17 @@ export async function getMyOrder(customerId: number, orderNo: string) {
     },
   });
   if (!order) throw new HttpError(404, "Order not found");
-  const { id, shipName, shipPhone, shipLine1, shipLine2, shipLandmark, shipCity, shipState, shipPincode, items, events, ...rest } =
+  if (session && order.loginSessionId !== session) {
+    throw new HttpError(403, "Order details are hidden for this sign-in. Your order list shows its status and total.");
+  }
+  const { id, loginSessionId: _sid, shipName, shipPhone, shipLine1, shipLine2, shipLandmark, shipCity, shipState, shipPincode, items, events, ...rest } =
     order;
   return {
     ...rest,
     // Pay now: a pending order whose stock hold (and Cashfree order) has not run out yet.
     canPay: order.status === "PENDING_PAYMENT" && !!order.reservedUntil && order.reservedUntil.getTime() > Date.now(),
     refund: await refundStateFor(id),
-    shippingAddress: {
+    shippingAddress: (session ? maskAddress : <T>(a: T) => a)({
       name: shipName,
       phone: shipPhone,
       line1: shipLine1,
@@ -100,7 +107,7 @@ export async function getMyOrder(customerId: number, orderNo: string) {
       city: shipCity,
       state: shipState,
       pincode: shipPincode,
-    },
+    }),
     items: items.map(({ variant, ...i }) => ({
       ...i,
       lineTotal: i.price * i.qty,
