@@ -14,6 +14,8 @@ Each section starts with "## V<version> — <date>" and holds "### New", "### Im
 ### Improved
 - Customers log in with just their name and mobile number. WhatsApp codes and OTPs are switched off for now.
 - To protect accounts, someone who logs in this way sees saved addresses partly hidden, only a summary of older orders, no Boon Credits, and must enter a new delivery address. Every such login is recorded in the activity log.
+- The website category menu now spreads across the full width, and the launch countdown is centred.
+- POS on phones: the search bar and till status bar are more compact, long item names stop at two lines, amounts never break across lines, and the Pay bar is slimmer in landscape.
 
 ## V1.19 — 2026-12-05
 
