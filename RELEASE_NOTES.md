@@ -4,6 +4,17 @@ What changed in each release, in plain words. Shown on the ops Releases page.
 deploy/push.sh refuses to deploy a version that has no section here.
 Each section starts with "## V<version> — <date>" and holds "### New", "### Improved" or "### Fixed" groups of "- " bullets.
 
+## V1.20 — 2026-12-05
+
+### New
+- The website opens for orders at midnight on 15 December (India time). Until then every product shows "Launching 15 Dec" and the cart and checkout stay closed.
+- Admin → Settings has a "Website launch" card to change the launch time or open ordering straight away.
+- The admin home page shows how many people are on the website right now and how many have visited since launch.
+
+### Improved
+- Customers log in with just their name and mobile number. WhatsApp codes and OTPs are switched off for now.
+- To protect accounts, someone who logs in this way sees saved addresses partly hidden, only a summary of older orders, no Boon Credits, and must enter a new delivery address. Every such login is recorded in the activity log.
+
 ## V1.19 — 2026-12-05
 
 ### Improved
