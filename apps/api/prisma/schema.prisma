@@ -308,6 +308,8 @@ model Address {
   id         Int      @id @default(autoincrement())
   customerId Int
   customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  /// Set when added in an unverified phone + name sign-in: only that session may ship to it (unmasked).
+  loginSessionId String?
   name       String
   phone      String
   line1      String

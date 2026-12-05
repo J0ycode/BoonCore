@@ -197,6 +197,8 @@ export type Wishlist = { items: WishlistItem[] }
 
 export type Address = {
   id: number
+  /** Phone + name sign-in: an address it did not add, shown masked; checkout cannot use it. */
+  masked?: boolean
   name: string
   phone: string
   line1: string

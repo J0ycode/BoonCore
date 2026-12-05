@@ -74,7 +74,8 @@ function Checkout({ me }: { me: Customer }) {
   const [useBoonCredits, setUseBoonCredits] = useState(false)
   const [giftNote, setGiftNote] = useState('')
 
-  const addresses = list.data ?? []
+  // Masked addresses (phone + name sign-in) belong to the account owner and cannot be shipped to.
+  const addresses = (list.data ?? []).filter((a) => !a.masked)
   const addressId =
     addresses.find((a) => a.id === pickedId)?.id ?? addresses.find((a) => a.isDefault)?.id ?? addresses[0]?.id ?? null
   // The quote is priced from the server cart, so refetch whenever its contents change.

@@ -106,8 +106,12 @@ function parseAct(raw: unknown): ActingClaim | undefined {
 /** The user id in a valid staff session cookie (for a TEST login: its real, live account), or null. */
 export const readStaffSubject = (cookies: Record<string, string> | undefined) => readSession(cookies, "staff")?.id ?? null;
 
-/** The signed-in customer's id, or null for a guest (clears a stale or revoked cookie). Never throws for a missing session. */
-export async function optionalCustomerId(req: Request, res: Response): Promise<number | null> {
+/**
+ * The signed-in customer's id, or null for a guest (clears a stale or revoked cookie). Never throws for a missing session.
+ * Deny by default: an unverified phone + name session counts as signed out (cookie kept) unless the caller passes
+ * `allowPhoneLogin`, so it can never link a Google, email or verified phone to the account it claimed.
+ */
+export async function optionalCustomerId(req: Request, res: Response, allowPhoneLogin = false): Promise<number | null> {
   const session = readSession(req.cookies, "customer");
   const found =
     session && (await prisma.customer.findUnique({ where: { id: session.id }, select: { id: true, tokenVersion: true } }));
@@ -116,18 +120,33 @@ export async function optionalCustomerId(req: Request, res: Response): Promise<n
     if (session) clearSession(res, "customer");
     return null;
   }
+  if (session.pl && !allowPhoneLogin) return null;
   res.locals.customerId = found.id;
   res.locals.phoneLoginSession = session.pl;
   return found.id;
 }
 
-export const requireCustomer: RequestHandler = async (req, res, next) => {
-  const id = await optionalCustomerId(req, res);
-  if (!id) throw new HttpError(401, "Please log in");
-  req.customerId = id;
-  req.phoneLoginSession = res.locals.phoneLoginSession;
-  next();
-};
+/** True when the request carries a valid-looking phone + name session cookie (signature checked, not the DB). */
+export const hasPhoneLoginCookie = (req: Request) => Boolean(readSession(req.cookies, "customer")?.pl);
+
+const customerGuard =
+  (allowPhoneLogin: boolean): RequestHandler =>
+  async (req, res, next) => {
+    const id = await optionalCustomerId(req, res, allowPhoneLogin);
+    if (!id) {
+      if (hasPhoneLoginCookie(req)) throw new HttpError(403, "Not available when signed in with phone and name");
+      throw new HttpError(401, "Please log in");
+    }
+    req.customerId = id;
+    req.phoneLoginSession = res.locals.phoneLoginSession;
+    next();
+  };
+
+/** A fully signed-in customer. Phone + name sessions get 403; allowlisted routes use requirePhoneOrCustomer. */
+export const requireCustomer = customerGuard(false);
+
+/** Allowlist only: routes that limit what a phone + name session sees (cart, addresses, checkout, own orders). */
+export const requirePhoneOrCustomer = customerGuard(true);
 
 const LAST_SEEN_INTERVAL_MS = 5 * 60_000;
 

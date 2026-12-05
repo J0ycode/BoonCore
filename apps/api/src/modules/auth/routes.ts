@@ -67,7 +67,7 @@ authRouter.post("/verify-otp", requireOtpLogin, limitByIp(verifyIpLimiter), asyn
 // Guests get 200 with customer null (not 401): every shop page asks this on load, and a 401 for normal
 // logged-out visitors shows up as a console error to browsers and audits.
 authRouter.get("/me", async (req, res) => {
-  const id = await optionalCustomerId(req, res);
+  const id = await optionalCustomerId(req, res, true);
   const found = id ? await prisma.customer.findUnique({ where: { id }, select: customerSelect }) : null;
   const pl = res.locals.phoneLoginSession;
   const customer = found && pl ? phoneSessionCustomer(found, pl) : found;
@@ -75,7 +75,6 @@ authRouter.get("/me", async (req, res) => {
 });
 
 authRouter.patch("/me", requireCustomer, async (req, res) => {
-  if (req.phoneLoginSession) throw new HttpError(403, "Profile changes are not available in this sign-in");
   const data = updateMeBody.parse(req.body);
   const current = await prisma.customer.findUniqueOrThrow({ where: { id: req.customerId }, select: { email: true } });
   // A typed-in address is unproven: changing it drops the verification, so it can never be used to link accounts.
@@ -89,9 +88,10 @@ authRouter.patch("/me", requireCustomer, async (req, res) => {
 });
 
 authRouter.post("/logout", async (req, res) => {
-  const id = await optionalCustomerId(req, res);
-  // Bumping tokenVersion revokes this token even if a copy of it outlives the cookie.
-  if (id) await prisma.customer.update({ where: { id }, data: { tokenVersion: { increment: 1 } } });
+  const id = await optionalCustomerId(req, res, true);
+  // Bumping tokenVersion revokes this token even if a copy of it outlives the cookie. A phone + name session ends only
+  // itself: bumping would sign the account's real owner out everywhere.
+  if (id && !res.locals.phoneLoginSession) await prisma.customer.update({ where: { id }, data: { tokenVersion: { increment: 1 } } });
   clearSession(res, "customer");
   res.status(204).end();
 });

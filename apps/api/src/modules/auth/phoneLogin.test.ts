@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Request, Response } from "express";
 import { createApp } from "../../app.js";
+import { optionalCustomerId } from "../../lib/auth.js";
 import { DEFAULT_LAUNCH_AT, isOpen, LAUNCH_AT_KEY, LAUNCH_OPEN_NOW_KEY, resetLaunchCache } from "../../lib/launch.js";
 import { prisma } from "../../lib/prisma.js";
 import { flushActivity } from "../activity/log.js";
@@ -107,6 +109,65 @@ describe("phone + name sign-in", () => {
     await order(owner.id, "BB-2099-969002", sid);
     const mine = await agent.get("/api/orders/BB-2099-969002").expect(200);
     expect(mine.body.order.shippingAddress).toMatchObject({ line1: "•••• (hidden)", city: "Kochi" });
+  });
+
+  it("never counts as signed in for account linking (Google, email code, OTP, WhatsApp)", async () => {
+    const owner = await prisma.customer.create({ data: { name: "Asha Menon", phone: phone(10) } });
+    const { agent } = await signIn(10, "Asha");
+    const cookie = agent.jar.getCookie("bb_session", { path: "/api", domain: "127.0.0.1", secure: false, script: false });
+    const req = { cookies: { bb_session: String(cookie?.value) } } as unknown as Request;
+    const res = { locals: {}, clearCookie: vi.fn() } as unknown as Response;
+    // The linking routes call optionalCustomerId(req, res) without opting in: they must see a guest.
+    expect(await optionalCustomerId(req, res)).toBeNull();
+    expect(res.clearCookie).not.toHaveBeenCalled();
+    expect(await optionalCustomerId(req, res, true)).toBe(owner.id);
+  });
+
+  it("is denied by default outside the allowlist, and logout ends only this session", async () => {
+    const owner = await prisma.customer.create({ data: { name: "Asha Menon", phone: phone(11) } });
+    const { agent } = await signIn(11, "Asha");
+    await agent.patch("/api/auth/me").send({ name: "X" }).expect(403);
+    await agent.post("/api/products/any-product/reviews").send({ rating: 5, body: "Nice" }).expect(403);
+    await agent.get("/api/credits").expect(403);
+    await agent.get("/api/cart").expect(200);
+    await agent.get("/api/auth/me").expect(200);
+    await agent.post("/api/auth/logout").expect(204);
+    expect((await prisma.customer.findUniqueOrThrow({ where: { id: owner.id } })).tokenVersion).toBe(owner.tokenVersion);
+  });
+
+  it("allows payment status and retry only for orders placed in this session", async () => {
+    const owner = await prisma.customer.create({ data: { name: "Asha Menon", phone: phone(12) } });
+    await order(owner.id, "BB-2099-969012");
+    const { agent } = await signIn(12, "Asha");
+    await agent.get("/api/orders/BB-2099-969012/payment-status").expect(403);
+    await agent.post("/api/orders/BB-2099-969012/retry-payment").expect(403);
+    const cookie = agent.jar.getCookie("bb_session", { path: "/api", domain: "127.0.0.1", secure: false, script: false });
+    const sid = JSON.parse(Buffer.from(String(cookie?.value).split(".")[1], "base64url").toString()).pl as string;
+    await order(owner.id, "BB-2099-969013", sid);
+    const own = await agent.get("/api/orders/BB-2099-969013/payment-status");
+    expect(own.status).toBe(200);
+  });
+
+  it("ships only to an address added in this session, never the owner's saved one", async () => {
+    const owner = await prisma.customer.create({ data: { name: "Asha Menon", phone: phone(13) } });
+    const saved = await prisma.address.create({
+      data: { customerId: owner.id, name: "Asha Menon", phone: "+919876543210", line1: "12 Rose Villa", city: "Kochi", state: "Kerala", pincode: "682001", isDefault: true },
+    });
+    const { agent } = await signIn(13, "Asha");
+    const quote = await agent.post("/api/checkout/quote").send({ addressId: saved.id });
+    expect(quote.status).toBe(403);
+    await agent.post("/api/checkout").send({ addressId: saved.id }).expect(403);
+    const added = await agent
+      .post("/api/addresses")
+      .send({ name: "Asha", phone: "9876500000", line1: "Flat 4", city: "Kochi", state: "Kerala", pincode: "682002", isDefault: true })
+      .expect(201);
+    const list = (await agent.get("/api/addresses").expect(200)).body.addresses as { id: number; line1: string; masked?: boolean }[];
+    expect(list.find((a) => a.id === added.body.address.id)).toMatchObject({ line1: "Flat 4" });
+    expect(list.find((a) => a.id === saved.id)).toMatchObject({ masked: true });
+    // The owner's default is untouched, and the session address passes the address check (an empty cart fails later).
+    expect((await prisma.address.findUniqueOrThrow({ where: { id: saved.id } })).isDefault).toBe(true);
+    const ok = await agent.post("/api/checkout/quote").send({ addressId: added.body.address.id });
+    expect(ok.status).not.toBe(403);
   });
 
   it("matches names loosely", () => {
