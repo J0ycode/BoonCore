@@ -25,13 +25,14 @@ export const listAddresses = (customerId: number) =>
     select: addressSelect,
   });
 
-export function createAddress(customerId: number, data: z.infer<typeof addressBody>) {
+/** `session`: a phone + name sign-in. Its address is tagged with the session and never changes the account's default. */
+export function createAddress(customerId: number, data: z.infer<typeof addressBody>, session?: string) {
   return prisma.$transaction(async (tx) => {
     const count = await tx.address.count({ where: { customerId } });
     if (count >= MAX_ADDRESSES) throw new HttpError(409, `You can save up to ${MAX_ADDRESSES} addresses`);
-    const isDefault = count === 0 || data.isDefault === true;
+    const isDefault = count === 0 || (!session && data.isDefault === true);
     if (isDefault) await tx.address.updateMany({ where: { customerId }, data: { isDefault: false } });
-    return tx.address.create({ data: { ...data, customerId, isDefault }, select: addressSelect });
+    return tx.address.create({ data: { ...data, customerId, isDefault, loginSessionId: session ?? null }, select: addressSelect });
   });
 }
 
@@ -59,3 +60,7 @@ export function deleteAddress(customerId: number, id: number) {
     }
   });
 }
+
+/** Ids of the addresses a phone + name session added itself: the only ones it may see in full or ship to. */
+export const sessionAddressIds = async (customerId: number, session: string) =>
+  new Set((await prisma.address.findMany({ where: { customerId, loginSessionId: session }, select: { id: true } })).map((a) => a.id));
