@@ -4,6 +4,15 @@ What changed in each release, in plain words. Shown on the ops Releases page.
 deploy/push.sh refuses to deploy a version that has no section here.
 Each section starts with "## V<version> — <date>" and holds "### New", "### Improved" or "### Fixed" groups of "- " bullets.
 
+## V1.23 — 2026-12-06
+
+### New
+- Owners and developers get a phone notification when a shop's day is closed: cash counted, bills and sales, variance and who closed it. Tapping it opens that day's Day close report. A later re-save says "Day close updated".
+- "Day close" is a new notification type you can switch on or off for each device. It is on wherever sales notifications are on.
+
+### Improved
+- The "Sign in with fingerprint or Face ID" button shows only on phones where an owner or developer has set it up.
+
 ## V1.22 — 2026-12-05
 
 ### New
