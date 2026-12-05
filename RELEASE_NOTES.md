@@ -9,6 +9,10 @@ Each section starts with "## V<version> — <date>" and holds "### New", "### Im
 ### Fixed
 - The admin home page's "Paid today" card counted in-shop POS bills. It now shows only website orders and is labelled "Website orders paid today".
 
+### Improved
+- POS Sales on phones shows the same tidy bill cards as ops Bills: bill number, time, customer, items, payment, billed by and total. Tap a bill to reprint, edit, return or delete it.
+- Owners can delete a bill from the bill page in POS.
+
 ## V1.19 — 2026-12-05
 
 ### New
