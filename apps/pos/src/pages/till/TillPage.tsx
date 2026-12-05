@@ -644,7 +644,7 @@ export function TillPage() {
               {refund > 0 ? 'Refund' : 'Pay'}
               {totals.totalQty > 0 && <span className="ml-2 text-sm font-medium opacity-80">{totals.totalQty} {totals.totalQty === 1 ? 'item' : 'items'}</span>}
             </span>
-            <span className="text-xl tabular-nums">{formatPaise(refund > 0 ? refund : due)}</span>
+            <span className="text-xl whitespace-nowrap tabular-nums">{formatPaise(refund > 0 ? refund : due)}</span>
           </Button>
         </div>
       )}

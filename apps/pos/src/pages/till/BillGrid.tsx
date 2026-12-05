@@ -62,7 +62,7 @@ export function BillGrid({
             >
               <span className="hidden text-right text-sm tabular-nums text-ink/60 sm:block">{i + 1}</span>
               <div className="min-w-0">
-                <p className="text-base leading-snug font-semibold [overflow-wrap:anywhere]">
+                <p className="text-base leading-snug font-semibold [overflow-wrap:anywhere] max-sm:line-clamp-2" title={`${l.productName} · ${l.label}`}>
                   {l.productName} <span className="font-normal text-ink/70">· {l.label}</span>
                 </p>
                 <p className="mt-0.5 flex flex-wrap gap-x-2 text-[13px] text-ink/70 tabular-nums">
@@ -77,12 +77,12 @@ export function BillGrid({
                       type="button"
                       aria-label={`Price ${formatPaise(l.price)} each. Change price of ${l.productName}`}
                       onClick={(e) => { e.stopPropagation(); onEdit(i, 'price') }}
-                      className="rounded-md border border-line-strong px-2 py-0.5 font-semibold hover:border-night"
+                      className="rounded-md border border-line-strong px-2 py-0.5 font-semibold whitespace-nowrap hover:border-night max-sm:min-h-11"
                     >
                       Price {formatPaise(l.price)}
                     </button>
                   ) : (
-                    <span className="font-semibold">Price {formatPaise(l.price)}</span>
+                    <span className="font-semibold whitespace-nowrap">Price {formatPaise(l.price)}</span>
                   )}
                   {saving > 0 && (
                     <span className="font-medium text-success">
@@ -115,7 +115,7 @@ export function BillGrid({
                   +
                 </button>
               </div>
-              <p className="text-right text-lg font-bold tabular-nums max-sm:order-1">{formatPaise(lineAmount(l))}</p>
+              <p className="text-right text-lg font-bold whitespace-nowrap tabular-nums max-sm:order-1">{formatPaise(lineAmount(l))}</p>
               <div className="flex justify-end gap-1 max-sm:order-3">
                 <button type="button" className={iconClass} aria-label={`Edit ${l.productName}`} onClick={(e) => { e.stopPropagation(); onEdit(i) }}>
                   <Icon name="settings" className="size-5" />
