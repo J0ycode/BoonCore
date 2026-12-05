@@ -114,16 +114,16 @@ export function ScanBar({
             autoFocus
             enterKeyHint="go"
             placeholder={placeholder}
-            className="h-14 w-full rounded-xl border-2 border-line-strong bg-surface pr-10 pl-11 text-lg focus:border-indigo focus:outline-none"
+            className="h-14 w-full rounded-xl border-2 border-line-strong bg-surface pr-10 pl-11 text-lg max-sm:h-12 max-sm:pr-8 max-sm:pl-10 max-sm:text-base max-sm:placeholder:text-sm focus:border-indigo focus:outline-none"
           />
           {results.isFetching && <Spinner className="absolute top-1/2 right-3 size-5 -translate-y-1/2" />}
         </div>
-        <button type="submit" className="h-14 shrink-0 rounded-xl bg-night px-4 font-semibold text-on-night hover:bg-night-hover sm:px-5">
+        <button type="submit" className="h-14 shrink-0 rounded-xl bg-night px-4 font-semibold max-sm:h-12 max-sm:px-3 text-on-night hover:bg-night-hover sm:px-5">
           {actionLabel}
         </button>
         <CameraScanButton
           label="Camera"
-          className="h-14"
+          className="h-14 max-sm:h-12 max-sm:px-3"
           onScan={(code) => {
             onTermChange(code)
             void lookup(code)

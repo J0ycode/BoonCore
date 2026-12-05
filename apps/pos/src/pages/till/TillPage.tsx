@@ -632,11 +632,11 @@ export function TillPage() {
 
       {!done && (
         // Phones: the bill is long and payment sits below it, so a Pay button stays in reach above the tab bar.
-        <div className="sticky bottom-[var(--shell-bottom,0px)] z-20 -mx-2 border-t border-line bg-surface/95 px-2 py-2 backdrop-blur md:hidden print:hidden">
+        <div className="sticky bottom-[var(--shell-bottom,0px)] z-20 -mx-2 border-t border-line bg-surface/95 px-2 py-2 backdrop-blur md:hidden print:hidden [@media(max-height:480px)]:py-1">
           <Button
             variant="primary"
             size="lg"
-            className="w-full justify-between"
+            className="w-full justify-between [@media(max-height:480px)]:h-11 [@media(max-height:480px)]:min-h-11 [@media(max-height:480px)]:py-1"
             disabled={lines.length === 0 && !returnMode}
             onClick={() => document.getElementById('payment')?.scrollIntoView({ block: 'start' })}
           >

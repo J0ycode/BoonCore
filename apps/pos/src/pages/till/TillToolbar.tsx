@@ -62,11 +62,11 @@ export function TillToolbar({
   const phone = useIsBelow(breakpoints.cards)
   return (
     <section aria-label="Till status" className="flex items-center gap-x-4 gap-y-2 rounded-card border border-line bg-surface px-3 py-1.5 shadow-card sm:flex-wrap print:hidden">
-      <dl className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+      <dl className="flex min-w-0 flex-1 flex-wrap items-center max-sm:flex-nowrap max-sm:gap-x-3 gap-x-4 gap-y-1 text-sm">
         <div className="min-w-0">
           <dt className="sr-only">Counter</dt>
           <dd>
-            <button type="button" onClick={onEditCounter} className="min-h-11 truncate font-semibold underline-offset-2 hover:underline sm:min-h-0">
+            <button type="button" onClick={onEditCounter} className="block min-h-11 max-w-full truncate font-semibold underline-offset-2 hover:underline sm:min-h-0">
               {counter || 'Name this counter'}
             </button>
           </dd>
@@ -77,7 +77,7 @@ export function TillToolbar({
             <Clock />
           </dd>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5">
           <dt className="sr-only">Connection</dt>
           <dd className="flex items-center gap-1.5" role="status">
             <span aria-hidden="true" className={`size-2.5 rounded-full ${online ? 'bg-leaf' : 'bg-tangerine'}`} />
