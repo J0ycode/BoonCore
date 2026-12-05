@@ -30,7 +30,7 @@ export function createAddress(customerId: number, data: z.infer<typeof addressBo
   return prisma.$transaction(async (tx) => {
     const count = await tx.address.count({ where: { customerId } });
     if (count >= MAX_ADDRESSES) throw new HttpError(409, `You can save up to ${MAX_ADDRESSES} addresses`);
-    const isDefault = count === 0 || (!session && data.isDefault === true);
+    const isDefault = !session && (count === 0 || data.isDefault === true);
     if (isDefault) await tx.address.updateMany({ where: { customerId }, data: { isDefault: false } });
     return tx.address.create({ data: { ...data, customerId, isDefault, loginSessionId: session ?? null }, select: addressSelect });
   });
