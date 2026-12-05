@@ -112,8 +112,8 @@ adminProductsRouter.put("/:id", async (req, res) => {
 
 adminProductsRouter.patch("/:id/status", async (req, res) => {
   const { id } = idParam.parse(req.params);
-  const { websiteStatus } = websiteStatusBody.parse(req.body);
-  const product = await setWebsiteStatus(id, websiteStatus);
+  const { websiteStatus, websiteCategoryId } = websiteStatusBody.parse(req.body);
+  const product = await setWebsiteStatus(id, websiteStatus, websiteCategoryId);
   await audit(req, { action: "website.status", targetType: "product", targetId: id, fields: ["websiteStatus"] });
   res.json({ product });
 });

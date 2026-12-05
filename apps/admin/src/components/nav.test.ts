@@ -15,7 +15,7 @@ describe('website admin menu', () => {
   it('wires waiting-work badges to the badge endpoint keys', () => {
     const items = adminSections(user('DEVELOPER')).flatMap((s) => s.items)
     const keys = Object.fromEntries(items.filter((i) => i.badgeKey).map((i) => [i.to, i.badgeKey]))
-    expect(keys).toEqual({ '/orders': 'orders', '/refunds': 'refunds', '/products?tab=from-store': 'fromStore', '/otp-requests': 'otp' })
+    expect(keys).toEqual({ '/orders': 'orders', '/refunds': 'refunds', '/products?tab=from-store': 'fromStore', '/website-categories': 'webCategories', '/otp-requests': 'otp' })
   })
 
   it('shows store staff only what their role may open', () => {

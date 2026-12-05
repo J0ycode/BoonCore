@@ -71,11 +71,7 @@ describe("website categories admin", () => {
     await request(app).get("/api/admin/web-categories").expect(401);
   });
 
-  it("maps a store category and rejects unknown targets", async () => {
-    const store = (await agents.owner.get("/api/admin/web-categories/mapping").expect(200)).body.storeCategories;
-    expect(store.length).toBeGreaterThan(0);
-    const { id, webCategoryId } = store[0];
-    await agents.owner.put(`/api/admin/web-categories/mapping/${id}`).send({ webCategoryId: 999_999 }).expect(400);
-    await agents.owner.put(`/api/admin/web-categories/mapping/${id}`).send({ webCategoryId }).expect(200);
+  it("has no store category mapping endpoints", async () => {
+    await agents.owner.get("/api/admin/web-categories/mapping").expect(404);
   });
 });

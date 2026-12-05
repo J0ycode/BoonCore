@@ -5,7 +5,7 @@ import { srcsetOf } from "../../lib/images.js";
 import { setting } from "../../lib/serviceSettings.js";
 import { getShopSettings } from "../admin-settings/service.js";
 import { listProductsQuery } from "../catalog/schema.js";
-import { getCategoryTree, getCollections, hasWebProducts, listProducts, movedCategorySlug, webCategory, webCategorySelect } from "../catalog/service.js";
+import { getCategoryTree, getCollections, hasWebProducts, listProducts, webCategory, webCategorySelect } from "../catalog/service.js";
 import { publicHome } from "../cms/service.js";
 import { socialProfiles } from "../credentials/settings.js";
 import { ratingSummary } from "../reviews/routes.js";
@@ -74,9 +74,6 @@ const base = (fields: Partial<PageMeta> & Pick<PageMeta, "title" | "description"
 
 export const notFoundMeta = (): PageMeta =>
   base({ status: 404, title: pageTitle("Page not found"), description: DEFAULT_DESCRIPTION, robots: "noindex" });
-
-const redirectMeta = (path: string): PageMeta =>
-  base({ status: 301, redirect: path, title: pageTitle("Moved"), description: DEFAULT_DESCRIPTION, robots: "noindex" });
 
 const rupees = (paise: number) => (paise / 100).toFixed(2);
 
@@ -422,11 +419,7 @@ function listingMeta(name: string, path: string, crumbs: Crumb[], page: number, 
 
 async function categoryMeta(slug: string, query: Query): Promise<PageMeta> {
   const c = await prisma.webCategory.findUnique({ where: { slug }, select: { name: true, slug: true, parent: { select: { name: true, slug: true } } } });
-  if (!c) {
-    // Old store category URLs move to the website category they are mapped to.
-    const moved = await movedCategorySlug(slug);
-    return moved ? redirectMeta(`/c/${encodeURIComponent(moved)}`) : notFoundMeta();
-  }
+  if (!c) return notFoundMeta();
   const path = `/c/${encodeURIComponent(c.slug)}`;
   const crumbs: Crumb[] = c.parent ? [{ name: c.parent.name, path: `/c/${encodeURIComponent(c.parent.slug)}` }] : [];
   const page = pageParam(query);

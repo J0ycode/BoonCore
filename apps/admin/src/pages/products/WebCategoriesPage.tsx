@@ -1,22 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
-import { Link } from 'react-router'
 import { Banner, Button, Card, controlClass, EmptyState, ErrorState, LoadingState, Page } from '@boon/ui'
 import { webCategoriesQueryKey } from '../../lib/products.ts'
 import {
   createWebSub,
   deleteWebSub,
-  fetchUnplaced,
-  fetchWebMapping,
   fetchWebTree,
-  mapStoreCategory,
   renameWebCategory,
   reorderWebSubs,
-  webMappingKey,
   webTreeKey,
   webUnplacedKey,
   type WebMain,
 } from '../../lib/webCategories.ts'
+import { UnplacedProductsPanel } from './UnplacedProductsPanel.tsx'
 
 const fieldClass = `${controlClass} w-full py-2`
 const errorText = (err: unknown) => (err instanceof Error ? err.message : 'Something went wrong. Try again.')
@@ -124,98 +120,13 @@ function MainCard({ main, onError }: { main: WebMain; onError: (text: string) =>
   )
 }
 
-function MappingCard({ tree }: { tree: WebMain[] }) {
-  const queryClient = useQueryClient()
-  const mapping = useQuery({ queryKey: webMappingKey, queryFn: fetchWebMapping })
-  const save = useMutation({
-    mutationFn: ({ id, webCategoryId }: { id: number; webCategoryId: number | null }) => mapStoreCategory(id, webCategoryId),
-    onSuccess: () =>
-      Promise.all([queryClient.invalidateQueries({ queryKey: webMappingKey }), queryClient.invalidateQueries({ queryKey: webUnplacedKey })]),
-  })
-
-  return (
-    <Card title="Store category → website category" subtitle="Products without their own website category are shown where their store category points. Store and POS categories do not change.">
-      <div className="px-4 pb-4">
-        {save.isError && <Banner title="Mapping not saved">{errorText(save.error)}</Banner>}
-        {mapping.isPending ? (
-          <LoadingState label="Loading store categories…" />
-        ) : mapping.isError ? (
-          <ErrorState onRetry={() => mapping.refetch()} />
-        ) : mapping.data.length === 0 ? (
-          <p className="text-sm text-ink/70">No store categories yet.</p>
-        ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-left text-ink/70">
-                <th scope="col" className="py-2 pr-3 font-medium">Store category</th>
-                <th scope="col" className="py-2 font-medium">Website category</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {mapping.data.map((c) => (
-                <tr key={c.id}>
-                  <th scope="row" className="py-2 pr-3 text-left font-normal">
-                    {c.parent ? `${c.parent.name} › ` : ''}
-                    {c.name}
-                  </th>
-                  <td className="py-2">
-                    <select
-                      aria-label={`Website category for ${c.name}`}
-                      className={fieldClass}
-                      value={c.webCategoryId ?? ''}
-                      disabled={save.isPending}
-                      onChange={(e) => save.mutate({ id: c.id, webCategoryId: e.target.value ? Number(e.target.value) : null })}
-                    >
-                      <option value="">Not on the website menu</option>
-                      {tree.map((main) => (
-                        <optgroup key={main.id} label={main.name}>
-                          <option value={main.id}>{main.name}</option>
-                          {main.children.map((sub) => (
-                            <option key={sub.id} value={sub.id}>{main.name} › {sub.name}</option>
-                          ))}
-                        </optgroup>
-                      ))}
-                    </select>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-    </Card>
-  )
-}
-
-function UnplacedBanner() {
-  const unplaced = useQuery({ queryKey: webUnplacedKey, queryFn: fetchUnplaced })
-  if (unplaced.isPending || unplaced.isError || unplaced.data.count === 0) return null
-  const { count, products } = unplaced.data
-  return (
-    <Banner tone="warning" title={`${count} online ${count === 1 ? 'product has' : 'products have'} no website category`}>
-      <p>They open by link and search but are on no category page. Map their store category below, or set a website category on the product.</p>
-      <details className="mt-2">
-        <summary className="cursor-pointer">Show {count > products.length ? `the first ${products.length}` : 'them'}</summary>
-        <ul className="mt-1 list-disc pl-5">
-          {products.map((p) => (
-            <li key={p.id}>
-              <Link className="underline" to={`/products/${p.id}`}>{p.name}</Link> <span className="text-ink/70">(store: {p.category.name})</span>
-            </li>
-          ))}
-        </ul>
-      </details>
-    </Banner>
-  )
-}
-
-/** Website categories: the 4 mains and their subcategories, plus how store categories map onto them. */
+/** Website categories: the 4 mains and their subcategories, plus online products that still need one. */
 export function WebCategoriesPage() {
   const tree = useQuery({ queryKey: webTreeKey, queryFn: fetchWebTree })
   const [error, setError] = useState<string | null>(null)
 
   return (
     <Page title="Website categories" subtitle="The website menu shows these 4 main categories. Subcategories appear as filters on each main category page.">
-      <UnplacedBanner />
       {error && <Banner title="Not saved">{error}</Banner>}
       {tree.isPending ? (
         <LoadingState label="Loading website categories…" />
@@ -230,9 +141,9 @@ export function WebCategoriesPage() {
               <MainCard key={main.id} main={main} onError={setError} />
             ))}
           </div>
-          <MappingCard tree={tree.data} />
         </>
       )}
+      <UnplacedProductsPanel />
     </Page>
   )
 }

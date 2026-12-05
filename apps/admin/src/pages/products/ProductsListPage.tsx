@@ -1,9 +1,10 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { Badge, Banner, Button, Card, controlClass, DeleteButton, EmptyState, ErrorState, Page, ResponsiveTable, Tabs, Toolbar, useDebounced } from '@boon/ui'
+import { Badge, Banner, Button, Card, controlClass, DeleteButton, Dialog, EmptyState, ErrorState, Page, ResponsiveTable, Tabs, Toolbar, useDebounced } from '@boon/ui'
 import { ProductDeleteDialog, useCanDelete } from '../../components/ProductDeleteDialog.tsx'
 import { Thumb } from '../../components/Thumb.tsx'
+import { WebCategorySelect } from '../../components/WebCategorySelect.tsx'
 import { formatPaise } from '../../lib/format.ts'
 import { discountPercent, fetchPipelineCounts, pipelineQueryKey, PRODUCT_TABS, reserveLabel, tabFilter, tabFromParam, type ProductsTab } from '../../lib/pipeline.ts'
 import {
@@ -83,10 +84,15 @@ export function ProductsListPage() {
   const queryClient = useQueryClient()
   const [deleting, setDeleting] = useState<{ id: number; name: string } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  // Publishing a product with no website category asks for one in the same step.
+  const [publishing, setPublishing] = useState<ProductListItem | null>(null)
+  const [publishCategory, setPublishCategory] = useState<number | ''>('')
 
   const status = useMutation({
-    mutationFn: ({ product, to }: { product: ProductListItem; to: WebsiteStatus }) => setWebsiteStatus(product.id, to),
+    mutationFn: ({ product, to, websiteCategoryId }: { product: ProductListItem; to: WebsiteStatus; websiteCategoryId?: number }) =>
+      setWebsiteStatus(product.id, to, websiteCategoryId),
     onSuccess: async (_data, { product, to }) => {
+      setPublishing(null)
       setNotice(`${product.name} is now ${WEBSITE_STATUS_LABEL[to].toLowerCase()}.`)
       await queryClient.invalidateQueries({ queryKey: productsQueryKey })
     },
@@ -227,7 +233,13 @@ export function ProductsListPage() {
                         size="sm"
                         disabled={status.isPending}
                         aria-label={`${p.websiteStatus === 'LIVE' ? 'Unpublish' : 'Publish'} ${p.name}`}
-                        onClick={() => status.mutate({ product: p, to: p.websiteStatus === 'LIVE' ? 'DRAFT' : 'LIVE' })}
+                        onClick={() => {
+                          if (p.websiteStatus !== 'LIVE' && p.websiteCategoryId === null) {
+                            status.reset()
+                            setPublishCategory('')
+                            setPublishing(p)
+                          } else status.mutate({ product: p, to: p.websiteStatus === 'LIVE' ? 'DRAFT' : 'LIVE' })
+                        }}
                       >
                         {p.websiteStatus === 'LIVE' ? 'Unpublish' : 'Publish'}
                       </Button>
@@ -251,6 +263,23 @@ export function ProductsListPage() {
           </>
         )}
       </Card>
+      <Dialog open={publishing !== null} title={`Publish ${publishing?.name ?? ''}`} onClose={() => setPublishing(null)}>
+        <form
+          className="grid gap-3"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (publishing && publishCategory !== '') status.mutate({ product: publishing, to: 'LIVE', websiteCategoryId: publishCategory })
+          }}
+        >
+          <p className="text-sm">Pick the website category this product is shown under. Its store category is not used on the website.</p>
+          <WebCategorySelect label="Website category" value={publishCategory} onChange={setPublishCategory} />
+          {status.isError && <Banner title="Not published">{status.error instanceof Error ? status.error.message : 'Something went wrong. Try again.'}</Banner>}
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setPublishing(null)}>Cancel</Button>
+            <Button type="submit" disabled={publishCategory === ''} loading={status.isPending} loadingLabel="Publishing…">Publish</Button>
+          </div>
+        </form>
+      </Dialog>
       <ProductDeleteDialog
         product={deleting}
         onClose={() => setDeleting(null)}

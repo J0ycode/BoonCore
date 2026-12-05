@@ -61,24 +61,20 @@ const LIVE = { isActive: true, websiteStatus: "LIVE" } satisfies Prisma.ProductW
 
 /**
  * Products the website files under any of these website categories (WebCategory): the product's own
- * websiteCategoryId, else the website category its store category is mapped to. Products with neither are on no
- * category page (still reachable by URL and search).
+ * websiteCategoryId only. Products without one are on no category page (still reachable by URL and search).
  */
-export const inWebCategory = (ids: number[]): Prisma.ProductWhereInput => ({
-  OR: [{ websiteCategoryId: { in: ids } }, { websiteCategoryId: null, category: { webCategoryId: { in: ids } } }],
-});
+export const inWebCategory = (ids: number[]): Prisma.ProductWhereInput => ({ websiteCategoryId: { in: ids } });
 
 /** Website categories with at least one live product filed directly under them. */
 export const hasWebProducts: Prisma.WebCategoryWhereInput = {
-  OR: [{ products: { some: LIVE } }, { storeCategories: { some: { products: { some: { ...LIVE, websiteCategoryId: null } } } } }],
+  products: { some: LIVE },
 };
 
 const crumbCategory = { select: { id: true, name: true, slug: true, parent: { select: { name: true, slug: true } } } } as const;
 /** Select what webCategory() needs. */
-export const webCategorySelect = { websiteCategory: crumbCategory, category: { select: { webCategory: crumbCategory } } } as const;
+export const webCategorySelect = { websiteCategory: crumbCategory } as const;
 /** The product's website category, or null when it is on no category page. */
-export const webCategory = <C>(p: { websiteCategory: C | null; category: { webCategory: C | null } }): C | null =>
-  p.websiteCategory ?? p.category.webCategory;
+export const webCategory = <C>(p: { websiteCategory: C | null }): C | null => p.websiteCategory;
 
 /** The website menu: the main categories always, with the subcategories that have something to sell. */
 export async function getCategoryTree() {
@@ -98,25 +94,14 @@ export async function getCategoryTree() {
   });
 }
 
-/**
- * Where an old category URL should go: a store category slug mapped to a website category resolves to that
- * website category's slug. Null when the slug is a website category already or is unknown.
- */
-export async function movedCategorySlug(slug: string): Promise<string | null> {
-  if (await prisma.webCategory.findUnique({ where: { slug }, select: { id: true } })) return null;
-  const old = await prisma.category.findUnique({ where: { slug }, select: { webCategory: { select: { slug: true } } } });
-  return old?.webCategory?.slug ?? null;
-}
-
 export async function getCollections() {
   return prisma.collection.findMany({ orderBy: { sortOrder: "asc" }, select: { id: true, name: true, slug: true } });
 }
 
-/** A website category and its subcategories (the tree is two levels). Old store category slugs resolve through the mapping. */
+/** A website category and its subcategories (the tree is two levels). Unknown slugs 404. */
 async function categoryWithDescendants(slug: string) {
   const all = await prisma.webCategory.findMany({ select: { id: true, slug: true, name: true, parentId: true } });
-  const moved = all.some((c) => c.slug === slug) ? null : await movedCategorySlug(slug);
-  const root = all.find((c) => c.slug === (moved ?? slug));
+  const root = all.find((c) => c.slug === slug);
   if (!root) throw new HttpError(404, "Category not found");
   const ids = [root.id, ...all.filter((c) => c.parentId === root.id).map((c) => c.id)];
   const parent = all.find((c) => c.id === root.parentId);
@@ -336,7 +321,7 @@ export async function getProduct(slug: string) {
     bestSellerIds(),
   ]);
 
-  const { category: _category, websiteCategory: _websiteCategory, variants, createdAt, ...rest } = p;
+  const { websiteCategory: _websiteCategory, variants, createdAt, ...rest } = p;
   const filed = webCategory(p);
   const category = filed && { name: filed.name, slug: filed.slug, parent: filed.parent };
   const totalStock = variants.reduce((sum, v) => sum + (v.isActive ? v.stock : 0), 0);

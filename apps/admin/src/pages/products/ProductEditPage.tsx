@@ -40,7 +40,7 @@ type FormState = {
 const toForm = (product: Product): FormState => ({
   description: product.description,
   websiteStatus: product.websiteStatus,
-  category: String(product.websiteCategoryId ?? product.category.webCategoryId ?? ''),
+  category: String(product.websiteCategoryId ?? ''),
   newSubName: '',
   newSubParent: '',
   collectionIds: product.collections.map((c) => c.id),

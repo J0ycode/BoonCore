@@ -35,7 +35,7 @@ model Category {
   parent    Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
   children  Category[] @relation("CategoryTree")
   products  Product[]
-  /// Website subcategory (or main) this store category's products are shown under when they have no websiteCategoryId.
+  /// DEPRECATED (V1.20): no longer read or written. Website placement is Product.websiteCategoryId only. Kept to avoid a destructive migration.
   webCategoryId Int?
   webCategory   WebCategory? @relation(fields: [webCategoryId], references: [id], onDelete: SetNull)
 
@@ -87,7 +87,7 @@ model Product {
   mrp                Int
   categoryId         Int
   category           Category             @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  /// Website category (WebCategory) for menu, listings and SEO. Null = use category.webCategoryId; neither = no category page. Store/POS always use categoryId.
+  /// Website category (WebCategory) for menu, listings and SEO. Null = on no category page; required to go LIVE. Store/POS always use categoryId.
   websiteCategoryId  Int?
   websiteCategory    WebCategory?         @relation(fields: [websiteCategoryId], references: [id], onDelete: SetNull)
   /// Usual dealer, a name only (no bill data). Set by the stock import only while empty, so it never overwrites one.

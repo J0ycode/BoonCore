@@ -108,4 +108,5 @@ export const websiteContentBody = z
 
 export type WebsiteContentInput = z.infer<typeof websiteContentBody>;
 
-export const websiteStatusBody = z.object({ websiteStatus: websiteStatusValue });
+/** Going LIVE needs a website category: the product's own, or this one set in the same step. */
+export const websiteStatusBody = z.object({ websiteStatus: websiteStatusValue, websiteCategoryId: z.number().int().positive().optional() }).strict();

@@ -169,20 +169,21 @@ async function main() {
     }
   }
 
-  // Demo data mirrors the store tree into the website tree (4 mains from migration 20261205150000) and maps each
-  // store category onto it, so seeded products appear on the shop's category pages.
+  // Demo data mirrors the store tree into the website tree (4 mains from migration 20261205150000) and files each
+  // seeded product under the matching website category, so they appear on the shop's category pages.
+  const webCategoryFor = new Map<string, number>();
   if (!baseOnly) {
     const webMain: Record<string, string> = { maternity: "maternity-wear-and-accessories" };
     for (const top of tree) {
       const main = await prisma.webCategory.findUniqueOrThrow({ where: { slug: webMain[top.slug] ?? top.slug } });
-      await prisma.category.update({ where: { slug: top.slug }, data: { webCategoryId: main.id } });
+      webCategoryFor.set(top.slug, main.id);
       for (const [j, [name, slug]] of top.children.entries()) {
         const sub = await prisma.webCategory.upsert({
           where: { slug },
           create: { name, slug, sortOrder: j + 1, parentId: main.id },
           update: {},
         });
-        await prisma.category.update({ where: { slug }, data: { webCategoryId: sub.id } });
+        webCategoryFor.set(slug, sub.id);
       }
     }
   }
@@ -217,6 +218,7 @@ async function main() {
         price,
         mrp,
         categoryId: categoryIds.get(p.category)!,
+        websiteCategoryId: webCategoryFor.get(p.category) ?? null,
         collections: { connect: p.collections.map((c) => ({ slug: c })) },
         images: { create: images },
         variants: {

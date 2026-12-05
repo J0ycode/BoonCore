@@ -1,8 +1,8 @@
 import { Router } from "express";
 import { audit } from "../../lib/audit.js";
 import { prisma } from "../../lib/prisma.js";
-import { createBody, idParam, mappingBody, renameBody, reorderBody } from "./schema.js";
-import { createSub, deleteSub, renameCategory, reorderSubs, setMapping, storeMapping, unplacedProducts, webTree } from "./service.js";
+import { assignBody, createBody, idParam, renameBody, reorderBody, unplacedQuery } from "./schema.js";
+import { countUnplaced, createSub, deleteSub, renameCategory, reorderSubs, setProductsWebCategory, unplacedProducts, webTree } from "./service.js";
 
 /** Mounted at /api/admin/web-categories behind requireStaff and the catalog roles (see app.ts). */
 export const webCategoriesRouter = Router();
@@ -25,20 +25,19 @@ webCategoriesRouter.post("/reorder", async (req, res) => {
   res.json({ ok: true });
 });
 
-webCategoriesRouter.get("/mapping", async (_req, res) => {
-  res.json({ storeCategories: await storeMapping() });
+webCategoriesRouter.get("/unplaced", async (req, res) => {
+  res.json(await unplacedProducts(unplacedQuery.parse(req.query)));
 });
 
-webCategoriesRouter.put("/mapping/:id", async (req, res) => {
-  const { id } = idParam.parse(req.params);
-  const { webCategoryId } = mappingBody.parse(req.body);
-  const category = await setMapping(id, webCategoryId);
-  await audit(req, { action: "web_category.map", targetType: "Category", targetId: String(id) });
-  res.json({ category });
+webCategoriesRouter.get("/unplaced/count", async (_req, res) => {
+  res.json({ count: await countUnplaced() });
 });
 
-webCategoriesRouter.get("/unplaced", async (_req, res) => {
-  res.json(await unplacedProducts());
+webCategoriesRouter.post("/assign", async (req, res) => {
+  const { productIds, websiteCategoryId } = assignBody.parse(req.body);
+  const updated = await setProductsWebCategory(productIds, websiteCategoryId);
+  await audit(req, { action: "web_category.assign", targetType: "WebCategory", targetId: String(websiteCategoryId), fields: ["websiteCategoryId"] });
+  res.json({ updated });
 });
 
 webCategoriesRouter.patch("/:id", async (req, res) => {

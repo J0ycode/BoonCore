@@ -31,6 +31,8 @@ export type ProductListItem = {
   slug: string
   isActive: boolean
   websiteStatus: WebsiteStatus
+  /** Website category; publishing needs one. */
+  websiteCategoryId: number | null
   /** Pieces kept back for the shops; 0 = sell the full stock online. */
   websiteReserve: number
   price: number
@@ -75,9 +77,8 @@ export type Product = {
   price: number
   mrp: number
   categoryId: number
-  /** webCategoryId: the website category this store category is mapped to. */
-  category: { id: number; name: string; parentId: number | null; webCategoryId: number | null }
-  /** Where the website files the product; null = the store category's mapping decides. */
+  category: { id: number; name: string; parentId: number | null }
+  /** Where the website files the product; null = on no category page, and it cannot go live. */
   websiteCategoryId: number | null
   collections: { id: number; name: string }[]
   images: ProductImage[]
@@ -137,8 +138,9 @@ export const fetchCollections = async () =>
 export const updateWebsiteContent = async (id: number, input: WebsiteContentInput) =>
   (await request<{ product: Product }>('PUT', `/products/${id}`, input)).product
 
-export const setWebsiteStatus = async (id: number, websiteStatus: WebsiteStatus) =>
-  (await request<{ product: Product }>('PATCH', `/products/${id}/status`, { websiteStatus })).product
+/** Going live needs a website category: pass one when the product has none yet. */
+export const setWebsiteStatus = async (id: number, websiteStatus: WebsiteStatus, websiteCategoryId?: number) =>
+  (await request<{ product: Product }>('PATCH', `/products/${id}/status`, { websiteStatus, websiteCategoryId })).product
 
 export async function uploadProductImages(id: number, files: File[]) {
   const form = new FormData()

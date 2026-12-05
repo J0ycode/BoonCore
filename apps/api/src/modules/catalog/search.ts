@@ -37,8 +37,8 @@ export async function searchProductIds(q: string, opts: { description: boolean; 
       FROM "ProductVariant"
       WHERE "isActive" AND (sku ILIKE ${infix} OR barcode = ${term})
       UNION ALL
-      SELECT p.id, 10 FROM "Product" p JOIN "Category" sc ON sc.id = p."categoryId"
-        JOIN "WebCategory" c ON c.id = COALESCE(p."websiteCategoryId", sc."webCategoryId") WHERE c.name ILIKE ${infix}
+      SELECT p.id, 10 FROM "Product" p
+        JOIN "WebCategory" c ON c.id = p."websiteCategoryId" WHERE c.name ILIKE ${infix}
       ${description}
     ) h
     JOIN "Product" p ON p.id = h.id
@@ -60,8 +60,8 @@ export async function suggest(q: string) {
       FROM "WebCategory" c
       WHERE (c.name ILIKE ${`%${esc}%`} OR ${term} <% c.name)
         AND EXISTS (
-          SELECT 1 FROM "Product" p JOIN "Category" sc ON sc.id = p."categoryId"
-          JOIN "WebCategory" pc ON pc.id = COALESCE(p."websiteCategoryId", sc."webCategoryId")
+          SELECT 1 FROM "Product" p
+          JOIN "WebCategory" pc ON pc.id = p."websiteCategoryId"
           WHERE p."isActive" AND p."websiteStatus" = 'LIVE' AND (pc.id = c.id OR pc."parentId" = c.id)
         )
       ORDER BY (c.name ILIKE ${`${esc}%`}) DESC, word_similarity(${term}, c.name) DESC, c."sortOrder", c.id

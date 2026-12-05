@@ -122,7 +122,7 @@ export async function withConflicts<T>(run: () => Promise<T>): Promise<T> {
 }
 
 const detailInclude = {
-  category: { select: { id: true, name: true, parentId: true, webCategoryId: true } },
+  category: { select: { id: true, name: true, parentId: true } },
   websiteCategory: { select: { id: true, name: true, parentId: true } },
   supplier: { select: { id: true, name: true } },
   collections: { select: { id: true, name: true }, orderBy: { sortOrder: "asc" } },
@@ -223,6 +223,7 @@ export async function listProducts(query: {
     slug: p.slug,
     isActive: p.isActive,
     websiteStatus: p.websiteStatus,
+    websiteCategoryId: p.websiteCategoryId,
     websiteReserve: p.websiteReserve,
     price: p.price,
     mrp: p.mrp,
@@ -359,11 +360,15 @@ export async function updateWebsiteContent(id: number, input: WebsiteContentInpu
 }
 
 /** Publish, unpublish or unlist a product on the website. */
-export async function setWebsiteStatus(id: number, websiteStatus: "NOT_LISTED" | "DRAFT" | "LIVE") {
-  const existing = await prisma.product.findUnique({ where: { id }, select: { isActive: true } });
-  if (!existing) throw new HttpError(404, "Product not found");
-  if (websiteStatus === "LIVE" && !existing.isActive) throw new HttpError(409, "Restore the product before publishing it");
-  await prisma.product.update({ where: { id }, data: { websiteStatus } });
+export async function setWebsiteStatus(id: number, websiteStatus: "NOT_LISTED" | "DRAFT" | "LIVE", websiteCategoryId?: number) {
+  await prisma.$transaction(async (tx) => {
+    const existing = await tx.product.findUnique({ where: { id }, select: { isActive: true, websiteCategoryId: true } });
+    if (!existing) throw new HttpError(404, "Product not found");
+    if (websiteStatus === "LIVE" && !existing.isActive) throw new HttpError(409, "Restore the product before publishing it");
+    const categoryId = websiteCategoryId !== undefined ? await resolveWebCategory(tx, { websiteCategoryId }) : existing.websiteCategoryId;
+    if (websiteStatus === "LIVE" && categoryId === null) throw new HttpError(400, "Pick the website category before publishing");
+    await tx.product.update({ where: { id }, data: { websiteStatus, websiteCategoryId: categoryId } });
+  });
   return getProduct(id);
 }
 

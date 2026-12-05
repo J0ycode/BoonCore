@@ -158,7 +158,8 @@ describe("admin products", () => {
       .post("/api/admin/store-products")
       .send({ name: "p4prod-Rendition Test", categoryId: topCategoryId, variants: [variant("P4PROD-REN-1", 100, 100)] });
     const { id, slug } = created.body.product;
-    await agent.patch(`/api/admin/products/${id}/status`).send({ websiteStatus: "LIVE" }).expect(200);
+    const { id: websiteCategoryId } = await prisma.webCategory.findFirstOrThrow({ where: { parentId: null }, select: { id: true } });
+    await agent.patch(`/api/admin/products/${id}/status`).send({ websiteStatus: "LIVE", websiteCategoryId }).expect(200);
     const jpeg = await sharp({ create: { width: 1000, height: 800, channels: 3, background: "#e8c4b8" } }).jpeg().toBuffer();
 
     const res = await agent.post(`/api/admin/products/${id}/images`).attach("images", jpeg, { filename: "a.jpg", contentType: "image/jpeg" });

@@ -166,7 +166,7 @@ describe("pooled website stock", () => {
 
   it("takes an online order from MAIN first, then the shop with the most, and returns it to the same places", async () => {
     const p = await createProduct("Allocation", { [mainId]: 1, [shops.a]: 2, [shops.b]: 5 }, 0);
-    await agents.store.patch(`/api/admin/products/${p.id}/status`).send({ websiteStatus: "LIVE" }).expect(200);
+    await agents.store.patch(`/api/admin/products/${p.id}/status`).send({ websiteStatus: "LIVE", websiteCategoryId: webMainId }).expect(200);
     checkoutLimiter.reset();
     const { customer, addressId } = await customerWithAddress(2);
     await customer.put(`/api/cart/items/${p.variantId}`).send({ qty: 4 }).expect(200);
@@ -189,7 +189,7 @@ describe("pooled website stock", () => {
   it("does not oversell when two customers check out the last website piece at once", async () => {
     const p = await createProduct("Last Piece", { [mainId]: 3 });
     expect(await websiteQty(p.variantId)).toBe(1);
-    await agents.store.patch(`/api/admin/products/${p.id}/status`).send({ websiteStatus: "LIVE" }).expect(200);
+    await agents.store.patch(`/api/admin/products/${p.id}/status`).send({ websiteStatus: "LIVE", websiteCategoryId: webMainId }).expect(200);
     checkoutLimiter.reset();
     const buyers = [await customerWithAddress(3), await customerWithAddress(4)];
     for (const b of buyers) await b.customer.put(`/api/cart/items/${p.variantId}`).send({ qty: 1 }).expect(200);
@@ -269,28 +269,37 @@ describe("website inbox", () => {
     expect(page).toContain(`/c/${laterSub.slug}`);
   });
 
-  it("files a product by its store category's mapping, and drops it from category pages when unmapped", async () => {
+  it("files a product by its own website category only, never through a store category mapping", async () => {
     const webSub = await prisma.webCategory.create({ data: { name: "Pipe Mapped Sub", slug: `${PREFIX}mapped-sub`, parentId: webMainId } });
-    const storeSub = await prisma.category.create({ data: { name: "Pipe Store Sub", slug: `${PREFIX}store-sub`, parentId: categoryId } });
+    // A legacy store→website mapping must be ignored.
+    const storeSub = await prisma.category.create({ data: { name: "Pipe Store Sub", slug: `${PREFIX}store-sub`, parentId: categoryId, webCategoryId: webSub.id } });
     const p = await createProduct("Fallback Bib", { [mainId]: 5 });
     await prisma.product.update({ where: { id: p.id }, data: { categoryId: storeSub.id, websiteStatus: "LIVE" } });
     const slugs = async (c: string) => (await request(app).get(`/api/products?category=${c}&limit=48`).expect(200)).body.items.map((i: { slug: string }) => i.slug);
 
-    // Unmapped: on no category page, still on its own URL and in the "no website category" list.
-    expect(await slugs("baby-clothing")).not.toContain(p.slug);
+    // No website category: on no category page, still on its own URL and in the "no website category" list.
+    expect(await slugs(webSub.slug)).not.toContain(p.slug);
     expect((await request(app).get(`/api/products/${p.slug}`).expect(200)).body.category).toBeNull();
-    const unplaced = (await agents.owner.get("/api/admin/web-categories/unplaced").expect(200)).body;
+    const unplaced = (await agents.owner.get("/api/admin/web-categories/unplaced").query({ q: "Fallback Bib" }).expect(200)).body;
     expect(unplaced.products.map((u: { id: number }) => u.id)).toContain(p.id);
+    expect(unplaced.count).toBeGreaterThanOrEqual(1);
+    expect((await agents.owner.get("/api/admin/web-categories/unplaced/count").expect(200)).body.count).toBe(unplaced.count);
 
-    await agents.owner.put(`/api/admin/web-categories/mapping/${storeSub.id}`).send({ webCategoryId: webSub.id }).expect(200);
+    await agents.owner.post("/api/admin/web-categories/assign").send({ productIds: [p.id], websiteCategoryId: 999_999 }).expect(400);
+    await agents.owner.post("/api/admin/web-categories/assign").send({ productIds: [p.id], websiteCategoryId: webSub.id }).expect(200);
     expect(await slugs(webSub.slug)).toEqual([p.slug]);
     expect(await slugs("baby-clothing")).toContain(p.slug);
     expect((await request(app).get(`/api/products/${p.slug}`).expect(200)).body.category).toMatchObject({ slug: webSub.slug, parent: { slug: "baby-clothing" } });
-    // The old store category URL now moves to the website subcategory.
-    const old = await request(app).get(`/__shop/c/${storeSub.slug}?page=2`);
-    expect(old.status).toBe(301);
-    expect(old.headers.location).toBe(`/c/${webSub.slug}?page=2`);
-    expect((await request(app).get(`/api/products?category=${storeSub.slug}`).expect(200)).body.category.slug).toBe(webSub.slug);
+    // Old store category URLs are not redirected any more.
+    expect((await request(app).get(`/__shop/c/${storeSub.slug}?page=2`)).status).toBe(404);
+    await request(app).get(`/api/products?category=${storeSub.slug}`).expect(404);
+  });
+
+  it("will not go live through the status toggle without a website category", async () => {
+    const p = await createProduct("Uncategorised Bib", { [mainId]: 5 });
+    await agents.owner.patch(`/api/admin/products/${p.id}/status`).send({ websiteStatus: "LIVE" }).expect(400);
+    const live = await agents.owner.patch(`/api/admin/products/${p.id}/status`).send({ websiteStatus: "LIVE", websiteCategoryId: webMainId }).expect(200);
+    expect(live.body.product.websiteStatus).toBe("LIVE");
   });
 
   it("reject sends the product back to Not listed with the reason", async () => {

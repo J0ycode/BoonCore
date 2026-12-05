@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { Card, ErrorState, LoadingState, Page } from '@boon/ui'
+import { badgesQuery, Banner, Card, ErrorState, LoadingState, Page } from '@boon/ui'
 import { dashboardQueryKey, fetchDashboardSummary, type DashboardSummary } from '../lib/dashboard.ts'
 import { formatPaise } from '../lib/format.ts'
 import { fetchVisitors, launchDayShort, visitorsQueryKey } from '../lib/launch.ts'
@@ -45,9 +45,17 @@ function VisitorsCard() {
 
 export function DashboardPage() {
   const summary = useQuery({ queryKey: dashboardQueryKey, queryFn: fetchDashboardSummary, refetchInterval: 60_000 })
+  const unplaced = useQuery(badgesQuery('admin')).data?.webCategories ?? 0
 
   return (
     <Page title="Home">
+      {unplaced > 0 && (
+        <Banner tone="warning" title={`${unplaced} online ${unplaced === 1 ? 'product has' : 'products have'} no website category`}>
+          <p>
+            They are on no category page. <Link className="underline" to="/website-categories">Set their website category</Link>.
+          </p>
+        </Banner>
+      )}
       <VisitorsCard />
       {summary.isPending ? (
         <Card><LoadingState label="Loading summary…" /></Card>

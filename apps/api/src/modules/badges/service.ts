@@ -1,3 +1,4 @@
+import { countUnplaced } from "../web-categories/service.js";
 import type { StaffRole } from "../../generated/prisma/client.js";
 import { assertLocationAllowed } from "../../lib/access.js";
 import { prisma } from "../../lib/prisma.js";
@@ -53,16 +54,17 @@ async function storeBadges(staff: Staff): Promise<Badges> {
   return { transfers: arriving + returnRequests, returnRequests, notifications: shopRequests + unread, billsDue: bills, attendance, toPack };
 }
 
-/** Website admin: orders to pack or ship, store submissions to decide, unsent OTPs. */
+/** Website admin: orders to pack or ship, store submissions to decide, unsent OTPs, online products with no website category. */
 async function adminBadges(staff: Staff): Promise<Badges> {
   const full = FULL.includes(staff.role);
-  const [orders, fromStore, otp, refunds] = await Promise.all([
+  const [orders, fromStore, otp, refunds, webCategories] = await Promise.all([
     full ? prisma.order.count({ where: { status: { in: ["PAID", "PACKED"] } } }) : Promise.resolve(0),
     STORE_SIDE.includes(staff.role) ? prisma.websiteSubmission.count({ where: { status: "PENDING" } }) : Promise.resolve(0),
     full ? prisma.otpRequest.count({ where: { expiresAt: { gt: new Date() }, sentAt: null } }) : Promise.resolve(0),
     full ? countOpenRefunds() : Promise.resolve(0),
+    STORE_SIDE.includes(staff.role) ? countUnplaced() : Promise.resolve(0),
   ]);
-  return { orders, fromStore, otp, refunds };
+  return { orders, fromStore, otp, refunds, webCategories };
 }
 
 /**
