@@ -1,5 +1,7 @@
-import { useQuery } from '@tanstack/react-query'
-import { useLocation, useParams } from 'react-router'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import { useLocation, useNavigate, useParams } from 'react-router'
+import { SaleDeleteDialog, useCanDelete } from '../../components/SaleDeleteDialog.tsx'
 import { Receipt } from '../../components/Receipt.tsx'
 import { Banner, Button, ButtonLink, ErrorState, LoadingState, Page } from '@boon/ui'
 import { formatPaise } from '../../lib/format.ts'
@@ -15,9 +17,14 @@ export function ReceiptPage() {
   const canReturn = receipt.data?.items.some((i) => i.qty > i.returnedQty) ?? false
   const me = useQuery({ queryKey: meQueryKey, queryFn: fetchMe })
   const canEdit = !!receipt.data?.editable && !!me.data && canEditBills(me.data)
+  const canDelete = useCanDelete()
+  const [deleting, setDeleting] = useState(false)
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const actions = [
     ...(canEdit ? [{ label: 'Edit', icon: 'clock' as const, to: `/sales/${encodeURIComponent(orderNo)}/edit` }] : []),
     ...(receipt.data && canReturn ? [{ label: 'Return / exchange', icon: 'back' as const, to: `/sales/${encodeURIComponent(orderNo)}/return` }] : []),
+    ...(receipt.data && canDelete ? [{ label: 'Delete bill', icon: 'trash' as const, critical: true, onSelect: () => setDeleting(true) }] : []),
   ]
   return (
     <Page
@@ -60,6 +67,14 @@ export function ReceiptPage() {
           <Receipt data={receipt.data} />
         </>
       )}
+      <SaleDeleteDialog
+        orderNo={deleting ? orderNo : null}
+        onClose={() => setDeleting(false)}
+        onDeleted={() => {
+          void queryClient.invalidateQueries({ queryKey: ['pos'] })
+          navigate('/sales', { replace: true })
+        }}
+      />
     </Page>
   )
 }

@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useShop } from '../../components/Layout.tsx'
 import { SaleDeleteDialog, useCanDelete } from '../../components/SaleDeleteDialog.tsx'
-import { ButtonLink, Card, DeleteButton, EmptyState, Page, ResponsiveTable, Toolbar } from '@boon/ui'
+import { Badge, ButtonLink, Card, DeleteButton, EmptyState, Page, ResponsiveTable, Toolbar, breakpoints, useIsBelow } from '@boon/ui'
 import { formatPaise } from '../../lib/format.ts'
 import { fieldClass } from '../../lib/forms.ts'
 import { fetchSales, formatIstTime, methodLabel, paymentMethods, salesWindowStart, todayIst, type PaymentMethod } from '../../lib/pos.ts'
@@ -33,6 +33,8 @@ export function SalesPage() {
   const [deleting, setDeleting] = useState<string | null>(null)
   const [draft, setDraft] = useState(q)
   const canEdit = me.data ? canEditBills(me.data) : false
+  // Phones show the ops-style card rows; edit, return, reprint and delete live on the bill itself.
+  const phone = useIsBelow(breakpoints.cards)
 
   const setParam = (key: string, value: string) => {
     const next = new URLSearchParams(params)
@@ -132,12 +134,17 @@ export function SalesPage() {
               { id: 'total', header: 'Total', numeric: true, cell: total },
             ]}
             card={{
-              primary: (s) => s.orderNo,
+              primary: (s) => (
+                <span className="flex flex-wrap items-center gap-2">
+                  {s.orderNo}
+                  {s.refunded > 0 && <Badge tone="warning">Returned</Badge>}
+                </span>
+              ),
               secondary: (s) =>
-                `${formatIstTime(s.createdAt)}${s.editedAt ? ` (edited ${formatIstTime(s.editedAt)})` : ''} · ${customerText(s)} · ${s.methods.map(methodLabel).join(' + ')} · Billed by ${s.cashierName ?? '—'} · Assisted by ${s.assistedByName ?? '—'}`,
+                `${formatIstTime(s.createdAt)}${s.editedAt ? ` (edited ${formatIstTime(s.editedAt)})` : ''} · ${customerText(s)} · ${s.itemCount} item${s.itemCount === 1 ? '' : 's'} · ${s.methods.map(methodLabel).join(' + ')} · Billed by ${s.cashierName ?? '—'}${s.assistedByName ? ` · Assisted by ${s.assistedByName}` : ''}`,
               trailing: total,
             }}
-            rowActions={(s) => (
+            rowActions={phone ? undefined : (s) => (
               <div className="flex justify-end gap-2">
                 <ButtonLink to={`/receipt/${encodeURIComponent(s.orderNo)}`} className="min-h-11 px-4 max-sm:hidden">
                   View / reprint
