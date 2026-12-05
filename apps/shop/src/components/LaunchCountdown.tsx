@@ -24,11 +24,11 @@ export function LaunchCountdown() {
 
   return (
     <section aria-labelledby="launch-heading" className="bg-sky-50">
-      <div className="container-page flex flex-col items-start gap-5 py-8 md:flex-row md:items-center md:justify-between">
-        <div>
+      <div className="container-page flex flex-col items-center gap-5 py-8 text-center">
+        <div className="flex flex-col items-center">
           <h2 id="launch-heading" className="type-h2">{left ? `Ordering opens ${launchDay(launchAt)}` : 'Ordering is now open'}</h2>
           {left && <p className="sr-only">Online ordering opens at midnight India time on {launchDay(launchAt)}.</p>}
-          <div aria-hidden className="mt-3 flex min-h-16 gap-3">
+          <div aria-hidden className="mt-3 flex min-h-16 flex-wrap justify-center gap-3">
             {units.map((u) => (
               <div key={u.unit} className="grid w-20 place-items-center rounded-2xl bg-white py-2 shadow-sm">
                 <span className="text-2xl font-semibold tabular-nums text-ink">{String(u.value).padStart(2, '0')}</span>

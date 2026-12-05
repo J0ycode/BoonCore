@@ -43,7 +43,7 @@ function Badge({ count }: { count: number }) {
 function MegaMenu({ categories }: { categories: CategoryNode[] }) {
   return (
     <nav aria-label="Categories" className="hidden border-t border-white/10 lg:block">
-      <ul className="container-page flex items-center">
+      <ul className="container-page flex items-center justify-evenly">
         {categories.map((c) => (
           <li key={c.id}>
             <NavLink
