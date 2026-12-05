@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
 import { Navigate, useLocation } from 'react-router'
-import { AuthInput, AuthLayout, AuthPasswordInput, AuthSubmit, Banner, Field, ForgetDeviceNotifications, TestRolePicker } from '@boon/ui'
-import { ApiError, fetchMe, login, meQueryKey, type StaffRole } from '../lib/api.ts'
+import { AuthInput, AuthLayout, AuthPasswordInput, AuthSubmit, Banner, Field, ForgetDeviceNotifications, PasskeySignIn, TestRolePicker } from '@boon/ui'
+import { ApiError, fetchMe, login, meQueryKey, type StaffRole, type StaffUser } from '../lib/api.ts'
 
 const APP_NAME = 'Store system'
 
@@ -90,6 +90,7 @@ export function LoginPage() {
           Sign in
         </AuthSubmit>
       </form>
+      <PasskeySignIn<StaffUser> onSignedIn={(user) => queryClient.setQueryData(meQueryKey, user)} />
       <ForgetDeviceNotifications />
     </AuthLayout>
   )

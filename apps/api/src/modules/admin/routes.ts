@@ -1,5 +1,6 @@
 import argon2 from "argon2";
-import { Router } from "express";
+import { Router, type Response } from "express";
+import type { StaffRole } from "../../generated/prisma/enums.js";
 import { z } from "zod";
 import { allowedLocationIds, requireOtpAccess } from "../../lib/access.js";
 import { clearSession, readStaffSubject, requireStaff, setSession } from "../../lib/auth.js";
@@ -73,12 +74,20 @@ adminRouter.post("/auth/login", async (req, res) => {
     res.json({ user: { ...actor, name: `${actor.name} (${user.name})`, allowedLocationIds: shops, testMode: true } });
     return;
   }
+  await sendStaffSession(res, user);
+});
+
+/** Issues the staff session and answers with the signed-in user. Shared by password and passkey sign-in. */
+export async function sendStaffSession(
+  res: Response,
+  user: { id: number; name: string; username: string; role: StaffRole; canSendOtp: boolean; tokenVersion: number },
+) {
   setSession(res, "staff", user.id, user.tokenVersion);
-  const { id, name, role, canSendOtp } = user;
+  const { id, name, username, role, canSendOtp } = user;
   // Same shape as /auth/me so the apps can cache it as the signed-in user.
   const tester = isStaging() ? { tester: { realRole: role, actingAs: null } } : {};
   res.json({ user: { id, name, username, role, canSendOtp, allowedLocationIds: await allowedLocationIds(user), ...tester } });
-});
+}
 
 /**
  * Ends this browser's staff session without signing the account out elsewhere: the app calls it when it opens in a fresh

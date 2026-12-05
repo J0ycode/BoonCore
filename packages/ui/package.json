@@ -19,6 +19,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@simplewebauthn/browser": "14.0.0",
     "@zxing/browser": "0.2.1",
     "@zxing/library": "0.23.0",
     "web-vitals": "^6.2.3"

@@ -13,6 +13,7 @@ import { accountRouter } from "./modules/account/routes.js";
 import { activityMiddleware } from "./modules/activity/capture.js";
 import { activityRouter } from "./modules/activity/routes.js";
 import { adminRouter } from "./modules/admin/routes.js";
+import { passkeyAdminRouter, passkeyRouter } from "./modules/passkeys/routes.js";
 import { adminDashboardRouter } from "./modules/admin-dashboard/routes.js";
 import { adminInventoryRouter } from "./modules/admin-inventory/routes.js";
 import { adminOrdersRouter } from "./modules/admin-orders/routes.js";
@@ -178,6 +179,8 @@ export function createApp() {
   // Signed out on purpose: a login page turns off this device's notifications by its endpoint (the capability).
   app.use("/api/admin/notifications/push/subscribe-by-endpoint", publicPushRouter);
   app.use("/api/admin/notifications", requireStaff, requireRole(...access.full), notificationsRouter);
+  app.use("/api/admin/auth/passkey", passkeyRouter);
+  app.use("/api/admin/passkeys", passkeyAdminRouter);
   app.use("/api/admin", adminRouter);
   app.use("/api", accountRouter);
   app.use("/api", backInStockRouter);

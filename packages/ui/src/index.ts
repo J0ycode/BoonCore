@@ -1,6 +1,7 @@
 export { AppShell, AuthLayout, TabBar, TestModeBanner, TestRolePicker, TEST_ROLE_LABELS, roleLabel, type ShellNavItem, type ShellNavSection, type ShellUser } from './AppShell.tsx'
 export { StagingBanner, TesterSwitch, isStagingBuild, type TesterInfo } from './Staging.tsx'
 export { AuthInput, AuthPasswordInput, AuthSubmit } from './Auth.tsx'
+export { PasskeyMenuItem, PasskeySignIn, usePlatformAuthenticator } from './Passkey.tsx'
 export { AttendanceBadge, AttendancePortal } from './Attendance.tsx'
 export { AttendanceKiosk, PinInput, type KioskMarkInput } from './AttendanceKiosk.tsx'
 export { CheckOutConfirm, ShiftControl, checkOutPrompt, checkedOutMessage, useNow } from './AttendanceCheckOut.tsx'
