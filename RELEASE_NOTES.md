@@ -7,9 +7,11 @@ Each section starts with "## V<version> — <date>" and holds "### New", "### Im
 ## V1.19 — 2026-12-05
 
 ### Improved
-- The website menu now shows only the main categories. Subcategories still appear as filters on each category page.
-- When you publish a product from the "From store" inbox, you now pick its website category. You can change it later on the product page, and it does not change the in-store category.
-- Products already online stay in their current category until you give them a website category.
+- The website now has its own 4 main categories: Baby Clothing, Baby Accessories, Maternity Wear and Accessories, and Daily Essentials. The menu shows only these 4, and each one's page shows its subcategories as filters.
+- New "Website categories" page in admin: rename the 4 main categories, and add, rename, reorder or delete their subcategories. Store and POS categories do not change.
+- On the same page, link each store category to a website category so its products appear there automatically. The page lists any online product that has no website category yet.
+- When publishing from the "From store" inbox or editing a product, you can pick its website category. It overrides the store category link.
+- Old category links on the website go to the matching new category page.
 
 ## V1.18 — 2026-12-05
 
