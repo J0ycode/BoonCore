@@ -1663,7 +1663,7 @@ model PushSubscription {
   p256dh           String
   auth             String
   userAgent        String?
-  categories       String[]        @default(["SALE", "LOGIN", "SECURITY", "APPROVAL"])
+  categories       String[]        @default(["SALE", "LOGIN", "SECURITY", "APPROVAL", "DAY_CLOSE"])
   /// MOBILE keeps receiving after sign-out (the installed web app); DESKTOP only while its session lasts.
   deviceClass      PushDeviceClass @default(DESKTOP)
   /// Browser and OS for display, e.g. "Chrome on Android". Derived from the user agent.

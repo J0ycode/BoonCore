@@ -15,6 +15,7 @@ const TITLES: Record<NotificationCategory, string> = {
   SALE: "Boon Baby new sale",
   LOGIN: "Boon Baby staff sign-in",
   APPROVAL: "Boon Baby approval needed",
+  DAY_CLOSE: "Boon Baby day close",
 };
 
 type NewNotification = {
@@ -32,6 +33,8 @@ type NewNotification = {
   dedupeKey?: string;
   /** Ops path the notification opens; defaults to the category's dashboard view. */
   path?: string;
+  /** Push title; defaults to the category title. */
+  title?: string;
   createdAt?: Date;
 };
 
@@ -61,7 +64,7 @@ export async function createNotification(n: NewNotification): Promise<boolean> {
     throw err;
   }
   const url = n.path ? `${opsOrigin()}${n.path}` : opsUrlFor(n.category);
-  sendPush(n.category, { title: TITLES[n.category], body: n.summary, tag: n.key, url }, { excludeUserId: n.actorUserId }).catch((err) =>
+  sendPush(n.category, { title: n.title ?? TITLES[n.category], body: n.summary, tag: n.key, url }, { excludeUserId: n.actorUserId }).catch((err) =>
     console.error("[notify] push failed", err instanceof Error ? err.message : err),
   );
   return true;
@@ -115,6 +118,41 @@ export async function notifyPosSale(orderNo: string, editId?: number) {
     actorUserId: order.posSale.cashierId,
     dedupeKey: editId ? `pos-sale-${order.id}-edit-${editId}` : `pos-sale-${order.id}`,
     path: "/dashboard?category=pos",
+  });
+}
+
+/** Variance with its sign: "+₹50", "-₹20" or "₹0". */
+const signedRupees = (paise: number) => (paise > 0 ? `+${rupees(paise)}` : paise < 0 ? `-${rupees(-paise)}` : rupees(0));
+
+/**
+ * A shop's day tally saved at the till (the day close). The first save says "Day closed"; later saves of the same day
+ * say "Day close updated". Reads the stored row after the save has committed.
+ */
+export async function notifyPosDayClose(dayCloseId: number) {
+  const c = await prisma.posDayClose.findUnique({
+    where: { id: dayCloseId },
+    select: {
+      day: true, locationId: true, countedCash: true, expectedCash: true, variance: true, saleCount: true, netSales: true, saveCount: true,
+      lastSavedById: true, lastSavedByName: true, location: { select: { name: true } },
+    },
+  });
+  if (!c) return false;
+  const staffCode = c.lastSavedById
+    ? (await prisma.user.findUnique({ where: { id: c.lastSavedById }, select: { staffCode: true } }))?.staffCode
+    : null;
+  const by = `${c.lastSavedByName ?? "staff"}${staffCode ? ` (${staffCode})` : ""}`;
+  const closed = c.countedCash === null ? "Not counted" : `Closed ${rupees(c.countedCash)}`;
+  const variance = c.variance === null ? "Variance n/a" : `Variance ${signedRupees(c.variance)}`;
+  const updated = c.saveCount > 1;
+  return createNotification({
+    category: "DAY_CLOSE",
+    kind: "pos-day-close",
+    key: `day-close-${dayCloseId}`,
+    title: `${updated ? "Day close updated" : "Day closed"} · ${c.location.name}`,
+    summary: `${c.day} · ${closed} · ${c.saleCount} bills ${rupees(c.netSales)} · ${variance} · by ${by}`,
+    app: "pos",
+    dedupeKey: `pos-day-close-${dayCloseId}-${c.saveCount}`,
+    path: `/reports/day-close?shop=${c.locationId}&day=${c.day}`,
   });
 }
 

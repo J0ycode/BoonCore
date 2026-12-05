@@ -24,7 +24,7 @@ import {
 } from "./schema.js";
 import * as pos from "./service.js";
 import * as verification from "./verification.js";
-import { notifyInBackground, notifyPosReturn, notifyPosSale, notifyPosWithdrawal } from "../security/notify.js";
+import { notifyInBackground, notifyPosDayClose, notifyPosReturn, notifyPosSale, notifyPosWithdrawal } from "../security/notify.js";
 import { posAccessRouter } from "../shop-access/routes.js";
 import { customerIdParam, scopedListQuery } from "../customers/schema.js";
 import { getScopedCustomer, listScopedCustomers } from "../customers/service.js";
@@ -255,6 +255,7 @@ posRouter.post("/day/tally", async (req, res) => {
   assertDayAllowed(req.staff!, day);
   const { id, ...result } = await pos.saveTally(locationId, day, note, denominations, req.staff!);
   await audit(req, { action: "pos.tally_saved", targetType: "PosDayClose", targetId: id, fields: ["countedCash", "denominations", "note"] });
+  notifyInBackground(() => notifyPosDayClose(id));
   res.status(201).json(limitPreviousClose(req.staff!, result));
 });
 

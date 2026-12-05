@@ -196,7 +196,7 @@ describe("shop access requests", () => {
     expect(categoriesFor("STAFF")).toEqual([]);
 
     const ownerList = (await agents.owner.get("/api/admin/notifications?category=APPROVAL").expect(200)).body;
-    expect(ownerList.categories).toEqual(["SALE", "LOGIN", "APPROVAL"]);
+    expect(ownerList.categories).toEqual(["SALE", "LOGIN", "APPROVAL", "DAY_CLOSE"]);
     expect(ownerList.items.some((n: { summary: string }) => n.summary.includes("sat staff") && n.summary.includes("sat Shop B"))).toBe(true);
     expect((await agents.staff.get("/api/admin/notifications")).status).toBe(403);
 

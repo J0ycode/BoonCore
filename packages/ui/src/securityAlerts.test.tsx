@@ -70,9 +70,9 @@ describe('notification bell helpers', () => {
 
 describe('category chips', () => {
   it('never offers security to owners', () => {
-    expect(audienceCategories('owner')).toEqual(['SALE', 'LOGIN', 'APPROVAL'])
-    expect(audienceCategories('developer')).toEqual(['SALE', 'LOGIN', 'SECURITY', 'APPROVAL'])
-    expect(notificationChips('owner', { SALE: 2, LOGIN: 1 }).map((c) => c.id)).toEqual(['ALL', 'SALE', 'LOGIN', 'APPROVAL'])
+    expect(audienceCategories('owner')).toEqual(['SALE', 'LOGIN', 'APPROVAL', 'DAY_CLOSE'])
+    expect(audienceCategories('developer')).toEqual(['SALE', 'LOGIN', 'SECURITY', 'APPROVAL', 'DAY_CLOSE'])
+    expect(notificationChips('owner', { SALE: 2, LOGIN: 1 }).map((c) => c.id)).toEqual(['ALL', 'SALE', 'LOGIN', 'APPROVAL', 'DAY_CLOSE'])
   })
 
   it('totals unread counts on All and ignores categories the audience cannot see', () => {
@@ -82,6 +82,7 @@ describe('category chips', () => {
       { id: 'SALE', label: 'Sales', unread: 2 },
       { id: 'LOGIN', label: 'Sign-ins', unread: 1 },
       { id: 'APPROVAL', label: 'Approvals', unread: 0 },
+      { id: 'DAY_CLOSE', label: 'Day close', unread: 0 },
     ])
   })
 
@@ -102,13 +103,13 @@ describe('device switches', () => {
 
   it('shows one switch per category with its state, security only for developers', () => {
     const owner = renderToStaticMarkup(<NotificationSwitches audience="owner" className="x" state={{ status: 'on', categories: ['SALE'] }} />)
-    expect(owner.match(/role="switch"/g)).toHaveLength(3)
+    expect(owner.match(/role="switch"/g)).toHaveLength(4)
     expect(owner).toMatch(/aria-checked="true"[^>]*>.*Sales/)
     expect(owner).toMatch(/aria-checked="false"[^>]*>.*Sign-ins/)
     expect(owner).not.toContain('Security')
     expect(owner).toMatch(/aria-checked="false"[^>]*>.*Approvals/)
     const dev = renderToStaticMarkup(<NotificationSwitches audience="developer" className="x" state={{ status: 'off', categories: [] }} />)
-    expect(dev.match(/aria-checked="false"/g)).toHaveLength(4)
+    expect(dev.match(/aria-checked="false"/g)).toHaveLength(5)
     expect(dev).toContain('Security')
   })
 

@@ -3,18 +3,19 @@ import type { StaffRole } from "../../generated/prisma/enums.js";
 import { prisma, isTestMode } from "../../lib/prisma.js";
 import { setting } from "../../lib/serviceSettings.js";
 
-export const NOTIFICATION_CATEGORIES = ["SALE", "LOGIN", "SECURITY", "APPROVAL"] as const;
+export const NOTIFICATION_CATEGORIES = ["SALE", "LOGIN", "SECURITY", "APPROVAL", "DAY_CLOSE"] as const;
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
 
 /**
  * Who may receive each category. SECURITY stays with DEVELOPER accounts; the owner never sees developer options.
- * APPROVAL: requests waiting for an owner decision (shop access).
+ * APPROVAL: requests waiting for an owner decision (shop access). DAY_CLOSE: a shop's day tally saved at the till.
  */
 export const CATEGORY_ROLES = {
   SALE: ["DEVELOPER", "OWNER"],
   LOGIN: ["DEVELOPER", "OWNER"],
   SECURITY: ["DEVELOPER"],
   APPROVAL: ["DEVELOPER", "OWNER"],
+  DAY_CLOSE: ["DEVELOPER", "OWNER"],
 } as const satisfies Record<NotificationCategory, readonly StaffRole[]>;
 
 export const categoriesFor = (role: StaffRole): NotificationCategory[] =>
@@ -76,6 +77,7 @@ const CATEGORY_VIEW: Record<NotificationCategory, string> = {
   SALE: "/dashboard",
   LOGIN: "/dashboard?category=auth",
   APPROVAL: "/shop-access",
+  DAY_CLOSE: "/reports/day-close",
 };
 export const opsUrlFor = (category: NotificationCategory, env: Record<string, string | undefined> = process.env) =>
   `${opsOrigin(env)}${CATEGORY_VIEW[category]}`;
@@ -85,6 +87,7 @@ const SUMMARY_NOUN: Record<NotificationCategory, string> = {
   LOGIN: "sign-ins",
   SECURITY: "security alerts",
   APPROVAL: "approval requests",
+  DAY_CLOSE: "day closes",
 };
 const RATE_WINDOW_MS = 60_000;
 export const RATE_LIMIT_PER_DEVICE = 20;

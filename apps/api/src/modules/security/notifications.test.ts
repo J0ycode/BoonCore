@@ -107,7 +107,7 @@ describe("owner visibility", () => {
 
     const ownerAgent = await login(owner);
     const list = (await ownerAgent.get("/api/admin/notifications").expect(200)).body;
-    expect(list.categories).toEqual(["SALE", "LOGIN", "APPROVAL"]);
+    expect(list.categories).toEqual(["SALE", "LOGIN", "APPROVAL", "DAY_CLOSE"]);
     expect(list.items.every((i: { category: string }) => i.category !== "SECURITY")).toBe(true);
     expect(list.unreadByCategory.SECURITY).toBeUndefined();
     expect((await ownerAgent.get("/api/admin/notifications?category=SECURITY").expect(200)).body.items).toEqual([]);
@@ -137,7 +137,7 @@ describe("device preferences", () => {
   it("only pushes the categories a device kept on", async () => {
     const ownerAgent = await login(owner);
     const state = (await ownerAgent.post("/api/admin/notifications/push/device").send({ endpoint: ownerEndpoint }).expect(200)).body;
-    expect(state).toEqual({ available: ["SALE", "LOGIN", "APPROVAL"], subscribed: true, categories: ["SALE", "LOGIN"], deviceClass: "DESKTOP" });
+    expect(state).toEqual({ available: ["SALE", "LOGIN", "APPROVAL", "DAY_CLOSE"], subscribed: true, categories: ["SALE", "LOGIN"], deviceClass: "DESKTOP" });
     await ownerAgent.put("/api/admin/notifications/push/device").send({ endpoint: ownerEndpoint, categories: ["SALE"] }).expect(200);
     webpush.sendNotification.mockClear();
     await login(cashier);

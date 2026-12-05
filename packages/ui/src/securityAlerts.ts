@@ -5,7 +5,7 @@
 
 const API = '/api/admin/notifications'
 
-export type NotificationCategory = 'SALE' | 'LOGIN' | 'SECURITY' | 'APPROVAL'
+export type NotificationCategory = 'SALE' | 'LOGIN' | 'SECURITY' | 'APPROVAL' | 'DAY_CLOSE'
 /** Who is signed in: developers also get security alerts; owners never see them. */
 export type NotificationAudience = 'developer' | 'owner'
 
@@ -31,11 +31,12 @@ export const CATEGORY_LABELS: Record<NotificationCategory, string> = {
   LOGIN: 'Sign-ins',
   SECURITY: 'Security',
   APPROVAL: 'Approvals',
+  DAY_CLOSE: 'Day close',
 }
 
 /** The categories an audience may see, in display order. */
 export const audienceCategories = (audience: NotificationAudience): NotificationCategory[] =>
-  audience === 'developer' ? ['SALE', 'LOGIN', 'SECURITY', 'APPROVAL'] : ['SALE', 'LOGIN', 'APPROVAL']
+  audience === 'developer' ? ['SALE', 'LOGIN', 'SECURITY', 'APPROVAL', 'DAY_CLOSE'] : ['SALE', 'LOGIN', 'APPROVAL', 'DAY_CLOSE']
 
 /** Filter chips: "All" plus one per category, each with its unread count. */
 export function notificationChips(audience: NotificationAudience, unreadByCategory: StaffNotifications['unreadByCategory']) {
@@ -55,6 +56,7 @@ export function notificationHref(n: Pick<StaffNotification, 'category' | 'kind'>
   if (n.category === 'SECURITY') return `${opsOrigin}/dashboard?severity=SECURITY`
   if (n.category === 'LOGIN') return `${opsOrigin}/dashboard?category=auth`
   if (n.category === 'APPROVAL') return `${opsOrigin}/shop-access`
+  if (n.category === 'DAY_CLOSE') return `${opsOrigin}/reports/day-close`
   return `${opsOrigin}/dashboard?category=${POS_KINDS.has(n.kind) ? 'pos' : 'orders'}`
 }
 
