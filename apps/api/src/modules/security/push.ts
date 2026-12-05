@@ -215,6 +215,11 @@ export async function sendPush(
   return { ...(await settle(results)), held, skipped: false };
 }
 
-/** Removes every device of a user, phones included: a password change, ended sessions or deactivation. */
-export const forgetAllDevices = (userId: number, db: Pick<typeof prisma, "pushSubscription"> = prisma) =>
-  db.pushSubscription.deleteMany({ where: { userId } });
+/**
+ * Removes every device of a user, phones included: a password change, ended sessions or deactivation.
+ * Fingerprint / Face ID passkeys go too, so a lost phone cannot sign back in after "sign out everywhere".
+ */
+export const forgetAllDevices = async (userId: number, db: Pick<typeof prisma, "pushSubscription" | "staffPasskey"> = prisma) => {
+  await db.staffPasskey.deleteMany({ where: { userId } });
+  return db.pushSubscription.deleteMany({ where: { userId } });
+};

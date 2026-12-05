@@ -6,6 +6,11 @@ Each section starts with "## V<version> — <date>" and holds "### New", "### Im
 
 ## V1.22 — 2026-12-05
 
+### New
+- Owners and developers can sign in with fingerprint or Face ID. Set it up once from the account menu ("Use fingerprint / Face ID on this phone", needs your password), then tap "Sign in with fingerprint or Face ID" on any staff app's login screen.
+- One phone setup works on POS, store, admin and ops. Remove a phone from the same menu at any time.
+- A password change, "sign out everywhere" or losing owner/developer access removes fingerprint / Face ID sign-in from every phone.
+
 ### Improved
 - Ops opens on the Reports page with today's figures. Customers is still in the menu.
 

@@ -27,8 +27,8 @@ import { uaFamily } from "../security/routes.js";
 
 /**
  * Fingerprint / Face ID sign-in (WebAuthn passkeys), for OWNER and DEVELOPER accounts only. A passkey sign-in issues the
- * same staff session as the password (same tokenVersion), so "sign out everywhere" and a password change end passkey
- * sessions too, but keep the passkeys themselves. Removing a passkey, or the account losing its role, ends its use.
+ * same staff session as the password (same tokenVersion). "Sign out everywhere", a password change or reset and
+ * deactivation also delete the passkeys (forgetAllDevices); an ordinary logout keeps them. Removing a passkey, or the account losing its role, ends its use.
  */
 export const PASSKEY_ROLES: readonly StaffRole[] = access.full;
 const canUsePasskey = (role: StaffRole) => PASSKEY_ROLES.includes(role);
