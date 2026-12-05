@@ -1,6 +1,8 @@
 import { Router } from "express";
 import { requireCustomer } from "../../lib/auth.js";
 import { idParam } from "../../lib/validators.js";
+import { HttpError } from "../../middleware/error.js";
+import { maskAddress } from "../auth/phoneLogin.js";
 import { createAddress, deleteAddress, listAddresses, updateAddress } from "./addresses.js";
 import { getCart, mergeCart, removeCartItem, setCartItem } from "./cart.js";
 import { addressBody, addressPatch, mergeBody, productParam, qtyBody, variantParam, wishlistBody } from "./schema.js";
@@ -47,7 +49,9 @@ accountRouter.delete("/wishlist/:productId", async (req, res) => {
 });
 
 accountRouter.get("/addresses", async (req, res) => {
-  res.json({ addresses: await listAddresses(req.customerId!) });
+  const addresses = await listAddresses(req.customerId!);
+  // A phone + name sign-in is unverified: it must not read someone else's saved home address.
+  res.json({ addresses: req.phoneLoginSession ? addresses.map((a) => ({ ...maskAddress(a), masked: true })) : addresses });
 });
 
 accountRouter.post("/addresses", async (req, res) => {
@@ -55,12 +59,18 @@ accountRouter.post("/addresses", async (req, res) => {
   res.status(201).json({ address });
 });
 
+const noPhoneSession = (req: { phoneLoginSession?: unknown }) => {
+  if (req.phoneLoginSession) throw new HttpError(403, "Saved addresses cannot be changed in this sign-in. Add a new address instead.");
+};
+
 accountRouter.patch("/addresses/:id", async (req, res) => {
+  noPhoneSession(req);
   const { id } = idParam.parse(req.params);
   res.json({ address: await updateAddress(req.customerId!, id, addressPatch.parse(req.body)) });
 });
 
 accountRouter.delete("/addresses/:id", async (req, res) => {
+  noPhoneSession(req);
   const { id } = idParam.parse(req.params);
   await deleteAddress(req.customerId!, id);
   res.status(204).end();

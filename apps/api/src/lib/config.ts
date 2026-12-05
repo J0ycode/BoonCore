@@ -5,6 +5,11 @@ export const isProduction = process.env.NODE_ENV === "production";
 
 /** The test (staging) copy of the site: only tester accounts sign in, and testers may switch the role they act as. Read per call. */
 export const isStaging = () => process.env.STAGING === "1";
+/**
+ * Customer sign-in by WhatsApp OTP and WhatsApp code. Off by default since the 15 Dec launch (phone + name sign-in
+ * replaced them); set CUSTOMER_OTP_LOGIN=true to bring them back. The code paths stay in place.
+ */
+export const otpLoginEnabled = () => process.env.CUSTOMER_OTP_LOGIN === "true";
 
 /** Roles a tester may act as on the staging site. */
 export const ACTING_ROLES = ["OWNER", "DEVELOPER", "STAFF", "STORE_STAFF"] as const;

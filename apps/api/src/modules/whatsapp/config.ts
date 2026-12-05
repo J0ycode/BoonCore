@@ -1,3 +1,4 @@
+import { otpLoginEnabled } from "../../lib/config.js";
 import { Prisma } from "../../generated/prisma/client.js";
 import { mainPrisma, prisma } from "../../lib/prisma.js";
 import { setting } from "../../lib/serviceSettings.js";
@@ -119,7 +120,7 @@ export function resetConfigCache() {
 /** Webhook can be verified and messages trusted. */
 export const webhookReady = (c: WhatsAppConfig) => Boolean(c.appSecret && c.verifyToken && c.phoneNumberId);
 /** The shop may offer "Verify on WhatsApp". */
-export const loginAvailable = (c: WhatsAppConfig | null) => Boolean(c && c.enabled && c.businessNumber && webhookReady(c));
+export const loginAvailable = (c: WhatsAppConfig | null) => Boolean(otpLoginEnabled() && c && c.enabled && c.businessNumber && webhookReady(c));
 
 export type ConfigChanges = {
   enabled?: boolean;

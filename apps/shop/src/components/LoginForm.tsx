@@ -3,7 +3,7 @@ import { useEffect, useId, useState, type FormEvent } from 'react'
 import { useLocation, useSearchParams } from 'react-router'
 import { ApiError, errorMessage } from '../lib/api.ts'
 import { usePublicSettings } from '../lib/settings.ts'
-import { googleLoginHref, pollWhatsAppLogin, requestEmailCode, requestOtp, startWhatsAppLogin, verifyEmailCode, verifyOtp, type WhatsAppChallenge } from '../lib/shop.ts'
+import { googleLoginHref, phoneLogin, pollWhatsAppLogin, requestEmailCode, requestOtp, startWhatsAppLogin, verifyEmailCode, verifyOtp, type WhatsAppChallenge } from '../lib/shop.ts'
 
 export const MOBILE_RE = /^[6-9]\d{9}$/
 const input =
@@ -279,6 +279,20 @@ export function LoginForm() {
   const cooldown = useCountdown()
   const phone = `+91${mobile}`
 
+  const signIn = async (e: FormEvent) => {
+    e.preventDefault()
+    setError(null)
+    if (!name.trim()) return setError('Please enter your name.')
+    if (!MOBILE_RE.test(mobile)) return setError('Enter a valid 10-digit mobile number starting with 6-9.')
+    setBusy(true)
+    try {
+      await phoneLogin(qc, name.trim(), phone)
+    } catch (err) {
+      setError(errorMessage(err, 'Could not sign in. Please try again.'))
+      setBusy(false)
+    }
+  }
+
   const send = async (e?: FormEvent) => {
     e?.preventDefault()
     setError(null)
@@ -334,10 +348,12 @@ export function LoginForm() {
   return (
     <div className="mx-auto max-w-sm">
       <h1 className="type-h1">Log in or sign up</h1>
-      <p className="mt-1 text-sm text-muted">We will send a one-time password to your WhatsApp.</p>
+      <p className="mt-1 text-sm text-muted">
+        {login.otp ? 'We will send a one-time password to your WhatsApp.' : 'Enter your name and mobile number to continue.'}
+      </p>
 
       {step === 'details' ? (
-        <form onSubmit={send} noValidate className="mt-6 grid gap-4">
+        <form onSubmit={login.otp ? send : signIn} noValidate className="mt-6 grid gap-4">
           <div>
             <label htmlFor={`${id}-name`} className="label mb-0">Name</label>
             <input id={`${id}-name`} className={input} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={80} required />
@@ -359,9 +375,15 @@ export function LoginForm() {
             </div>
             <p id={`${id}-mobile-hint`} className="mt-1 text-xs text-muted">10-digit Indian mobile number</p>
           </div>
-          <button type="submit" className={primary} disabled={busy || cooldown.left > 0}>
-            {busy ? 'Sending…' : cooldown.left > 0 ? `Send OTP in ${cooldown.left}s` : 'Send OTP'}
-          </button>
+          {login.otp ? (
+            <button type="submit" className={primary} disabled={busy || cooldown.left > 0}>
+              {busy ? 'Sending…' : cooldown.left > 0 ? `Send OTP in ${cooldown.left}s` : 'Send OTP'}
+            </button>
+          ) : (
+            <button type="submit" className={primary} disabled={busy}>
+              {busy ? 'Signing in…' : 'Continue'}
+            </button>
+          )}
           {login.whatsapp && (
             <button type="button" className="btn-secondary btn-lg w-full" onClick={startWhatsApp} disabled={busy}>
               Verify on WhatsApp

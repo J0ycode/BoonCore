@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { requireCustomer } from "../../lib/auth.js";
 import { cashfreeConfig } from "../../lib/config.js";
+import { assertLaunched } from "../../lib/launch.js";
 import { prisma } from "../../lib/prisma.js";
 import { limitByIp, RateLimiter } from "../../lib/rateLimit.js";
 import { HttpError } from "../../middleware/error.js";
@@ -24,7 +25,8 @@ ordersRouter.post("/checkout/quote", requireCustomer, async (req, res) => {
   const address = await prisma.address.findFirst({ where: { id: addressId, customerId: req.customerId }, select: { id: true } });
   if (!address) throw new HttpError(404, "Address not found");
   const { coupon, ...quote } = await quoteCart(prisma, req.customerId!, couponCode, giftWrap);
-  const { balance } = await creditSummary(req.customerId!);
+  // Boon Credits cannot be redeemed (or seen) in an unverified phone + name sign-in.
+  const { balance } = req.phoneLoginSession ? { balance: 0 } : await creditSummary(req.customerId!);
   const credits = { balance, usable: maxRedeemable(balance, quote.total) };
   res.json({ ...quote, coupon: coupon && { code: coupon.code, type: coupon.type, value: coupon.value }, credits });
 });
@@ -32,22 +34,26 @@ ordersRouter.post("/checkout/quote", requireCustomer, async (req, res) => {
 ordersRouter.post("/checkout", requireCustomer, async (req, res) => {
   checkoutLimiter.consume(String(req.customerId));
   const { addressId, couponCode, giftWrap, giftNote, useCredits } = checkoutBody.parse(req.body);
-  res.status(201).json(await checkout(req.customerId!, addressId, couponCode, { giftWrap, giftNote }, { useCredits }));
+  await assertLaunched();
+  const session = req.phoneLoginSession?.sid;
+  if (session && useCredits) throw new HttpError(403, "Boon Credits are coming soon for this sign-in. Please order without them.");
+  res.status(201).json(await checkout(req.customerId!, addressId, couponCode, { giftWrap, giftNote }, { useCredits, session }));
 });
 
 /** Boon Credits balance and the soonest expiry, for the account page. */
 ordersRouter.get("/credits", requireCustomer, async (req, res) => {
+  if (req.phoneLoginSession) throw new HttpError(403, "Boon Credits are coming soon for this sign-in");
   res.json(await creditSummary(req.customerId!));
 });
 
 ordersRouter.get("/orders", requireCustomer, async (req, res) => {
   const { page, limit } = ordersQuery.parse(req.query);
-  res.json(await listMyOrders(req.customerId!, page, limit));
+  res.json(await listMyOrders(req.customerId!, page, limit, req.phoneLoginSession?.sid));
 });
 
 ordersRouter.get("/orders/:orderNo", requireCustomer, async (req, res) => {
   const { orderNo } = orderNoParam.parse(req.params);
-  res.json({ order: await getMyOrder(req.customerId!, orderNo) });
+  res.json({ order: await getMyOrder(req.customerId!, orderNo, req.phoneLoginSession?.sid) });
 });
 
 ordersRouter.get("/orders/:orderNo/payment-status", requireCustomer, async (req, res) => {

@@ -25,7 +25,7 @@ export async function checkout(
   addressId: number,
   couponCode?: string,
   gift: { giftWrap?: boolean; giftNote?: string } = {},
-  opts: { useCredits?: boolean } = {},
+  opts: { useCredits?: boolean; session?: string } = {},
 ) {
   const cf = requireCashfree();
   const address = await prisma.address.findFirst({ where: { id: addressId, customerId } });
@@ -53,6 +53,7 @@ export async function checkout(
       data: {
         orderNo: `TMP-${randomUUID()}`,
         customerId,
+        loginSessionId: opts.session ?? null,
         shipName: address.name,
         shipPhone: address.phone,
         shipLine1: address.line1,

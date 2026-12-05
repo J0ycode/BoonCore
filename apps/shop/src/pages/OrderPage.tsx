@@ -11,7 +11,10 @@ import { useMe } from '../lib/shop.ts'
 
 /** Boon Credits balance and the soonest expiry, shown above the orders. */
 function BoonCredits() {
-  const credits = useCredits()
+  const limited = Boolean(useMe().data?.limited)
+  const credits = useCredits(!limited)
+  // Unverified phone + name sign-in: credits cannot be used, so the balance is not shown either.
+  if (limited) return <p className="mt-2 text-sm text-muted">Boon Credits: coming soon for this sign-in.</p>
   if (credits.isPending) return <p aria-busy className="mt-2 text-sm text-muted">Loading Boon Credits…</p>
   if (credits.isError) return <p className="mt-2 text-sm text-muted">Could not load your Boon Credits.</p>
   const { balance, nextExpiry } = credits.data
@@ -54,22 +57,35 @@ export function MyOrders() {
           <ul className="mt-4 grid gap-3" aria-busy={orders.isPlaceholderData}>
             {orders.data.items.map((o) => (
               <li key={o.orderNo}>
-                <Link
-                  to={`/account/orders/${o.orderNo}`}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-line p-4 text-sm hover:border-ink/30 focus-visible:outline-2 focus-visible:outline-sky-700"
-                >
-                  <span>
-                    <span className="block font-semibold">{o.orderNo}</span>
-                    <span className="block text-muted">
-                      {o.firstItemName}
-                      {o.itemCount > 1 && ` + ${o.itemCount - 1} more`} · <time dateTime={o.createdAt}>{formatDate(o.createdAt)}</time>
+                {o.detailsHidden ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-line p-4 text-sm">
+                    <span>
+                      <span className="block font-semibold">{o.orderNo}</span>
+                      <time dateTime={o.createdAt} className="block text-muted">{formatDate(o.createdAt)}</time>
                     </span>
-                  </span>
-                  <span className="text-right">
-                    <span className="block font-semibold">{formatPrice(o.total)}</span>
-                    <span className="block text-muted">{statusLabels[o.status] ?? o.status}</span>
-                  </span>
-                </Link>
+                    <span className="text-right">
+                      <span className="block font-semibold">{formatPrice(o.total)}</span>
+                      <span className="block text-muted">{statusLabels[o.status] ?? o.status}</span>
+                    </span>
+                  </div>
+                ) : (
+                  <Link
+                    to={`/account/orders/${o.orderNo}`}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-line p-4 text-sm hover:border-ink/30 focus-visible:outline-2 focus-visible:outline-sky-700"
+                  >
+                    <span>
+                      <span className="block font-semibold">{o.orderNo}</span>
+                      <span className="block text-muted">
+                        {o.firstItemName}
+                        {(o.itemCount ?? 0) > 1 && ` + ${(o.itemCount ?? 0) - 1} more`} · <time dateTime={o.createdAt}>{formatDate(o.createdAt)}</time>
+                      </span>
+                    </span>
+                    <span className="text-right">
+                      <span className="block font-semibold">{formatPrice(o.total)}</span>
+                      <span className="block text-muted">{statusLabels[o.status] ?? o.status}</span>
+                    </span>
+                  </Link>
+                )}
               </li>
             ))}
           </ul>

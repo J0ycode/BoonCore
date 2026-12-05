@@ -395,6 +395,8 @@ model Order {
   customerId      Int
   customer        Customer           @relation(fields: [customerId], references: [id], onDelete: Restrict)
   channel         OrderChannel       @default(ONLINE)
+  /// Set for orders placed in an unverified phone+name sign-in: that session may see this order's full details.
+  loginSessionId  String?
   status          OrderStatus        @default(PENDING_PAYMENT)
   shipName        String
   shipPhone       String
@@ -2254,4 +2256,15 @@ model WhatsAppMessage {
   createdAt DateTime @default(now())
 
   @@index([createdAt])
+}
+
+/// Anonymous shop visitor for the admin "live now" and "visitors since launch" counts. id is a SHA-256 of a random
+/// browser id; no IP, name or other personal data.
+model SiteVisitor {
+  id          String   @id
+  firstSeenAt DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
+
+  @@index([lastSeenAt])
+  @@index([firstSeenAt])
 }

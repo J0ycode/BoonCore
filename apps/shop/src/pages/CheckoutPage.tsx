@@ -18,6 +18,7 @@ import {
   type CheckoutStarted,
   type StockProblem,
 } from '../lib/orders.ts'
+import { launchDay, useLaunch } from '../lib/launch.ts'
 import { useAddresses, useCart, useMe } from '../lib/shop.ts'
 import { AddressForm } from './AccountPage.tsx'
 
@@ -109,6 +110,7 @@ function Checkout({ me }: { me: Customer }) {
     setCouponError(null)
   }
 
+  const launch = useLaunch()
   const pay = async () => {
     if (addressId === null) return
     const trimmed = email.trim()
@@ -397,10 +399,10 @@ function Checkout({ me }: { me: Customer }) {
           <button
             type="button"
             onClick={pay}
-            disabled={!q || quote.isFetching || paying || adding}
+            disabled={!launch.open || !q || quote.isFetching || paying || adding}
             className="mt-2 btn-primary btn-lg w-full"
           >
-            {paying ? 'Opening payment…' : q ? `Pay ${formatPrice(payTotal)}` : 'Pay'}
+            {!launch.open ? `Ordering opens ${launchDay(launch.launchAt)}` : paying ? 'Opening payment…' : q ? `Pay ${formatPrice(payTotal)}` : 'Pay'}
           </button>
         )}
         <p className="mt-3 flex items-center justify-center gap-2 text-sm text-muted">

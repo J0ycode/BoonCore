@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { LAUNCH_AT, timeToLaunch } from './launch.ts'
+import { LAUNCH_AT, launchDay, launchDayShort, timeToLaunch } from './launch.ts'
 
 describe('timeToLaunch', () => {
-  it('launches at midnight IST on 10 December 2026', () => {
-    expect(new Date(LAUNCH_AT).toISOString()).toBe('2026-12-09T18:30:00.000Z')
+  it('launches at midnight IST on 15 December 2026', () => {
+    expect(new Date(LAUNCH_AT).toISOString()).toBe('2026-12-14T18:30:00.000Z')
+    expect(launchDay(LAUNCH_AT)).toBe('15 December')
+    expect(launchDayShort(LAUNCH_AT)).toBe('15 Dec')
+  })
+
+  it('counts down to an admin-set launch time', () => {
+    expect(timeToLaunch(Date.UTC(2026, 11, 20), Date.UTC(2026, 11, 21))).toEqual({ days: 1, hours: 0, minutes: 0 })
   })
 
   it('splits the time left into days, hours and minutes', () => {

@@ -19,6 +19,7 @@ import {
 import { AccountMenu, DrawerAccount } from './AccountMenu.tsx'
 import { GoogleLoginReturn } from './GoogleLoginReturn.tsx'
 import { SearchBox } from './SearchBox.tsx'
+import { useVisitHeartbeat } from '../lib/visit.ts'
 
 const year = new Date().getFullYear()
 
@@ -231,6 +232,7 @@ function useScrolledPast() {
 }
 
 export function Layout() {
+  useVisitHeartbeat()
   const { data: categories = [] } = useCategories()
   const { pathname, search, key } = useLocation()
   // The drawer is open only for the location it was opened on, so navigating closes it.

@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router'
 import { ChevronIcon, ShieldIcon, TruckIcon, WhatsAppIcon } from '../components/Icons.tsx'
 import { NotifyMe } from '../components/NotifyMe.tsx'
 import { ProductBadges } from '../components/ProductBadges.tsx'
+import { launchDayShort, useLaunch } from '../lib/launch.ts'
 import { ProductCard } from '../components/ProductCard.tsx'
 import { ResponsiveImage } from '../components/ResponsiveImage.tsx'
 import { Reviews } from '../components/Reviews.tsx'
@@ -112,6 +113,8 @@ function ProductView({ product }: { product: ProductDetail }) {
   const mrp = variant?.mrp ?? product.mrp
   const discount = variant?.discountPercent ?? product.discountPercent
   const soldOut = !product.variants.some((v) => v.inStock)
+  const launch = useLaunch()
+  const cartLabel = !launch.open ? `Launching ${launchDayShort(launch.launchAt)}` : null
   const { category } = product
   const cart = useCart()
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null)
@@ -245,10 +248,10 @@ function ProductView({ product }: { product: ProductDetail }) {
             <button
               type="button"
               onClick={addToCart}
-              disabled={!variant?.inStock || cart.isSaving}
+              disabled={Boolean(cartLabel) || !variant?.inStock || cart.isSaving}
               className="btn-primary btn-lg flex-1"
             >
-              {!variant?.inStock ? 'Out of stock' : cart.isSaving ? 'Adding…' : 'Add to cart'}
+              {cartLabel ?? (!variant?.inStock ? 'Out of stock' : cart.isSaving ? 'Adding…' : 'Add to cart')}
             </button>
             <WishlistButton
               product={{ id: product.id, slug: product.slug, name: product.name, price: product.price, mrp: product.mrp, image }}
@@ -336,10 +339,10 @@ function ProductView({ product }: { product: ProductDetail }) {
           <button
             type="button"
             onClick={addToCart}
-            disabled={!variant?.inStock || cart.isSaving}
+            disabled={Boolean(cartLabel) || !variant?.inStock || cart.isSaving}
             className="btn-primary flex-1"
           >
-            {!variant?.inStock ? 'Out of stock' : cart.isSaving ? 'Adding…' : 'Add to cart'}
+            {cartLabel ?? (!variant?.inStock ? 'Out of stock' : cart.isSaving ? 'Adding…' : 'Add to cart')}
           </button>
         </div>
       </div>

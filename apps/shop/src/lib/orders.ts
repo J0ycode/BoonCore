@@ -68,8 +68,10 @@ export type OrderSummary = {
   status: OrderStatus
   total: number
   createdAt: string
-  itemCount: number
-  firstItemName: string
+  /** null with detailsHidden: a phone + name sign-in sees only number, date, status and total of earlier orders. */
+  itemCount: number | null
+  firstItemName: string | null
+  detailsHidden?: boolean
 }
 
 export type OrderDetail = {
@@ -149,8 +151,8 @@ export const useOrders = (page: number) =>
     placeholderData: keepPreviousData,
   })
 
-export const useCredits = () =>
-  useQuery({ queryKey: ['credits'], queryFn: () => request<CreditSummary>('GET', '/credits') })
+export const useCredits = (enabled = true) =>
+  useQuery({ queryKey: ['credits'], queryFn: () => request<CreditSummary>('GET', '/credits'), enabled })
 
 export const useOrder = (orderNo: string) =>
   useQuery({

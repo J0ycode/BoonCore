@@ -168,7 +168,8 @@ export const productQuery = (slug: string) =>
 export const useProduct = (slug: string) => useQuery(productQuery(slug))
 
 /** phone is null for accounts made by Google or an email code until a phone is added. */
-export type Customer = { id: number; name: string; phone: string | null; email: string | null }
+/** `limited`: signed in with phone + name only (unverified): addresses are masked, past orders are summaries, no Boon Credits. */
+export type Customer = { id: number; name: string; phone: string | null; email: string | null; limited?: boolean }
 
 export type CartVariant = {
   id: number

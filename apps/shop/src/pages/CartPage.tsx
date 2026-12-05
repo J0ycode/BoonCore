@@ -4,6 +4,7 @@ import { ShieldIcon, TruckIcon } from '../components/Icons.tsx'
 import { ResponsiveImage } from '../components/ResponsiveImage.tsx'
 import { errorMessage, formatPrice, type CartItem } from '../lib/api.ts'
 import { SIZES } from '../lib/images.ts'
+import { launchDay, useLaunch } from '../lib/launch.ts'
 import { useCart, useMe } from '../lib/shop.ts'
 import { freeDeliveryCopy, freeDeliveryProgress, usePublicSettings } from '../lib/settings.ts'
 import { MAX_QTY, cartSubtotal } from '../lib/store.ts'
@@ -63,6 +64,7 @@ function CartLine({ item, onQty, busy }: { item: CartItem; onQty: (qty: number) 
 export function CartPage() {
   const cart = useCart()
   const { data: me } = useMe()
+  const launch = useLaunch()
   const { freeDeliveryThresholdPaise } = usePublicSettings()
   const [error, setError] = useState<string | null>(null)
 
@@ -130,9 +132,15 @@ export function CartPage() {
             <dd>{formatPrice(subtotal)}</dd>
           </dl>
           <p className="mt-1 text-sm text-muted">Delivery calculated at checkout.</p>
-          <Link to="/checkout" className="btn-primary btn-lg mt-5 w-full">
-            Proceed to checkout
-          </Link>
+          {launch.open ? (
+            <Link to="/checkout" className="btn-primary btn-lg mt-5 w-full">
+              Proceed to checkout
+            </Link>
+          ) : (
+            <button type="button" disabled className="btn-primary btn-lg mt-5 w-full">
+              Checkout opens {launchDay(launch.launchAt)}
+            </button>
+          )}
           {!me && (
             <p className="mt-4 text-sm text-muted">
               <Link to="/account" className="link">Log in</Link> to save your cart to your account.
