@@ -12,7 +12,7 @@ const tiles = (s: DashboardSummary) => [
   { label: 'Orders to pack', value: String(s.toPack), to: '/orders?status=PAID', alert: s.toPack > 0 },
   { label: 'Orders to ship', value: String(s.toShip), to: '/orders?status=PACKED', alert: s.toShip > 0 },
   {
-    label: `Paid today (${s.todayPaidCount} ${s.todayPaidCount === 1 ? 'order' : 'orders'})`,
+    label: `Website orders paid today (${s.todayPaidCount} ${s.todayPaidCount === 1 ? 'order' : 'orders'})`,
     value: formatPaise(s.todayPaidRevenue),
     to: `/orders?from=${todayIst()}&to=${todayIst()}`,
     alert: false,

@@ -4,6 +4,11 @@ What changed in each release, in plain words. Shown on the ops Releases page.
 deploy/push.sh refuses to deploy a version that has no section here.
 Each section starts with "## V<version> — <date>" and holds "### New", "### Improved" or "### Fixed" groups of "- " bullets.
 
+## V1.20 — 2026-12-05
+
+### Fixed
+- The admin home page's "Paid today" card counted in-shop POS bills. It now shows only website orders and is labelled "Website orders paid today".
+
 ## V1.19 — 2026-12-05
 
 ### New

@@ -11,9 +11,9 @@ adminDashboardRouter.get("/summary", async (_req, res) => {
   const [toPack, toShip, today, lowStock, pendingOtp] = await prisma.$transaction([
     prisma.order.count({ where: { status: "PAID" } }),
     prisma.order.count({ where: { status: "PACKED" } }),
-    // Paid today (IST) and not cancelled since.
+    // Website orders paid today (IST) and not cancelled since; POS bills are excluded.
     prisma.order.aggregate({
-      where: { paidAt: { gte: istDayStart(now) }, status: { in: ["PAID", "PACKED", "SHIPPED", "DELIVERED"] } },
+      where: { channel: "ONLINE", paidAt: { gte: istDayStart(now) }, status: { in: ["PAID", "PACKED", "SHIPPED", "DELIVERED"] } },
       _sum: { total: true },
       _count: { _all: true },
     }),
