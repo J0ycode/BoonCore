@@ -32,6 +32,20 @@ const message = (err: unknown) => {
   return err instanceof Error ? err.message : 'Something went wrong. Please try again.'
 }
 
+/**
+ * "This phone has fingerprint / Face ID set up" marker. A cookie on the shared parent domain (boonbaby.in), so setting
+ * it up in one staff app shows the sign-in button in all of them. It only hides or shows the button; the API decides.
+ */
+const MARK = 'bb_pk'
+const parentDomain = () => {
+  const parts = location.hostname.split('.')
+  return parts.length >= 3 ? `; domain=.${parts.slice(-2).join('.')}` : ''
+}
+export const hasPasskeyMark = () => document.cookie.split('; ').some((c) => c === `${MARK}=1`)
+const setPasskeyMark = (on: boolean) => {
+  document.cookie = `${MARK}=${on ? '1' : ''}; path=/; max-age=${on ? 400 * 24 * 3600 : 0}; SameSite=Lax; Secure${parentDomain()}`
+}
+
 /** True when this device has a built-in fingerprint / Face ID authenticator. Resolves once. */
 export function usePlatformAuthenticator(): boolean {
   const [available, setAvailable] = useState(false)
@@ -53,7 +67,8 @@ export function PasskeySignIn<U>({ onSignedIn }: { onSignedIn: (user: U) => void
   const available = usePlatformAuthenticator()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  if (!available) return null
+  // Only on phones where an owner or developer has set up fingerprint / Face ID.
+  if (!available || !hasPasskeyMark()) return null
 
   const signIn = async () => {
     setBusy(true)
@@ -62,6 +77,7 @@ export function PasskeySignIn<U>({ onSignedIn }: { onSignedIn: (user: U) => void
       const { options } = await call<{ options: Parameters<typeof startAuthentication>[0]['optionsJSON'] }>('POST', '/login/options', {})
       const response = await startAuthentication({ optionsJSON: options })
       const { user } = await call<{ user: U }>('POST', '/login/verify', { response })
+      setPasskeyMark(true)
       onSignedIn(user)
     } catch (err) {
       setError(message(err))
@@ -109,6 +125,8 @@ function PasskeyDialog({ onClose }: { onClose: () => void }) {
     call<{ passkeys: Passkey[] }>('GET', '')
       .then((r) => {
         setPasskeys(r.passkeys)
+        // No phones left on this account: hide the sign-in button on this phone too.
+        if (r.passkeys.length === 0) setPasskeyMark(false)
         setLoadError(null)
       })
       .catch((err: unknown) => setLoadError(message(err)))
@@ -126,6 +144,7 @@ function PasskeyDialog({ onClose }: { onClose: () => void }) {
       const { options } = await call<{ options: Parameters<typeof startRegistration>[0]['optionsJSON'] }>('POST', '/register/options', { password })
       const response = await startRegistration({ optionsJSON: options })
       await call('POST', '/register/verify', { response })
+      setPasskeyMark(true)
       setPassword('')
       setDone(true)
       await load()
