@@ -4,6 +4,13 @@ What changed in each release, in plain words. Shown on the ops Releases page.
 deploy/push.sh refuses to deploy a version that has no section here.
 Each section starts with "## V<version> — <date>" and holds "### New", "### Improved" or "### Fixed" groups of "- " bullets.
 
+## V1.21 — 2026-12-05
+
+### Improved
+- The website category is now set per product only. Store categories no longer decide where a product shows on the website.
+- Website categories page: a new list of live products with no website category, with search and paging. Set the category one at a time or for many at once. The count shows on the admin menu and home page.
+- Publishing a product always asks for its website category if it has none.
+
 ## V1.20 — 2026-12-05
 
 ### Fixed
