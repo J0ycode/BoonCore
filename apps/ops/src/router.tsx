@@ -11,7 +11,7 @@ export const router = createBrowserRouter([
   {
     element: <Layout />,
     children: [
-      { index: true, element: <P.CustomersPage /> },
+      { index: true, element: <Navigate to="/reports" replace /> },
       { path: 'dashboard', element: <P.OpsDashboardPage /> },
       { path: 'customers', element: <P.CustomersPage /> },
       { path: 'customers/:id', element: <P.CustomerDetailPage /> },

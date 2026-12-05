@@ -32,7 +32,7 @@ const presets = [
 export function ReportsPage() {
   const [params, setParams] = useSearchParams()
   const range: Range = {
-    from: params.get('from') ?? istDay(29),
+    from: params.get('from') ?? istDay(),
     to: params.get('to') ?? istDay(),
     groupBy: params.get('groupBy') === 'month' ? 'month' : 'day',
   }

@@ -4,6 +4,11 @@ What changed in each release, in plain words. Shown on the ops Releases page.
 deploy/push.sh refuses to deploy a version that has no section here.
 Each section starts with "## V<version> — <date>" and holds "### New", "### Improved" or "### Fixed" groups of "- " bullets.
 
+## V1.22 — 2026-12-05
+
+### Improved
+- Ops opens on the Reports page with today's figures. Customers is still in the menu.
+
 ## V1.21 — 2026-12-05
 
 ### Improved
