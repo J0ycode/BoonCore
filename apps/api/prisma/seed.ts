@@ -169,6 +169,24 @@ async function main() {
     }
   }
 
+  // Demo data mirrors the store tree into the website tree (4 mains from migration 20261205150000) and maps each
+  // store category onto it, so seeded products appear on the shop's category pages.
+  if (!baseOnly) {
+    const webMain: Record<string, string> = { maternity: "maternity-wear-and-accessories" };
+    for (const top of tree) {
+      const main = await prisma.webCategory.findUniqueOrThrow({ where: { slug: webMain[top.slug] ?? top.slug } });
+      await prisma.category.update({ where: { slug: top.slug }, data: { webCategoryId: main.id } });
+      for (const [j, [name, slug]] of top.children.entries()) {
+        const sub = await prisma.webCategory.upsert({
+          where: { slug },
+          create: { name, slug, sortOrder: j + 1, parentId: main.id },
+          update: {},
+        });
+        await prisma.category.update({ where: { slug }, data: { webCategoryId: sub.id } });
+      }
+    }
+  }
+
   const collections = [
     ["New Arrivals", "new-arrivals"],
     ["Trending Now", "trending"],

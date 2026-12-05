@@ -19,6 +19,7 @@ const nav: (ShellNavItem & { area: Area })[] = [
   { to: '/coupons', label: 'Coupons', area: 'orders', icon: 'products' },
   { to: '/products', label: 'Products', area: 'products', icon: 'products' },
   { to: '/products?tab=from-store', label: 'From store', area: 'products', icon: 'inventory', badgeKey: 'fromStore' },
+  { to: '/website-categories', label: 'Website categories', area: 'products', icon: 'products' },
   { to: '/otp-requests', label: 'OTP requests', area: 'otp', icon: 'otp', badgeKey: 'otp' },
   // Campaign plans, scripts, captions and images; owner and developer.
   { to: '/marketing', label: 'Marketing', area: 'marketing', icon: 'calendar' },

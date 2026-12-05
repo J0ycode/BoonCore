@@ -27,6 +27,7 @@ const supplierName = `${P}Kids Wear Dealer`;
 let mainId = 0;
 let shopId = 0;
 let categoryId = 0;
+let webCategoryId = 0;
 const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
 async function cleanup() {
@@ -67,6 +68,7 @@ beforeAll(async () => {
   for (const l of [otpIpLimiter, otpPhoneLimiter, verifyIpLimiter, loginIpLimiter]) l.reset();
   await cleanup();
   categoryId = (await prisma.category.findFirstOrThrow({ where: { parentId: null }, select: { id: true } })).id;
+  webCategoryId = (await prisma.webCategory.findFirstOrThrow({ where: { parentId: null }, select: { id: true } })).id;
   mainId = (await prisma.location.findUniqueOrThrow({ where: { code: "MAIN" } })).id;
   shopId = (await prisma.location.create({ data: { name: "bday Kochi Shop", code: "BDAY-A", billPrefix: "TBDAY-A", type: "STORE" } })).id;
   const roles = { owner: "OWNER", store: "STORE_STAFF", staff: "STAFF" } as const;
@@ -180,8 +182,8 @@ describe("a business day, role by role", () => {
     const inbox = (await as.owner.get("/api/admin/products/from-store").expect(200)).body.submissions;
     const sub = inbox.find((s: { product: { id: number } }) => s.product.id === productId);
     expect(sub.note).toBe("New swaddles");
-    expect((await as.staff.post(`/api/admin/products/from-store/${sub.id}/accept`).send({ publish: true, websiteCategoryId: categoryId })).status).toBe(403);
-    await as.owner.post(`/api/admin/products/from-store/${sub.id}/accept`).send({ publish: true, websiteCategoryId: categoryId }).expect(200);
+    expect((await as.staff.post(`/api/admin/products/from-store/${sub.id}/accept`).send({ publish: true, websiteCategoryId: webCategoryId })).status).toBe(403);
+    await as.owner.post(`/api/admin/products/from-store/${sub.id}/accept`).send({ publish: true, websiteCategoryId: webCategoryId }).expect(200);
     const page = await request(app).get(`/api/products/${slug}`).expect(200);
     expect(JSON.stringify(page.body)).toContain('"inStock":true');
     expect([await websiteQty(size.a), await websiteQty(size.b)]).toEqual([28, 18]);

@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
 import { HttpError } from "../../middleware/error.js";
-import { resolveCategory } from "./service.js";
+import { resolveWebCategory } from "../web-categories/service.js";
 
 /**
  * Website pipeline: the store system submits products to the website admin inbox ("From store"). No stock moves;
@@ -99,7 +99,7 @@ export async function acceptSubmission(id: number, publish: boolean, userId: num
   const productId = await prisma.$transaction(async (tx) => {
     const productId = await decide(tx, id, { status: publish ? "LIVE" : "DRAFT", decidedById: userId });
     if (websiteCategoryId !== undefined) {
-      await tx.product.update({ where: { id: productId }, data: { websiteCategoryId: await resolveCategory(tx, { categoryId: websiteCategoryId }) } });
+      await tx.product.update({ where: { id: productId }, data: { websiteCategoryId: await resolveWebCategory(tx, { websiteCategoryId }) } });
     }
     if (publish) {
       const { count } = await tx.product.updateMany({ where: { id: productId, isActive: true }, data: { websiteStatus: "LIVE" } });

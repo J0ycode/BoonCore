@@ -23,6 +23,7 @@ const owner = request.agent(app);
 let mainId = 0;
 let shopId = 0;
 let categoryId = 0;
+let webCategoryId = 0;
 
 async function cleanup() {
   await cleanupTestCustomers(PHONE_GROUP);
@@ -57,6 +58,7 @@ beforeAll(async () => {
   await prisma.user.create({ data: { username: ownerName, name: "Flow Owner", role: "OWNER", passwordHash: await argon2.hash(password) } });
   await owner.post("/api/admin/auth/login").send({ username: ownerName, password }).expect(200);
   categoryId = (await prisma.category.findFirstOrThrow({ where: { parentId: null }, select: { id: true } })).id;
+  webCategoryId = (await prisma.webCategory.findFirstOrThrow({ where: { parentId: null }, select: { id: true } })).id;
   mainId = (await prisma.location.findUniqueOrThrow({ where: { code: "MAIN" } })).id;
   shopId = (await prisma.location.create({ data: { name: "Flow Shop A", code: "FLOW-A", billPrefix: "TFLOW-A", type: "STORE" } })).id;
   vi.spyOn(cashfreeApi, "createOrder").mockImplementation(async (input) => ({
@@ -121,7 +123,7 @@ describe("full product flow: store → bill → website → shop → POS → onl
     const inbox = await owner.get("/api/admin/products/from-store").expect(200);
     const submission = inbox.body.submissions.find((s: { product: { id: number } }) => s.product.id === productId);
     expect(submission).toBeDefined();
-    await owner.post(`/api/admin/products/from-store/${submission.id}/accept`).send({ publish: true, websiteCategoryId: categoryId }).expect(200);
+    await owner.post(`/api/admin/products/from-store/${submission.id}/accept`).send({ publish: true, websiteCategoryId: webCategoryId }).expect(200);
     const page = await request(app).get(`/api/products/${slug}`).expect(200);
     // Customers see availability only; the exact pooled number stays internal.
     expect(JSON.stringify(page.body)).toContain('"inStock":true');

@@ -36,6 +36,10 @@ const renderPage: RequestHandler = async (req, res, next) => {
     console.error(err);
     meta = { ...notFoundMeta(), status: 503, title: SITE };
   }
+  if (meta.redirect) {
+    const qs = req.originalUrl.indexOf("?");
+    return res.set("Cache-Control", "public, max-age=3600").redirect(301, meta.redirect + (qs >= 0 ? req.originalUrl.slice(qs) : ""));
+  }
   res
     .status(meta.status)
     .type("html")

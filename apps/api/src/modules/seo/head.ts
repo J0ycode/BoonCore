@@ -7,6 +7,8 @@ export const DEFAULT_DESCRIPTION =
 
 export type PageMeta = {
   status: number;
+  /** Set on a permanent move: the shop path to send a 301 to instead of rendering. */
+  redirect?: string;
   /** Full document title, already suffixed with the site name where wanted. */
   title: string;
   description: string;

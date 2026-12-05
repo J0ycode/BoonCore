@@ -75,8 +75,9 @@ export type Product = {
   price: number
   mrp: number
   categoryId: number
-  category: { id: number; name: string; parentId: number | null }
-  /** Where the website files the product; null = shown under the store category. */
+  /** webCategoryId: the website category this store category is mapped to. */
+  category: { id: number; name: string; parentId: number | null; webCategoryId: number | null }
+  /** Where the website files the product; null = the store category's mapping decides. */
   websiteCategoryId: number | null
   collections: { id: number; name: string }[]
   images: ProductImage[]
@@ -124,6 +125,11 @@ export const fetchProduct = async (id: number) => (await request<{ product: Prod
 
 export const fetchCategories = async () =>
   (await request<{ categories: CategoryNode[] }>('GET', '/products/categories')).categories
+
+/** The website's own tree (4 main categories and their subcategories), used for website placement. */
+export const webCategoriesQueryKey = ['admin', 'web-categories'] as const
+export const fetchWebCategories = async () =>
+  (await request<{ categories: CategoryNode[] }>('GET', '/web-categories')).categories
 
 export const fetchCollections = async () =>
   (await request<{ collections: Collection[] }>('GET', '/products/collections')).collections

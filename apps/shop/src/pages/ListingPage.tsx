@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router'
+import { Link, Navigate, useParams, useSearchParams } from 'react-router'
 import { ChevronIcon, CloseIcon } from '../components/Icons.tsx'
 import { ProductCard, ProductCardSkeleton } from '../components/ProductCard.tsx'
 import { ApiError, ageLabels, genderLabels, useCategories, useCollections, useProducts } from '../lib/api.ts'
@@ -87,6 +87,10 @@ export function ListingPage({ mode }: { mode: Mode }) {
     )
   }
   if (isError && error instanceof ApiError && error.status === 404) return <NotFoundPage />
+  // An old store category URL resolves to the website category it is mapped to: show that page's URL.
+  if (mode === 'category' && data?.category && data.category.slug !== slug) {
+    return <Navigate replace to={`/c/${encodeURIComponent(data.category.slug)}${url.size ? `?${url}` : ''}`} />
+  }
 
   // Category context: top-level shows its children, a subcategory shows its siblings.
   const top = categories.find((c) => c.slug === slug || c.children.some((s) => s.slug === slug))

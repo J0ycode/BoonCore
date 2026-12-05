@@ -35,12 +35,33 @@ model Category {
   parent    Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
   children  Category[] @relation("CategoryTree")
   products  Product[]
-  /// Products filed here on the website (Product.websiteCategoryId).
-  webProducts Product[] @relation("WebsiteCategory")
+  /// Website subcategory (or main) this store category's products are shown under when they have no websiteCategoryId.
+  webCategoryId Int?
+  webCategory   WebCategory? @relation(fields: [webCategoryId], references: [id], onDelete: SetNull)
 
   @@index([parentId])
+  @@index([webCategoryId])
   /// Trigram index for shop search (migration 20261114160000_search).
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
+}
+
+/// The website's own category tree: 4 fixed mains (seeded, never deleted) with one level of subcategories.
+/// Separate from Category, which the store and POS use for billing and stock.
+model WebCategory {
+  id                Int           @id @default(autoincrement())
+  name              String
+  slug              String        @unique
+  sortOrder         Int           @default(0)
+  image             String?
+  parentId          Int?
+  parent            WebCategory?  @relation("WebCategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children          WebCategory[] @relation("WebCategoryTree")
+  products          Product[]
+  storeCategories   Category[]
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@index([parentId])
 }
 
 enum WebsiteStatus {
@@ -66,9 +87,9 @@ model Product {
   mrp                Int
   categoryId         Int
   category           Category             @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  /// Category the website files this product under (menu, listings, SEO). Null = fall back to categoryId. Store/POS always use categoryId.
+  /// Website category (WebCategory) for menu, listings and SEO. Null = use category.webCategoryId; neither = no category page. Store/POS always use categoryId.
   websiteCategoryId  Int?
-  websiteCategory    Category?            @relation("WebsiteCategory", fields: [websiteCategoryId], references: [id], onDelete: SetNull)
+  websiteCategory    WebCategory?         @relation(fields: [websiteCategoryId], references: [id], onDelete: SetNull)
   /// Usual dealer, a name only (no bill data). Set by the stock import only while empty, so it never overwrites one.
   supplierId         Int?
   supplier           Supplier?            @relation(fields: [supplierId], references: [id], onDelete: SetNull)

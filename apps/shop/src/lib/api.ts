@@ -67,7 +67,8 @@ export type ProductDetail = {
   isNew: boolean
   bestSeller: boolean
   lowStock: boolean
-  category: { name: string; slug: string; parent: { name: string; slug: string } | null }
+  /** Null when the product is not filed under any website category yet. */
+  category: { name: string; slug: string; parent: { name: string; slug: string } | null } | null
   images: (ProductImage & { id: number })[]
   variants: {
     id: number

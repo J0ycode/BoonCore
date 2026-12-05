@@ -5,7 +5,7 @@ import { srcsetOf } from "../../lib/images.js";
 import { setting } from "../../lib/serviceSettings.js";
 import { getShopSettings } from "../admin-settings/service.js";
 import { listProductsQuery } from "../catalog/schema.js";
-import { getCategoryTree, getCollections, hasWebProducts, listProducts, webCategory, webCategorySelect } from "../catalog/service.js";
+import { getCategoryTree, getCollections, hasWebProducts, listProducts, movedCategorySlug, webCategory, webCategorySelect } from "../catalog/service.js";
 import { publicHome } from "../cms/service.js";
 import { socialProfiles } from "../credentials/settings.js";
 import { ratingSummary } from "../reviews/routes.js";
@@ -74,6 +74,9 @@ const base = (fields: Partial<PageMeta> & Pick<PageMeta, "title" | "description"
 
 export const notFoundMeta = (): PageMeta =>
   base({ status: 404, title: pageTitle("Page not found"), description: DEFAULT_DESCRIPTION, robots: "noindex" });
+
+const redirectMeta = (path: string): PageMeta =>
+  base({ status: 301, redirect: path, title: pageTitle("Moved"), description: DEFAULT_DESCRIPTION, robots: "noindex" });
 
 const rupees = (paise: number) => (paise / 100).toFixed(2);
 
@@ -342,8 +345,8 @@ async function productMeta(slug: string): Promise<PageMeta> {
 
   const category = webCategory(p);
   const crumbs: Crumb[] = [];
-  if (category.parent) crumbs.push({ name: category.parent.name, path: `/c/${encodeURIComponent(category.parent.slug)}` });
-  crumbs.push({ name: category.name, path: `/c/${encodeURIComponent(category.slug)}` });
+  if (category?.parent) crumbs.push({ name: category.parent.name, path: `/c/${encodeURIComponent(category.parent.slug)}` });
+  if (category) crumbs.push({ name: category.name, path: `/c/${encodeURIComponent(category.slug)}` });
   crumbs.push({ name: p.name, path });
   const inStock = p.variants.some((v) => v.stock > 0);
   const body = pageBody(
@@ -373,7 +376,7 @@ async function productMeta(slug: string): Promise<PageMeta> {
         ...(images.length && { image: images }),
         ...(p.variants[0] && { sku: p.variants[0].sku }),
         brand: { "@type": "Brand", name: SITE },
-        category: category.name,
+        ...(category && { category: category.name }),
         offers: offers.length === 1 ? offers[0] : offers,
         ...(rating.reviewCount > 0 &&
           rating.avgRating !== null && {
@@ -418,8 +421,12 @@ function listingMeta(name: string, path: string, crumbs: Crumb[], page: number, 
 }
 
 async function categoryMeta(slug: string, query: Query): Promise<PageMeta> {
-  const c = await prisma.category.findUnique({ where: { slug }, select: { name: true, slug: true, parent: { select: { name: true, slug: true } } } });
-  if (!c) return notFoundMeta();
+  const c = await prisma.webCategory.findUnique({ where: { slug }, select: { name: true, slug: true, parent: { select: { name: true, slug: true } } } });
+  if (!c) {
+    // Old store category URLs move to the website category they are mapped to.
+    const moved = await movedCategorySlug(slug);
+    return moved ? redirectMeta(`/c/${encodeURIComponent(moved)}`) : notFoundMeta();
+  }
   const path = `/c/${encodeURIComponent(c.slug)}`;
   const crumbs: Crumb[] = c.parent ? [{ name: c.parent.name, path: `/c/${encodeURIComponent(c.parent.slug)}` }] : [];
   const page = pageParam(query);
@@ -676,7 +683,7 @@ const xmlEscape = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 export async function sitemapXml(now = new Date()): Promise<string> {
   const [categories, collections, products, pages, posts, shops] = await Promise.all([
     // Top-level categories always; subcategories only once they have something to sell (as in the shop menu).
-    prisma.category.findMany({
+    prisma.webCategory.findMany({
       where: { OR: [{ parentId: null }, hasWebProducts] },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
       select: { slug: true },

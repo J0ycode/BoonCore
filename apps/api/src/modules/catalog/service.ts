@@ -59,30 +59,36 @@ export const resetBestSellers = () => {
 
 const LIVE = { isActive: true, websiteStatus: "LIVE" } satisfies Prisma.ProductWhereInput;
 
-/** Products the website files under any of these categories: websiteCategoryId, else (not yet set) categoryId. */
+/**
+ * Products the website files under any of these website categories (WebCategory): the product's own
+ * websiteCategoryId, else the website category its store category is mapped to. Products with neither are on no
+ * category page (still reachable by URL and search).
+ */
 export const inWebCategory = (ids: number[]): Prisma.ProductWhereInput => ({
-  OR: [{ websiteCategoryId: { in: ids } }, { websiteCategoryId: null, categoryId: { in: ids } }],
+  OR: [{ websiteCategoryId: { in: ids } }, { websiteCategoryId: null, category: { webCategoryId: { in: ids } } }],
 });
 
-/** Categories with at least one live product filed under them on the website. */
-export const hasWebProducts: Prisma.CategoryWhereInput = {
-  OR: [{ webProducts: { some: LIVE } }, { products: { some: { ...LIVE, websiteCategoryId: null } } }],
+/** Website categories with at least one live product filed directly under them. */
+export const hasWebProducts: Prisma.WebCategoryWhereInput = {
+  OR: [{ products: { some: LIVE } }, { storeCategories: { some: { products: { some: { ...LIVE, websiteCategoryId: null } } } } }],
 };
 
 const crumbCategory = { select: { id: true, name: true, slug: true, parent: { select: { name: true, slug: true } } } } as const;
-/** Select both categories; read the website one with webCategory(). */
-export const webCategorySelect = { category: crumbCategory, websiteCategory: crumbCategory } as const;
-export const webCategory = <C>(p: { category: C; websiteCategory: C | null }): C => p.websiteCategory ?? p.category;
+/** Select what webCategory() needs. */
+export const webCategorySelect = { websiteCategory: crumbCategory, category: { select: { webCategory: crumbCategory } } } as const;
+/** The product's website category, or null when it is on no category page. */
+export const webCategory = <C>(p: { websiteCategory: C | null; category: { webCategory: C | null } }): C | null =>
+  p.websiteCategory ?? p.category.webCategory;
 
+/** The website menu: the main categories always, with the subcategories that have something to sell. */
 export async function getCategoryTree() {
-  return prisma.category.findMany({
+  return prisma.webCategory.findMany({
     where: { parentId: null },
-    orderBy: { sortOrder: "asc" },
+    orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
     select: {
       id: true,
       name: true,
       slug: true,
-      // Subcategories are created as products are added (brand, speciality…); hide ones with nothing to sell.
       children: {
         where: hasWebProducts,
         orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
@@ -92,19 +98,27 @@ export async function getCategoryTree() {
   });
 }
 
+/**
+ * Where an old category URL should go: a store category slug mapped to a website category resolves to that
+ * website category's slug. Null when the slug is a website category already or is unknown.
+ */
+export async function movedCategorySlug(slug: string): Promise<string | null> {
+  if (await prisma.webCategory.findUnique({ where: { slug }, select: { id: true } })) return null;
+  const old = await prisma.category.findUnique({ where: { slug }, select: { webCategory: { select: { slug: true } } } });
+  return old?.webCategory?.slug ?? null;
+}
+
 export async function getCollections() {
   return prisma.collection.findMany({ orderBy: { sortOrder: "asc" }, select: { id: true, name: true, slug: true } });
 }
 
-/** A category and every category below it (tree is shallow, so load the whole table). */
+/** A website category and its subcategories (the tree is two levels). Old store category slugs resolve through the mapping. */
 async function categoryWithDescendants(slug: string) {
-  const all = await prisma.category.findMany({ select: { id: true, slug: true, name: true, parentId: true } });
-  const root = all.find((c) => c.slug === slug);
+  const all = await prisma.webCategory.findMany({ select: { id: true, slug: true, name: true, parentId: true } });
+  const moved = all.some((c) => c.slug === slug) ? null : await movedCategorySlug(slug);
+  const root = all.find((c) => c.slug === (moved ?? slug));
   if (!root) throw new HttpError(404, "Category not found");
-  const ids = [root.id];
-  for (let i = 0; i < ids.length; i++) {
-    for (const c of all) if (c.parentId === ids[i]) ids.push(c.id);
-  }
+  const ids = [root.id, ...all.filter((c) => c.parentId === root.id).map((c) => c.id)];
   const parent = all.find((c) => c.id === root.parentId);
   return {
     ids,
@@ -313,7 +327,7 @@ export async function getProduct(slug: string) {
 
   const [related, rating, best] = await Promise.all([
     prisma.product.findMany({
-    where: { ...LIVE, ...inWebCategory([webCategory(p).id]), id: { not: p.id } },
+    where: { ...LIVE, ...inWebCategory([webCategory(p)?.id ?? 0]), id: { not: p.id } },
     orderBy: { createdAt: "desc" },
     take: 8,
     select: listSelect,
@@ -323,7 +337,8 @@ export async function getProduct(slug: string) {
   ]);
 
   const { category: _category, websiteCategory: _websiteCategory, variants, createdAt, ...rest } = p;
-  const { id: _id, ...category } = webCategory(p);
+  const filed = webCategory(p);
+  const category = filed && { name: filed.name, slug: filed.slug, parent: filed.parent };
   const totalStock = variants.reduce((sum, v) => sum + (v.isActive ? v.stock : 0), 0);
   return {
     ...rest,

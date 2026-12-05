@@ -7,10 +7,10 @@ import { Thumb } from '../../components/Thumb.tsx'
 import { formatPaise } from '../../lib/format.ts'
 import { reserveLabel, storeSystemUrl } from '../../lib/pipeline.ts'
 import {
-  categoriesQueryKey,
+  webCategoriesQueryKey,
   collectionsQueryKey,
   deleteProductImage,
-  fetchCategories,
+  fetchWebCategories,
   fetchCollections,
   fetchProduct,
   productQueryKey,
@@ -40,7 +40,7 @@ type FormState = {
 const toForm = (product: Product): FormState => ({
   description: product.description,
   websiteStatus: product.websiteStatus,
-  category: String(product.websiteCategoryId ?? product.categoryId),
+  category: String(product.websiteCategoryId ?? product.category.webCategoryId ?? ''),
   newSubName: '',
   newSubParent: '',
   collectionIds: product.collections.map((c) => c.id),
@@ -86,7 +86,7 @@ function ProductForm({ product }: { product: Product }) {
   const [initial] = useState(() => toForm(product))
   const [form, setForm] = useState(initial)
   const [formError, setFormError] = useState<string | null>(null)
-  const categories = useQuery({ queryKey: categoriesQueryKey, queryFn: fetchCategories, staleTime: 60_000 })
+  const categories = useQuery({ queryKey: webCategoriesQueryKey, queryFn: fetchWebCategories, staleTime: 60_000 })
   const collections = useQuery({ queryKey: collectionsQueryKey, queryFn: fetchCollections, staleTime: 60_000 })
   const isOwner = useCanDelete()
   const [deleteOpen, setDeleteOpen] = useState(false)
@@ -98,7 +98,7 @@ function ProductForm({ product }: { product: Product }) {
     mutationFn: (input: WebsiteContentInput) => updateWebsiteContent(product.id, input),
     onSuccess: (saved) => {
       queryClient.invalidateQueries({ queryKey: productsQueryKey })
-      if (form.category === NEW_CATEGORY) queryClient.invalidateQueries({ queryKey: categoriesQueryKey })
+      if (form.category === NEW_CATEGORY) queryClient.invalidateQueries({ queryKey: webCategoriesQueryKey })
       queryClient.setQueryData(productQueryKey(saved.id), saved)
     },
   })

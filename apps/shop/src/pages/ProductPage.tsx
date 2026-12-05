@@ -159,10 +159,12 @@ function ProductView({ product }: { product: ProductDetail }) {
       <nav aria-label="Breadcrumb" className="text-sm text-muted">
         <ol className="flex flex-wrap gap-1.5">
           <li><Link to="/" className="hover:text-ink hover:underline">Home</Link></li>
-          {category.parent && (
+          {category?.parent && (
             <li>/ <Link to={`/c/${category.parent.slug}`} className="hover:text-ink hover:underline">{category.parent.name}</Link></li>
           )}
-          <li>/ <Link to={`/c/${category.slug}`} className="hover:text-ink hover:underline">{category.name}</Link></li>
+          {category && (
+            <li>/ <Link to={`/c/${category.slug}`} className="hover:text-ink hover:underline">{category.name}</Link></li>
+          )}
         </ol>
       </nav>
 

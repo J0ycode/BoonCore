@@ -17,6 +17,7 @@ import { adminDashboardRouter } from "./modules/admin-dashboard/routes.js";
 import { adminInventoryRouter } from "./modules/admin-inventory/routes.js";
 import { adminOrdersRouter } from "./modules/admin-orders/routes.js";
 import { adminProductsRouter } from "./modules/admin-products/routes.js";
+import { webCategoriesRouter } from "./modules/web-categories/routes.js";
 import { adminSettingsRouter } from "./modules/admin-settings/routes.js";
 import { attendanceRouter } from "./modules/attendance/routes.js";
 import { badgesRouter } from "./modules/badges/routes.js";
@@ -132,6 +133,7 @@ export function createApp() {
   // Owner/developer deletes; each route guards itself, so it can sit in front of the module routers.
   app.use("/api/admin", deletesRouter);
   app.use("/api/admin/products", requireStaff, requireRole(...access.catalog), adminProductsRouter);
+  app.use("/api/admin/web-categories", requireStaff, requireRole(...access.catalog), webCategoriesRouter);
   app.use("/api/admin/store-products", requireStaff, requireRole(...access.catalog), storeProductsRouter);
   app.use("/api/admin/labels", requireStaff, requireRole(...access.catalog), labelsRouter);
   app.use("/api/admin/inventory", requireStaff, requireRole(...access.stockView), adminInventoryRouter);

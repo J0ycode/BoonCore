@@ -49,6 +49,7 @@ export const router = createBrowserRouter([
         children: [
           { path: 'products', element: <P.products /> },
           { path: 'products/:id', element: <P.productEdit /> },
+          { path: 'website-categories', element: <P.webCategories /> },
         ],
       },
       // Website stock now lives in the Products page; old links and bookmarks land on its Live tab.

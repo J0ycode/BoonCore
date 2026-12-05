@@ -193,7 +193,7 @@ describe("SEO renderer", () => {
     const res = await request(app).get("/__shop/");
     const root = rootContent(res.text);
     expect(root).toContain("Boon Baby — baby shop in Kerala for baby clothing, care and essentials</h1>");
-    const categories = await prisma.category.findMany({ where: { parentId: null }, select: { slug: true } });
+    const categories = await prisma.webCategory.findMany({ where: { parentId: null }, select: { slug: true } });
     expect(categories.length).toBeGreaterThan(0);
     for (const c of categories) expect(root).toContain(`href="/c/${c.slug}"`);
     expect(root).toContain("Seo &lt;script&gt;alert(1)&lt;/script&gt; Mall");

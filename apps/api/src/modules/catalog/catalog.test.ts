@@ -15,7 +15,7 @@ describe("catalog API", () => {
     expect(res.body.map((c: { slug: string }) => c.slug)).toEqual([
       "baby-clothing",
       "baby-accessories",
-      "maternity",
+      "maternity-wear-and-accessories",
       "daily-essentials",
     ]);
     expect(res.body[0].children.length).toBeGreaterThan(0);

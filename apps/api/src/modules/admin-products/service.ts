@@ -5,6 +5,7 @@ import { removeImageFiles, sniffImage, storeImage, type ProcessedImage } from ".
 import { prisma } from "../../lib/prisma.js";
 import { syncProductWebsiteStock } from "../../lib/stock.js";
 import { HttpError } from "../../middleware/error.js";
+import { resolveWebCategory } from "../web-categories/service.js";
 import type { ProductInput, WebsiteContentInput } from "./schema.js";
 
 export { sniffImage };
@@ -29,7 +30,7 @@ export function slugify(text: string): string {
 }
 
 /** Returns base, or base-2, base-3, ... whichever is free. `taken` lists the slugs already in use with this prefix. */
-function firstFreeSlug(base: string, taken: string[]): string {
+export function firstFreeSlug(base: string, taken: string[]): string {
   const used = new Set(taken);
   if (!used.has(base)) return base;
   for (let n = 2; ; n++) if (!used.has(`${base}-${n}`)) return `${base}-${n}`;
@@ -57,7 +58,7 @@ function headlinePrice(variants: ProductInput["variants"]) {
   return { price: cheapest.price, mrp: cheapest.mrp };
 }
 
-export async function resolveCategory(tx: Tx, input: Pick<ProductInput, "categoryId" | "newSubcategory">): Promise<number> {
+async function resolveCategory(tx: Tx, input: Pick<ProductInput, "categoryId" | "newSubcategory">): Promise<number> {
   if (input.newSubcategory) {
     const { name, parentId } = input.newSubcategory;
     const parent = await tx.category.findUnique({ where: { id: parentId }, select: { parentId: true } });
@@ -121,7 +122,7 @@ export async function withConflicts<T>(run: () => Promise<T>): Promise<T> {
 }
 
 const detailInclude = {
-  category: { select: { id: true, name: true, parentId: true } },
+  category: { select: { id: true, name: true, parentId: true, webCategoryId: true } },
   websiteCategory: { select: { id: true, name: true, parentId: true } },
   supplier: { select: { id: true, name: true } },
   collections: { select: { id: true, name: true }, orderBy: { sortOrder: "asc" } },
@@ -347,7 +348,7 @@ export async function updateWebsiteContent(id: number, input: WebsiteContentInpu
     const existing = await tx.product.findUnique({ where: { id }, select: { isActive: true } });
     if (!existing) throw new HttpError(404, "Product not found");
     if (input.websiteStatus === "LIVE" && !existing.isActive) throw new HttpError(409, "Restore the product before publishing it");
-    const websiteCategoryId = await resolveCategory(tx, { categoryId: input.websiteCategoryId, newSubcategory: input.newSubcategory });
+    const websiteCategoryId = await resolveWebCategory(tx, input);
     const collections = await checkCollections(tx, input.collectionIds);
     await tx.product.update({
       where: { id },

@@ -25,7 +25,7 @@ const slides = [
     title: 'Comfort for every trimester',
     text: 'Maternity and nursing wear made to move with you.',
     cta: 'Shop maternity',
-    to: '/c/maternity',
+    to: '/c/maternity-wear-and-accessories',
     image: 'maternity',
     tint: 'bg-berry-50',
     alt: 'Smiling pregnant woman in a dusty-rose kurta standing by a sunlit window',

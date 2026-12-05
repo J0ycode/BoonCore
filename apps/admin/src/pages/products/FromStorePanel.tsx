@@ -12,7 +12,7 @@ import {
   reserveLabel,
   type PendingSubmission,
 } from '../../lib/pipeline.ts'
-import { categoriesQueryKey, fetchCategories, productsQueryKey, WEBSITE_STATUS_LABEL } from '../../lib/products.ts'
+import { webCategoriesQueryKey, fetchWebCategories, productsQueryKey, WEBSITE_STATUS_LABEL } from '../../lib/products.ts'
 import { SizesTable } from './SizesTable.tsx'
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : 'Something went wrong. Try again.')
@@ -22,7 +22,7 @@ export function FromStorePanel({ onNotice }: { onNotice: (text: string) => void 
   const queryClient = useQueryClient()
   const pending = useQuery({ queryKey: [...pipelineQueryKey, 'pending'], queryFn: fetchPendingSubmissions })
   const [rejecting, setRejecting] = useState<PendingSubmission | null>(null)
-  const categories = useQuery({ queryKey: categoriesQueryKey, queryFn: fetchCategories, staleTime: 60_000 })
+  const categories = useQuery({ queryKey: webCategoriesQueryKey, queryFn: fetchWebCategories, staleTime: 60_000 })
   // Website category picked per submission; falls back to one already set on the product.
   const [webCategory, setWebCategory] = useState<Record<number, string>>({})
   const pickedCategory = (s: PendingSubmission) => webCategory[s.id] ?? (s.product.websiteCategory ? String(s.product.websiteCategory.id) : '')
