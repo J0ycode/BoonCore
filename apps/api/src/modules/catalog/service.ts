@@ -57,6 +57,23 @@ export const resetBestSellers = () => {
   bestSellerCache = null;
 };
 
+const LIVE = { isActive: true, websiteStatus: "LIVE" } satisfies Prisma.ProductWhereInput;
+
+/** Products the website files under any of these categories: websiteCategoryId, else (not yet set) categoryId. */
+export const inWebCategory = (ids: number[]): Prisma.ProductWhereInput => ({
+  OR: [{ websiteCategoryId: { in: ids } }, { websiteCategoryId: null, categoryId: { in: ids } }],
+});
+
+/** Categories with at least one live product filed under them on the website. */
+export const hasWebProducts: Prisma.CategoryWhereInput = {
+  OR: [{ webProducts: { some: LIVE } }, { products: { some: { ...LIVE, websiteCategoryId: null } } }],
+};
+
+const crumbCategory = { select: { id: true, name: true, slug: true, parent: { select: { name: true, slug: true } } } } as const;
+/** Select both categories; read the website one with webCategory(). */
+export const webCategorySelect = { category: crumbCategory, websiteCategory: crumbCategory } as const;
+export const webCategory = <C>(p: { category: C; websiteCategory: C | null }): C => p.websiteCategory ?? p.category;
+
 export async function getCategoryTree() {
   return prisma.category.findMany({
     where: { parentId: null },
@@ -67,7 +84,7 @@ export async function getCategoryTree() {
       slug: true,
       // Subcategories are created as products are added (brand, speciality…); hide ones with nothing to sell.
       children: {
-        where: { products: { some: { isActive: true, websiteStatus: "LIVE" } } },
+        where: hasWebProducts,
         orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
         select: { id: true, name: true, slug: true },
       },
@@ -162,7 +179,7 @@ export async function listProducts(q: ListProductsQuery) {
 
   if (q.category) {
     const found = await categoryWithDescendants(q.category);
-    where.categoryId = { in: found.ids };
+    Object.assign(where, inWebCategory(found.ids));
     category = found.category;
   }
   if (q.collection) where.collections = { some: { slug: q.collection } };
@@ -284,8 +301,7 @@ export async function getProduct(slug: string) {
       price: true,
       mrp: true,
       createdAt: true,
-      categoryId: true,
-      category: { select: { name: true, slug: true, parent: { select: { name: true, slug: true } } } },
+      ...webCategorySelect,
       images: { orderBy: { sortOrder: "asc" }, select: { id: true, url: true, alt: true, width: true, height: true, variants: true } },
       variants: {
         orderBy: { sortOrder: "asc" },
@@ -297,7 +313,7 @@ export async function getProduct(slug: string) {
 
   const [related, rating, best] = await Promise.all([
     prisma.product.findMany({
-    where: { isActive: true, websiteStatus: "LIVE", categoryId: p.categoryId, id: { not: p.id } },
+    where: { ...LIVE, ...inWebCategory([webCategory(p).id]), id: { not: p.id } },
     orderBy: { createdAt: "desc" },
     take: 8,
     select: listSelect,
@@ -306,10 +322,12 @@ export async function getProduct(slug: string) {
     bestSellerIds(),
   ]);
 
-  const { categoryId: _categoryId, variants, createdAt, ...rest } = p;
+  const { category: _category, websiteCategory: _websiteCategory, variants, createdAt, ...rest } = p;
+  const { id: _id, ...category } = webCategory(p);
   const totalStock = variants.reduce((sum, v) => sum + (v.isActive ? v.stock : 0), 0);
   return {
     ...rest,
+    category,
     discountPercent: discountPercent(p.mrp, p.price),
     isNew: isNew(createdAt),
     bestSeller: best.has(p.id),

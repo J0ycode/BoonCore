@@ -17,6 +17,7 @@ export type PendingSubmission = {
     price: number
     mrp: number
     category: { id: number; name: string }
+    websiteCategory: { id: number; name: string } | null
     images: { url: string; alt: string; variants?: ImageVariant[] | null }[]
     /** Active sizes; stock is the pooled website quantity. */
     variants: { id: number; sku: string; label: string; barcode: string | null; mrp: number; price: number; stock: number }[]
@@ -62,7 +63,8 @@ export const fetchPipelineCounts = async () =>
 export const fetchPendingSubmissions = async () =>
   (await request<{ submissions: PendingSubmission[] }>('GET', '/products/from-store')).submissions
 
-export const acceptSubmission = (id: number, publish: boolean) => request<unknown>('POST', `/products/from-store/${id}/accept`, { publish })
+export const acceptSubmission = (id: number, publish: boolean, websiteCategoryId?: number) =>
+  request<unknown>('POST', `/products/from-store/${id}/accept`, { publish, websiteCategoryId })
 
 export const rejectSubmission = (id: number, reason: string) => request<unknown>('POST', `/products/from-store/${id}/reject`, { reason })
 

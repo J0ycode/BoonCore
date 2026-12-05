@@ -76,6 +76,8 @@ export type Product = {
   mrp: number
   categoryId: number
   category: { id: number; name: string; parentId: number | null }
+  /** Where the website files the product; null = shown under the store category. */
+  websiteCategoryId: number | null
   collections: { id: number; name: string }[]
   images: ProductImage[]
   variants: ProductVariant[]
@@ -88,7 +90,7 @@ export type Collection = { id: number; name: string }
 /** Website content only; sizes, SKUs and prices are edited in the store system. */
 export type WebsiteContentInput = {
   description: string
-  categoryId?: number
+  websiteCategoryId?: number
   newSubcategory?: { name: string; parentId: number }
   collectionIds: number[]
   websiteStatus: WebsiteStatus

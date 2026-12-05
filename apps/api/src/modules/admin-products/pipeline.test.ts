@@ -28,6 +28,7 @@ async function cleanup() {
   await prisma.stockTransfer.deleteMany({ where: { items: { some: { variant: variantFilter } } } });
   await prisma.stockMovement.deleteMany({ where: { variant: variantFilter } });
   await prisma.product.deleteMany({ where: { slug: { startsWith: PREFIX } } });
+  await prisma.category.deleteMany({ where: { slug: { startsWith: PREFIX } } });
   await prisma.inventoryLevel.deleteMany({ where: { location: { code: { startsWith: "PIPE-" } } } });
   await prisma.location.deleteMany({ where: { code: { startsWith: "PIPE-" } } });
   const ids = (await prisma.user.findMany({ where: { username: { in: Object.values(users) } }, select: { id: true } })).map((u) => u.id);
@@ -114,11 +115,11 @@ describe("store products and access", () => {
   it("keeps sizes, prices and the reserve out of the website admin", async () => {
     const p = await createProduct("Locked Prices");
     for (const extra of [{ variants: [] }, { price: 1 }, { name: "Other" }, { websiteReserve: 0 }]) {
-      const res = await agents.owner.put(`/api/admin/products/${p.id}`).send({ description: "x", categoryId, websiteStatus: "DRAFT", ...extra });
+      const res = await agents.owner.put(`/api/admin/products/${p.id}`).send({ description: "x", websiteCategoryId: categoryId, websiteStatus: "DRAFT", ...extra });
       expect(res.status).toBe(403);
       expect(res.body.error).toBe("Edit sizes and prices in the store system");
     }
-    const ok = await agents.store.put(`/api/admin/products/${p.id}`).send({ description: "Soft cotton", categoryId, websiteStatus: "DRAFT" });
+    const ok = await agents.store.put(`/api/admin/products/${p.id}`).send({ description: "Soft cotton", websiteCategoryId: categoryId, websiteStatus: "DRAFT" });
     expect(ok.status).toBe(200);
     expect(ok.body.product).toMatchObject({ description: "Soft cotton", websiteStatus: "DRAFT", price: 40_000, websiteReserve: 2 });
   });
@@ -210,7 +211,7 @@ describe("website inbox", () => {
     expect((await agents.store.get("/api/admin/products/pipeline/counts").expect(200)).body.counts.pending).toBeGreaterThan(0);
 
     await agents.store.post(`/api/admin/products/from-store/${pending!.id}/accept`).send({ publish: false }).expect(200);
-    await agents.store.post(`/api/admin/products/from-store/${pending!.id}/accept`).send({ publish: true }).expect(409);
+    await agents.store.post(`/api/admin/products/from-store/${pending!.id}/accept`).send({ publish: true, websiteCategoryId: categoryId }).expect(409);
     expect(await statusOf(p.id)).toBe("DRAFT");
     expect(await prisma.auditLog.findFirst({ where: { action: "website.accept_draft", targetId: String(p.id) } })).not.toBeNull();
 
@@ -224,11 +225,54 @@ describe("website inbox", () => {
     const p = await createProduct("Live Romper", { [mainId]: 5 });
     await submit([p.id]).expect(201);
     const pending = await pendingFor(p.id);
-    await agents.owner.post(`/api/admin/products/from-store/${pending!.id}/accept`).send({ publish: true }).expect(200);
+    await agents.owner.post(`/api/admin/products/from-store/${pending!.id}/accept`).send({ publish: true, websiteCategoryId: categoryId }).expect(200);
     expect(await statusOf(p.id)).toBe("LIVE");
     const detail = await request(app).get(`/api/products/${p.slug}`).expect(200);
     expect(detail.body.variants[0]).toMatchObject({ inStock: true });
     expect((await request(app).get("/sitemap.xml")).text).toContain(p.slug);
+  });
+
+  it("publishing from the inbox needs a website category", async () => {
+    const p = await createProduct("No Category Cap", { [mainId]: 5 });
+    await submit([p.id]).expect(201);
+    const pending = await pendingFor(p.id);
+    await agents.owner.post(`/api/admin/products/from-store/${pending!.id}/accept`).send({ publish: true }).expect(400);
+    await agents.owner.post(`/api/admin/products/from-store/${pending!.id}/accept`).send({ publish: true, websiteCategoryId: 999_999 }).expect(400);
+    expect(await statusOf(p.id)).toBe("NOT_LISTED");
+  });
+
+  it("files the product under its website category on the shop, leaving the store category alone", async () => {
+    const webSub = await prisma.category.create({ data: { name: "Pipe Web Sub", slug: `${PREFIX}web-sub`, parentId: categoryId } });
+    const laterSub = await prisma.category.create({ data: { name: "Pipe Later Sub", slug: `${PREFIX}later-sub`, parentId: categoryId } });
+    const p = await createProduct("Web Filed Romper", { [mainId]: 5 });
+    await submit([p.id]).expect(201);
+    const pending = await pendingFor(p.id);
+    await agents.owner.post(`/api/admin/products/from-store/${pending!.id}/accept`).send({ publish: true, websiteCategoryId: webSub.id }).expect(200);
+    expect(await prisma.product.findUniqueOrThrow({ where: { id: p.id } })).toMatchObject({ categoryId, websiteCategoryId: webSub.id });
+
+    const listed = await request(app).get(`/api/products?category=${webSub.slug}`).expect(200);
+    expect(listed.body.items.map((i: { slug: string }) => i.slug)).toEqual([p.slug]);
+
+    // Edited later from the product page: only the website category moves.
+    await agents.owner
+      .put(`/api/admin/products/${p.id}`)
+      .send({ description: "Soft", websiteCategoryId: laterSub.id, websiteStatus: "LIVE" })
+      .expect(200);
+    expect(await prisma.product.findUniqueOrThrow({ where: { id: p.id } })).toMatchObject({ categoryId, websiteCategoryId: laterSub.id });
+    const detail = await request(app).get(`/api/products/${p.slug}`).expect(200);
+    expect(detail.body.category).toMatchObject({ slug: laterSub.slug, parent: { slug: expect.any(String) } });
+    expect(detail.body.category).not.toHaveProperty("id");
+    const page = (await request(app).get(`/__shop/p/${p.slug}`)).text;
+    expect(page).toContain(`/c/${laterSub.slug}`);
+  });
+
+  it("falls back to the store category when no website category is set", async () => {
+    const storeSub = await prisma.category.create({ data: { name: "Pipe Store Sub", slug: `${PREFIX}store-sub`, parentId: categoryId } });
+    const p = await createProduct("Fallback Bib", { [mainId]: 5 });
+    await prisma.product.update({ where: { id: p.id }, data: { categoryId: storeSub.id, websiteStatus: "LIVE" } });
+    const listed = await request(app).get(`/api/products?category=${storeSub.slug}`).expect(200);
+    expect(listed.body.items.map((i: { slug: string }) => i.slug)).toEqual([p.slug]);
+    expect((await request(app).get(`/api/products/${p.slug}`).expect(200)).body.category.slug).toBe(storeSub.slug);
   });
 
   it("reject sends the product back to Not listed with the reason", async () => {

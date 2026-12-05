@@ -94,15 +94,16 @@ export const STORE_ONLY_FIELDS = ["name", "variants", "price", "mrp", "sku", "ba
 export const websiteContentBody = z
   .object({
     description: z.string().trim().max(10_000).default(""),
-    categoryId: z.number().int().positive().optional(),
+    /** Website category (Product.websiteCategoryId). The store category (categoryId) is never changed from here. */
+    websiteCategoryId: z.number().int().positive().optional(),
     newSubcategory: z.object({ name: z.string().trim().min(2).max(80), parentId: z.number().int().positive() }).optional(),
     collectionIds: z.array(z.number().int().positive()).max(50).default([]),
     websiteStatus: websiteStatusValue,
   })
   .strict()
-  .refine((b) => (b.categoryId === undefined) !== (b.newSubcategory === undefined), {
-    message: "Pick a category or create a subcategory",
-    path: ["categoryId"],
+  .refine((b) => (b.websiteCategoryId === undefined) !== (b.newSubcategory === undefined), {
+    message: "Pick a website category or create a subcategory",
+    path: ["websiteCategoryId"],
   });
 
 export type WebsiteContentInput = z.infer<typeof websiteContentBody>;

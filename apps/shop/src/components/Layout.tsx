@@ -10,7 +10,6 @@ import { freeDeliveryCopy, SOCIAL_LABELS, usePublicSettings, whatsappLink, type 
 import { cartCount } from '../lib/store.ts'
 import {
   BagIcon,
-  ChevronIcon,
   CloseIcon,
   HeartIcon,
   MenuIcon,
@@ -45,7 +44,7 @@ function MegaMenu({ categories }: { categories: CategoryNode[] }) {
     <nav aria-label="Categories" className="hidden border-t border-white/10 lg:block">
       <ul className="container-page flex items-center">
         {categories.map((c) => (
-          <li key={c.id} className="group relative">
+          <li key={c.id}>
             <NavLink
               to={`/c/${c.slug}`}
               className={({ isActive }) =>
@@ -54,28 +53,6 @@ function MegaMenu({ categories }: { categories: CategoryNode[] }) {
             >
               {c.name}
             </NavLink>
-            {c.children.length > 0 && (
-              <div className="invisible absolute left-0 top-full z-30 w-max min-w-64 max-w-xl rounded-b-card border border-t-0 border-line bg-white p-3 opacity-0 shadow-lift transition-opacity group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100">
-                <p className="eyebrow px-3 pb-2 pt-1">{c.name}</p>
-                <ul className={`grid gap-x-2 ${c.children.length > 6 ? 'grid-cols-2' : ''}`}>
-                  {c.children.map((s) => (
-                    <li key={s.id}>
-                      <Link to={`/c/${s.slug}`} className="flex min-h-10 items-center rounded-lg px-3 text-sm hover:bg-mist">
-                        {s.name}
-                      </Link>
-                    </li>
-                  ))}
-                  <li className="col-span-full mt-2 border-t border-line pt-2">
-                    <Link
-                      to={`/c/${c.slug}`}
-                      className="flex min-h-10 items-center rounded-lg px-3 text-sm font-semibold underline decoration-ink/30 underline-offset-4 hover:bg-mist"
-                    >
-                      Shop all {c.name}
-                    </Link>
-                  </li>
-                </ul>
-              </div>
-            )}
           </li>
         ))}
         <li>
@@ -92,10 +69,8 @@ function MegaMenu({ categories }: { categories: CategoryNode[] }) {
 }
 
 const drawerRow = 'flex min-h-14 w-full items-center gap-3 px-5 text-left text-base'
-const drawerSubRow = 'flex min-h-11 items-center px-8 text-sm'
 
 export function MobileDrawer({ categories, onClose }: { categories: CategoryNode[]; onClose: () => void }) {
-  const [open, setOpen] = useState<number | null>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const [dragX, setDragX] = useState(0)
@@ -145,31 +120,9 @@ export function MobileDrawer({ categories, onClose }: { categories: CategoryNode
         <ul className="divide-y divide-line border-y border-line">
           {categories.map((c) => (
             <li key={c.id}>
-              <button
-                type="button"
-                aria-expanded={open === c.id}
-                onClick={() => setOpen(open === c.id ? null : c.id)}
-                className={`${drawerRow} justify-between font-medium`}
-              >
+              <Link to={`/c/${c.slug}`} className={`${drawerRow} font-medium`}>
                 {c.name}
-                <ChevronIcon width={18} height={18} className={`transition-transform ${open === c.id ? 'rotate-90' : ''}`} />
-              </button>
-              {open === c.id && (
-                <ul className="bg-mist py-1">
-                  <li>
-                    <Link to={`/c/${c.slug}`} className={`${drawerSubRow} font-semibold underline decoration-ink/30 underline-offset-4`}>
-                      Shop all
-                    </Link>
-                  </li>
-                  {c.children.map((s) => (
-                    <li key={s.id}>
-                      <Link to={`/c/${s.slug}`} className={drawerSubRow}>
-                        {s.name}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              </Link>
             </li>
           ))}
           <li>

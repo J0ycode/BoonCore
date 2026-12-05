@@ -57,7 +57,7 @@ function headlinePrice(variants: ProductInput["variants"]) {
   return { price: cheapest.price, mrp: cheapest.mrp };
 }
 
-async function resolveCategory(tx: Tx, input: Pick<ProductInput, "categoryId" | "newSubcategory">): Promise<number> {
+export async function resolveCategory(tx: Tx, input: Pick<ProductInput, "categoryId" | "newSubcategory">): Promise<number> {
   if (input.newSubcategory) {
     const { name, parentId } = input.newSubcategory;
     const parent = await tx.category.findUnique({ where: { id: parentId }, select: { parentId: true } });
@@ -122,6 +122,7 @@ export async function withConflicts<T>(run: () => Promise<T>): Promise<T> {
 
 const detailInclude = {
   category: { select: { id: true, name: true, parentId: true } },
+  websiteCategory: { select: { id: true, name: true, parentId: true } },
   supplier: { select: { id: true, name: true } },
   collections: { select: { id: true, name: true }, orderBy: { sortOrder: "asc" } },
   images: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] },
@@ -346,11 +347,11 @@ export async function updateWebsiteContent(id: number, input: WebsiteContentInpu
     const existing = await tx.product.findUnique({ where: { id }, select: { isActive: true } });
     if (!existing) throw new HttpError(404, "Product not found");
     if (input.websiteStatus === "LIVE" && !existing.isActive) throw new HttpError(409, "Restore the product before publishing it");
-    const categoryId = await resolveCategory(tx, input);
+    const websiteCategoryId = await resolveCategory(tx, { categoryId: input.websiteCategoryId, newSubcategory: input.newSubcategory });
     const collections = await checkCollections(tx, input.collectionIds);
     await tx.product.update({
       where: { id },
-      data: { description: input.description, categoryId, websiteStatus: input.websiteStatus, collections: { set: collections } },
+      data: { description: input.description, websiteCategoryId, websiteStatus: input.websiteStatus, collections: { set: collections } },
     });
   });
   return getProduct(id);

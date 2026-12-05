@@ -25,10 +25,9 @@ describe('MobileDrawer', () => {
     expect(render().match(/<button type="button" aria-label="Close menu"/g)).toHaveLength(2)
   })
 
-  it('lists every category, collapsed until tapped', () => {
+  it('lists only the main categories, each a direct link', () => {
     const html = render()
-    expect(html).toContain('Clothing')
-    expect(html).toContain('aria-expanded="false"')
+    expect(html).toContain('href="/c/clothing"')
     expect(html).not.toContain('href="/c/rompers"')
   })
 })

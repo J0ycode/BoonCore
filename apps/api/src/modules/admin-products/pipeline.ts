@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
 import { HttpError } from "../../middleware/error.js";
+import { resolveCategory } from "./service.js";
 
 /**
  * Website pipeline: the store system submits products to the website admin inbox ("From store"). No stock moves;
@@ -14,7 +15,13 @@ export const submitBody = z.object({
   note: z.string().trim().max(300).transform((s) => s || null).nullish(),
 });
 
-export const acceptBody = z.object({ publish: z.boolean() });
+/** The website category is picked here when publishing straight from the inbox; optional for To be processed. */
+export const acceptBody = z
+  .object({ publish: z.boolean(), websiteCategoryId: z.number().int().positive().optional() })
+  .refine((b) => !b.publish || b.websiteCategoryId !== undefined, {
+    message: "Pick the website category",
+    path: ["websiteCategoryId"],
+  });
 export const rejectBody = z.object({ reason: z.string().trim().min(3, "Give a reason").max(300) });
 
 const submissionInclude = {
@@ -29,6 +36,7 @@ const submissionInclude = {
       price: true,
       mrp: true,
       category: { select: { id: true, name: true } },
+      websiteCategory: { select: { id: true, name: true } },
       images: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }], take: 1, select: { url: true, alt: true, variants: true } },
       variants: {
         where: { isActive: true },
@@ -87,9 +95,12 @@ async function decide(tx: Prisma.TransactionClient, id: number, data: Prisma.Web
 }
 
 /** Accept moves the product to To be processed (DRAFT) unless it is already live; publish makes it LIVE. */
-export async function acceptSubmission(id: number, publish: boolean, userId: number) {
+export async function acceptSubmission(id: number, publish: boolean, userId: number, websiteCategoryId?: number) {
   const productId = await prisma.$transaction(async (tx) => {
     const productId = await decide(tx, id, { status: publish ? "LIVE" : "DRAFT", decidedById: userId });
+    if (websiteCategoryId !== undefined) {
+      await tx.product.update({ where: { id: productId }, data: { websiteCategoryId: await resolveCategory(tx, { categoryId: websiteCategoryId }) } });
+    }
     if (publish) {
       const { count } = await tx.product.updateMany({ where: { id: productId, isActive: true }, data: { websiteStatus: "LIVE" } });
       if (count === 0) throw new HttpError(409, "Restore the product before publishing it");

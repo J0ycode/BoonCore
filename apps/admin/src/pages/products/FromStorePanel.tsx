@@ -12,7 +12,7 @@ import {
   reserveLabel,
   type PendingSubmission,
 } from '../../lib/pipeline.ts'
-import { productsQueryKey, WEBSITE_STATUS_LABEL } from '../../lib/products.ts'
+import { categoriesQueryKey, fetchCategories, productsQueryKey, WEBSITE_STATUS_LABEL } from '../../lib/products.ts'
 import { SizesTable } from './SizesTable.tsx'
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : 'Something went wrong. Try again.')
@@ -22,11 +22,18 @@ export function FromStorePanel({ onNotice }: { onNotice: (text: string) => void 
   const queryClient = useQueryClient()
   const pending = useQuery({ queryKey: [...pipelineQueryKey, 'pending'], queryFn: fetchPendingSubmissions })
   const [rejecting, setRejecting] = useState<PendingSubmission | null>(null)
+  const categories = useQuery({ queryKey: categoriesQueryKey, queryFn: fetchCategories, staleTime: 60_000 })
+  // Website category picked per submission; falls back to one already set on the product.
+  const [webCategory, setWebCategory] = useState<Record<number, string>>({})
+  const pickedCategory = (s: PendingSubmission) => webCategory[s.id] ?? (s.product.websiteCategory ? String(s.product.websiteCategory.id) : '')
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: productsQueryKey })
 
   const accept = useMutation({
-    mutationFn: ({ submission, publish }: { submission: PendingSubmission; publish: boolean }) => acceptSubmission(submission.id, publish),
+    mutationFn: ({ submission, publish }: { submission: PendingSubmission; publish: boolean }) => {
+      const picked = pickedCategory(submission)
+      return acceptSubmission(submission.id, publish, picked ? Number(picked) : undefined)
+    },
     onSuccess: async (_data, { submission, publish }) => {
       onNotice(`${submission.product.name} ${publish ? 'published' : 'moved to To be processed'}.`)
       await refresh()
@@ -72,12 +79,31 @@ export function FromStorePanel({ onNotice }: { onNotice: (text: string) => void 
                     {p.category.name} · {reserveLabel(p.websiteReserve)} · sent by {s.submittedBy?.name ?? 'someone'} · {formatDateTime(s.createdAt)}
                   </p>
                   {s.note && <p className="mt-1 text-ink/70">Note: {s.note}</p>}
+                  <label className="mt-2 block font-medium">
+                    Website category
+                    <select
+                      className={`${controlClass} mt-1 block w-full max-w-sm py-2`}
+                      value={pickedCategory(s)}
+                      onChange={(e) => setWebCategory((m) => ({ ...m, [s.id]: e.target.value }))}
+                    >
+                      <option value="">Choose a website category</option>
+                      {categories.data?.map((root) => (
+                        <optgroup key={root.id} label={root.name}>
+                          <option value={root.id}>{root.name}</option>
+                          {root.children.map((c) => (
+                            <option key={c.id} value={c.id}>{root.name} › {c.name}</option>
+                          ))}
+                        </optgroup>
+                      ))}
+                    </select>
+                  </label>
+                  {categories.isError && <p className="mt-1 text-xs text-critical">Could not load categories.</p>}
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <Button disabled={accept.isPending} loading={busy && accept.variables?.publish === false} loadingLabel="Accepting…" onClick={() => accept.mutate({ submission: s, publish: false })}>
                     Accept
                   </Button>
-                  <Button variant="primary" disabled={accept.isPending || !p.isActive} loading={busy && accept.variables?.publish === true} loadingLabel="Publishing…" onClick={() => accept.mutate({ submission: s, publish: true })}>
+                  <Button variant="primary" disabled={accept.isPending || !p.isActive || !pickedCategory(s)} loading={busy && accept.variables?.publish === true} loadingLabel="Publishing…" onClick={() => accept.mutate({ submission: s, publish: true })}>
                     Accept &amp; publish
                   </Button>
                   <Button variant="critical" disabled={accept.isPending} onClick={() => setRejecting(s)}>Reject</Button>

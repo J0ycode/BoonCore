@@ -121,7 +121,7 @@ describe("full product flow: store → bill → website → shop → POS → onl
     const inbox = await owner.get("/api/admin/products/from-store").expect(200);
     const submission = inbox.body.submissions.find((s: { product: { id: number } }) => s.product.id === productId);
     expect(submission).toBeDefined();
-    await owner.post(`/api/admin/products/from-store/${submission.id}/accept`).send({ publish: true }).expect(200);
+    await owner.post(`/api/admin/products/from-store/${submission.id}/accept`).send({ publish: true, websiteCategoryId: categoryId }).expect(200);
     const page = await request(app).get(`/api/products/${slug}`).expect(200);
     // Customers see availability only; the exact pooled number stays internal.
     expect(JSON.stringify(page.body)).toContain('"inStock":true');

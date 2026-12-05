@@ -180,8 +180,8 @@ describe("a business day, role by role", () => {
     const inbox = (await as.owner.get("/api/admin/products/from-store").expect(200)).body.submissions;
     const sub = inbox.find((s: { product: { id: number } }) => s.product.id === productId);
     expect(sub.note).toBe("New swaddles");
-    expect((await as.staff.post(`/api/admin/products/from-store/${sub.id}/accept`).send({ publish: true })).status).toBe(403);
-    await as.owner.post(`/api/admin/products/from-store/${sub.id}/accept`).send({ publish: true }).expect(200);
+    expect((await as.staff.post(`/api/admin/products/from-store/${sub.id}/accept`).send({ publish: true, websiteCategoryId: categoryId })).status).toBe(403);
+    await as.owner.post(`/api/admin/products/from-store/${sub.id}/accept`).send({ publish: true, websiteCategoryId: categoryId }).expect(200);
     const page = await request(app).get(`/api/products/${slug}`).expect(200);
     expect(JSON.stringify(page.body)).toContain('"inStock":true');
     expect([await websiteQty(size.a), await websiteQty(size.b)]).toEqual([28, 18]);

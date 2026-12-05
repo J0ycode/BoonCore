@@ -77,8 +77,8 @@ adminProductsRouter.get("/from-store", async (_req, res) => {
 
 adminProductsRouter.post("/from-store/:id/accept", async (req, res) => {
   const { id } = idParam.parse(req.params);
-  const { publish } = acceptBody.parse(req.body);
-  const result = await acceptSubmission(id, publish, req.staff!.id);
+  const { publish, websiteCategoryId } = acceptBody.parse(req.body);
+  const result = await acceptSubmission(id, publish, req.staff!.id, websiteCategoryId);
   await audit(req, { action: publish ? "website.accept_publish" : "website.accept_draft", targetType: "product", targetId: result.productId });
   res.json(result);
 });

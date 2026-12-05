@@ -35,6 +35,8 @@ model Category {
   parent    Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
   children  Category[] @relation("CategoryTree")
   products  Product[]
+  /// Products filed here on the website (Product.websiteCategoryId).
+  webProducts Product[] @relation("WebsiteCategory")
 
   @@index([parentId])
   /// Trigram index for shop search (migration 20261114160000_search).
@@ -64,6 +66,9 @@ model Product {
   mrp                Int
   categoryId         Int
   category           Category             @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  /// Category the website files this product under (menu, listings, SEO). Null = fall back to categoryId. Store/POS always use categoryId.
+  websiteCategoryId  Int?
+  websiteCategory    Category?            @relation("WebsiteCategory", fields: [websiteCategoryId], references: [id], onDelete: SetNull)
   /// Usual dealer, a name only (no bill data). Set by the stock import only while empty, so it never overwrites one.
   supplierId         Int?
   supplier           Supplier?            @relation(fields: [supplierId], references: [id], onDelete: SetNull)
@@ -77,6 +82,7 @@ model Product {
   updatedAt          DateTime             @updatedAt
 
   @@index([categoryId])
+  @@index([websiteCategoryId])
   @@index([supplierId])
   @@index([price])
   @@index([websiteStatus, isActive])

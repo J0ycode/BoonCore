@@ -5,7 +5,7 @@ import { srcsetOf } from "../../lib/images.js";
 import { setting } from "../../lib/serviceSettings.js";
 import { getShopSettings } from "../admin-settings/service.js";
 import { listProductsQuery } from "../catalog/schema.js";
-import { getCategoryTree, getCollections, listProducts } from "../catalog/service.js";
+import { getCategoryTree, getCollections, hasWebProducts, listProducts, webCategory, webCategorySelect } from "../catalog/service.js";
 import { publicHome } from "../cms/service.js";
 import { socialProfiles } from "../credentials/settings.js";
 import { ratingSummary } from "../reviews/routes.js";
@@ -318,7 +318,7 @@ async function productMeta(slug: string): Promise<PageMeta> {
       description: true,
       price: true,
       mrp: true,
-      category: { select: { name: true, slug: true, parent: { select: { name: true, slug: true } } } },
+      ...webCategorySelect,
       images: { orderBy: { sortOrder: "asc" }, select: { url: true } },
       variants: { where: { isActive: true }, orderBy: { sortOrder: "asc" }, select: { sku: true, price: true, stock: true } },
     },
@@ -340,9 +340,10 @@ async function productMeta(slug: string): Promise<PageMeta> {
   });
   const offers = p.variants.length ? p.variants.map((v) => offer(v.price, v.stock > 0, v.sku)) : [offer(p.price, false)];
 
+  const category = webCategory(p);
   const crumbs: Crumb[] = [];
-  if (p.category.parent) crumbs.push({ name: p.category.parent.name, path: `/c/${encodeURIComponent(p.category.parent.slug)}` });
-  crumbs.push({ name: p.category.name, path: `/c/${encodeURIComponent(p.category.slug)}` });
+  if (category.parent) crumbs.push({ name: category.parent.name, path: `/c/${encodeURIComponent(category.parent.slug)}` });
+  crumbs.push({ name: category.name, path: `/c/${encodeURIComponent(category.slug)}` });
   crumbs.push({ name: p.name, path });
   const inStock = p.variants.some((v) => v.stock > 0);
   const body = pageBody(
@@ -372,7 +373,7 @@ async function productMeta(slug: string): Promise<PageMeta> {
         ...(images.length && { image: images }),
         ...(p.variants[0] && { sku: p.variants[0].sku }),
         brand: { "@type": "Brand", name: SITE },
-        category: p.category.name,
+        category: category.name,
         offers: offers.length === 1 ? offers[0] : offers,
         ...(rating.reviewCount > 0 &&
           rating.avgRating !== null && {
@@ -676,7 +677,7 @@ export async function sitemapXml(now = new Date()): Promise<string> {
   const [categories, collections, products, pages, posts, shops] = await Promise.all([
     // Top-level categories always; subcategories only once they have something to sell (as in the shop menu).
     prisma.category.findMany({
-      where: { OR: [{ parentId: null }, { products: { some: { isActive: true, websiteStatus: "LIVE" } } }] },
+      where: { OR: [{ parentId: null }, hasWebProducts] },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
       select: { slug: true },
     }),

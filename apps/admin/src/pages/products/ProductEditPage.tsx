@@ -40,7 +40,7 @@ type FormState = {
 const toForm = (product: Product): FormState => ({
   description: product.description,
   websiteStatus: product.websiteStatus,
-  category: String(product.categoryId),
+  category: String(product.websiteCategoryId ?? product.categoryId),
   newSubName: '',
   newSubParent: '',
   collectionIds: product.collections.map((c) => c.id),
@@ -54,8 +54,8 @@ function toInput(form: FormState): WebsiteContentInput | string {
     if (!form.newSubParent) return 'Choose the main category for the new subcategory.'
     return { ...base, newSubcategory: { name: form.newSubName.trim(), parentId: Number(form.newSubParent) } }
   }
-  if (!form.category) return 'Choose a category.'
-  return { ...base, categoryId: Number(form.category) }
+  if (!form.category) return 'Choose a website category.'
+  return { ...base, websiteCategoryId: Number(form.category) }
 }
 
 /** Website content editor. Sizes, SKUs and prices are read-only here; they are edited in the store system. */
@@ -191,7 +191,7 @@ function ProductForm({ product }: { product: Product }) {
 
               <Card title="Organisation">
                 <label className="block text-sm font-medium">
-                  Category
+                  Website category
                   <select className={fieldClass} value={form.category} onChange={(e) => set('category', e.target.value)}>
                     <option value="">Choose a category</option>
                     {categories.data?.map((root) => (
@@ -205,6 +205,9 @@ function ProductForm({ product }: { product: Product }) {
                     <option value={NEW_CATEGORY}>+ Create subcategory…</option>
                   </select>
                 </label>
+                <p className="mt-1 text-xs text-ink/70">
+                  Where the product sits on the website. In-store category: {product.category.name}.
+                </p>
                 {categories.isError && <p className="mt-1 text-xs text-critical">Could not load categories.</p>}
                 {form.category === NEW_CATEGORY && (
                   <fieldset className="mt-3 rounded-lg border border-line bg-mist/60 p-3">
