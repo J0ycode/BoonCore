@@ -111,3 +111,21 @@ export const publicShopUrl = () => (process.env.PUBLIC_SHOP_URL || "https://www.
 
 /** The built shop index.html the SEO renderer injects per-route head tags into. */
 export const shopIndexHtmlPath = () => path.resolve(process.env.SHOP_INDEX_HTML || "../shop/dist/index.html");
+
+/**
+ * WebAuthn (fingerprint / Face ID) settings for staff sign-in. The RP ID is the registrable domain (boonbaby.in), so one
+ * passkey works on every staff subdomain. PASSKEY_RP_ID and PASSKEY_ORIGINS (comma-separated) override the defaults,
+ * which come from SHOP_DOMAIN and the staff app domains; the test site uses test.<SHOP_DOMAIN>; dev uses localhost.
+ */
+export function passkeyConfig(env: NodeJS.ProcessEnv = process.env): { rpID: string; origins: string[] } {
+  const clean = (v?: string) =>
+    v?.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "") || undefined;
+  const shop = clean(env.SHOP_DOMAIN)?.replace(/^www\./, "");
+  const rpID = clean(env.PASSKEY_RP_ID) ?? shop ?? "localhost";
+  const listed = env.PASSKEY_ORIGINS?.split(",").map((o) => o.trim().replace(/\/$/, "")).filter(Boolean);
+  if (listed?.length) return { rpID, origins: listed };
+  if (env.STAGING === "1" && shop) return { rpID, origins: [`https://test.${shop}`] };
+  const staff = [env.ADMIN_DOMAIN, env.STORE_DOMAIN, env.POS_DOMAIN, env.OPS_DOMAIN].map(clean).filter((d): d is string => !!d);
+  if (staff.length) return { rpID, origins: staff.map((d) => `https://${d}`) };
+  return { rpID, origins: [5174, 5175, 5176, 5177].map((p) => `http://localhost:${p}`) };
+}

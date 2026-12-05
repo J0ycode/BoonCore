@@ -4,6 +4,7 @@ import { AuthBackdrop, AuthIntro } from './Auth.tsx'
 import { Spinner } from './Button.tsx'
 import { Icon } from './Icon.tsx'
 import { PageSkeleton } from './lazyPage.tsx'
+import { PasskeyMenuItem } from './Passkey.tsx'
 import { useDismiss } from './Menu.tsx'
 import { APP_VERSION } from './pwa.ts'
 import { activeNavItem, badgeLabel, formatBadge, itemCount, moreCount, shellTitle, type BadgeCounts, type ShellNavItem, type ShellNavSection } from './nav.ts'
@@ -186,6 +187,11 @@ function UserMenu({ user, onLogout, loggingOut, accountTo, notifications }: { us
               Change password
             </Link>
           </li>
+          {!user.testMode && (
+            <li>
+              <PasskeyMenuItem role={user.tester?.realRole ?? user.role} className={itemClass} />
+            </li>
+          )}
           {notifications && (
             <li>
               <NotificationSwitches audience={notifications} className={itemClass} />

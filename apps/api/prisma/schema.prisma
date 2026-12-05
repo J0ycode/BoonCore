@@ -281,6 +281,7 @@ model User {
   attendanceReviews     Attendance[]        @relation("AttendanceReviewer")
   attendanceMarked      Attendance[]        @relation("AttendanceMarker")
   pushSubscriptions     PushSubscription[]
+  passkeys              StaffPasskey[]
   notificationReads     NotificationRead[]
   purchaseBillsUploaded PurchaseBill[]      @relation("PurchaseBillUploader")
   purchaseBillsVerified PurchaseBill[]      @relation("PurchaseBillVerifier")
@@ -2269,4 +2270,34 @@ model SiteVisitor {
 
   @@index([lastSeenAt])
   @@index([firstSeenAt])
+}
+
+/// Fingerprint / Face ID sign-in (WebAuthn passkeys) for OWNER and DEVELOPER accounts.
+model StaffPasskey {
+  id           Int       @id @default(autoincrement())
+  userId       Int
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Base64url credential id from the authenticator.
+  credentialId String    @unique
+  publicKey    Bytes
+  counter      BigInt    @default(0)
+  transports   String[]  @default([])
+  deviceName   String?
+  createdAt    DateTime  @default(now())
+  lastUsedAt   DateTime?
+
+  @@index([userId])
+}
+
+/// Single-use WebAuthn challenges (5 minutes), found by a random id kept in a cookie.
+model WebAuthnChallenge {
+  id        String   @id
+  challenge String
+  /// REGISTER (enrol, bound to userId) or LOGIN.
+  purpose   String
+  userId    Int?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([expiresAt])
 }

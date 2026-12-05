@@ -20,6 +20,18 @@ export const TEMPLATES: Record<string, Template> = {
     summary: "{actor} signed in to {app}",
     failure: "Failed staff sign-in to {app}",
   },
+  "POST /api/admin/auth/passkey/login/verify": {
+    category: "auth",
+    summary: "{actor} signed in to {app} with fingerprint / Face ID",
+    failure: "Failed fingerprint / Face ID sign-in to {app}",
+  },
+  "POST /api/admin/auth/passkey/register/verify": {
+    category: "auth",
+    summary: "{actor} set up fingerprint / Face ID sign-in",
+    severity: "SECURITY",
+  },
+  "DELETE /api/admin/auth/passkey/:id": { category: "auth", summary: "{actor} removed a fingerprint / Face ID sign-in", severity: "SECURITY" },
+  "DELETE /api/admin/passkeys/:id": { category: "auth", summary: "{actor} revoked a staff fingerprint / Face ID sign-in", severity: "SECURITY" },
   "POST /api/admin/auth/logout": { category: "auth", summary: "{actor} signed out of {app}" },
   "POST /api/admin/auth/password": { category: "auth", summary: "{actor} changed their password", severity: "SECURITY" },
   "POST /api/admin/otp-requests/:id/mark-sent": { category: "customers", summary: "{actor} marked an OTP request as sent" },
